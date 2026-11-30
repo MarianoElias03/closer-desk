@@ -66,7 +66,18 @@
 
   // add a call that is not on the calendar
   let adding = $state(false);
-  let form = $state({ prospect: '', phone: '', email: '', date: '', time: '', kind: 'GamePlan Call' });
+  // the call types are this offer's calendar keywords (Settings > Offers); one keyword = fixed
+  const kinds = $derived(
+    String(data.offer?.keywords || '')
+      .split(',')
+      .map((k) => k.trim())
+      .filter(Boolean)
+  );
+  const blank = () => ({ prospect: '', phone: '', email: '', date: '', time: '', kind: kinds[0] || 'Sales call' });
+  let form = $state(blank());
+  $effect(() => {
+    if (!kinds.includes(form.kind)) form.kind = kinds[0] || 'Sales call';
+  });
   async function addCall(e) {
     e.preventDefault();
     if (!form.prospect || !form.date || !form.time) return toast('Add a name, date and time', 'error');
@@ -80,7 +91,7 @@
     if (!r.ok) return toast('Could not add the call', 'error');
     toast(`Added ${form.prospect}`);
     adding = false;
-    form = { prospect: '', phone: '', email: '', date: '', time: '', kind: 'GamePlan Call' };
+    form = blank();
     invalidateAll();
   }
 </script>
@@ -100,7 +111,11 @@
     <label class="field">Email<input bind:value={form.email} type="email" /></label>
     <label class="field">Date<input bind:value={form.date} type="date" required /></label>
     <label class="field">Time<input bind:value={form.time} type="time" required /></label>
-    <label class="field">Type<select bind:value={form.kind}><option>GamePlan Call</option><option>Discovery Call</option><option>Follow-up</option></select></label>
+    {#if kinds.length > 1}
+      <label class="field">Type<select bind:value={form.kind}>{#each kinds as k}<option value={k}>{k}</option>{/each}</select></label>
+    {:else}
+      <div class="field">Type<span class="fixed" title="From this offer's calendar keywords (Offers)">{form.kind}</span></div>
+    {/if}
     <div class="add-actions">
       <button type="button" class="btn ghost" onclick={() => (adding = false)}>Cancel</button>
       <button class="btn primary">Add call</button>
@@ -156,6 +171,15 @@
 {/if}
 
 <style>
+  .fixed {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: 10px;
+    background: var(--surface);
+    font-weight: 600;
+  }
   .top {
     display: flex;
     flex-wrap: wrap;
