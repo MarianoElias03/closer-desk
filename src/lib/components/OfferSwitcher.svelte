@@ -1,5 +1,6 @@
 <script>
   import { invalidateAll, goto } from '$app/navigation';
+  import { page } from '$app/state';
   import Icon from './Icon.svelte';
   import { toast } from '$lib/toast.svelte.js';
   import { money } from '$lib/fmt.js';
@@ -10,10 +11,27 @@
   let root;
 
   const active = $derived(offers.filter((o) => !o.archived));
+  // "All offers" is the Overall page: every offer's numbers, a brief of each, and one calendar
+  const overall = $derived(page.url.pathname.startsWith('/overall'));
   const sub = (o) => [o.industry, o.price != null ? money(o.price) : null].filter(Boolean).join(' · ');
 
+  function pickAll() {
+    open = false;
+    if (!overall) goto('/overall');
+  }
   async function pick(o) {
     open = false;
+    if (overall) {
+      // leaving All offers for one offer: open it on its start page
+      if (o.id !== offer.id) {
+        busy = true;
+        const r = await fetch(`/api/offers/${o.id}/open`, { method: 'POST' });
+        busy = false;
+        if (!r.ok) return toast('Could not switch offer', 'error');
+      }
+      await goto('/', { invalidateAll: true });
+      return toast(`Now on ${o.name}`);
+    }
     if (o.id === offer.id) return;
     busy = true;
     const r = await fetch(`/api/offers/${o.id}/open`, { method: 'POST' });
@@ -38,18 +56,23 @@
     <span class="ic"><Icon name="layers" size={16} /></span>
     <span class="txt">
       <small>Offer</small>
-      <strong>{offer.name}</strong>
-      {#if sub(offer) && !compact}<em>{sub(offer)}</em>{/if}
+      <strong>{overall ? 'All offers' : offer.name}</strong>
+      {#if !compact}{#if overall}<em>{active.length} offers together</em>{:else if sub(offer)}<em>{sub(offer)}</em>{/if}{/if}
     </span>
     <span class="chev" class:up={open}><Icon name="down" size={16} /></span>
   </button>
 
   {#if open}
     <div class="menu" role="listbox" aria-label="Switch offer">
+      <button role="option" aria-selected={overall} class:on={overall} onclick={pickAll}>
+        <span class="txt"><strong>All offers</strong><em>Combined stats, a brief of each, every booking</em></span>
+        {#if overall}<Icon name="check" size={16} />{/if}
+      </button>
+      <hr />
       {#each active as o (o.id)}
-        <button role="option" aria-selected={o.id === offer.id} class:on={o.id === offer.id} onclick={() => pick(o)}>
+        <button role="option" aria-selected={!overall && o.id === offer.id} class:on={!overall && o.id === offer.id} onclick={() => pick(o)}>
           <span class="txt"><strong>{o.name}</strong>{#if sub(o)}<em>{sub(o)}</em>{/if}</span>
-          {#if o.id === offer.id}<Icon name="check" size={16} />{/if}
+          {#if !overall && o.id === offer.id}<Icon name="check" size={16} />{/if}
         </button>
       {/each}
       <hr />

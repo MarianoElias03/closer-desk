@@ -99,7 +99,7 @@
   {#if !info}
     <p class="faint">Loading</p>
   {:else if !info.accounts.length}
-    <p class="warn">No email account is connected yet. Connect the one you send from in <a href="/settings#email">Settings > Email accounts</a>.</p>
+    <p class="warn">This offer has no email account yet. Pick one in <a href="/settings#offer-account">Settings > Account for this offer</a>.</p>
   {:else}
     {#if info.automations?.length}
       <label class="field">Start from

@@ -39,10 +39,30 @@
     return { m, laneOf, lanesOf };
   });
 
+  // everything else on your calendars this week: this offer's other events by name, other offers'
+  // calendars only as busy time (change those from that offer)
+  let busy = $state({ events: [], calendar: '', unread: [] });
+  $effect(() => {
+    const start = dayStartIso(data.week, tz);
+    const end = dayStartIso(addDays(data.week, 7), tz);
+    void data.calls.length;
+    let stale = false;
+    fetch(`/api/calendar/busy?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => !stale && j && (busy = j))
+      .catch(() => {});
+    return () => (stale = true);
+  });
+  const busyByDay = $derived.by(() => {
+    const m = Object.fromEntries(days.map((d) => [d, []]));
+    for (const e of busy.events) m[dayKey(e.start, tz)]?.push(e);
+    return m;
+  });
+
   const range = $derived.by(() => {
     let lo = 8 * 60,
       hi = 20 * 60;
-    for (const c of data.calls) {
+    for (const c of [...data.calls, ...busy.events]) {
       lo = Math.min(lo, Math.floor(minutesOf(c.start) / 60) * 60);
       hi = Math.max(hi, Math.ceil((minutesOf(c.start) + 60) / 60) * 60);
     }
@@ -124,7 +144,8 @@
 <header class="top">
   <div>
     <h1>Calendar</h1>
-    <p class="muted">{data.calls.length} sales {data.calls.length === 1 ? 'call' : 'calls'}, {weekLabel}</p>
+    <p class="muted">{data.calls.length} sales {data.calls.length === 1 ? 'call' : 'calls'}, {weekLabel}{#if busy.calendar}<span class="faint">. {data.offer.name}'s calendar{busy.account ? ` (${busy.account})` : ' (personal)'}; other calendars show as busy</span>{/if}</p>
+    {#if busy.unread.length}<p class="faint small">Couldn't read {busy.unread.join(', ')} this time.</p>{/if}
   </div>
   <div class="nav">
     <a class="btn small" href="/calendar?w={addDays(data.week, -7)}" aria-label="Previous week" data-sveltekit-noscroll><Icon name="left" size={16} /></a>
@@ -160,6 +181,13 @@
           {#if d === data.today && nowMin >= range.lo && nowMin <= range.hi}
             <span class="now" style:top="{(nowMin - range.lo) * PX}px"></span>
           {/if}
+          {#each busyByDay[d] as e (e.id)}
+            {@const btop = (minutesOf(e.start) - range.lo) * PX}
+            {@const bh = Math.max(18, ((new Date(e.end) - new Date(e.start)) / 60000) * PX - 2)}
+            <div class="busy" class:own={e.own} style:top="{btop}px" style:height="{bh}px" title="{e.own ? e.title : `Busy on ${e.from}`}, {time(e.start, tz)} to {time(e.end, tz)}">
+              <span>{e.own ? e.title : `Busy · ${e.from}`}</span>
+            </div>
+          {/each}
           {#each byDay.m[d] as c, i (c.id)}
             {@const dragging = drag?.id === c.id && drag.moved}
             {@const top = ((dragging && drag.day === d ? drag.min : minutesOf(c.start)) - range.lo) * PX}
@@ -404,6 +432,30 @@
     height: 8px;
     border-radius: 50%;
     background: var(--red);
+  }
+  .busy {
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    z-index: 0;
+    padding: 2px 6px;
+    border-radius: 6px;
+    font-size: 11px;
+    color: var(--ink-3);
+    overflow: hidden;
+    pointer-events: auto;
+    background: repeating-linear-gradient(135deg, var(--surface) 0 6px, var(--raised) 6px 12px);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .busy.own {
+    background: var(--raised);
+    color: var(--ink-2);
+  }
+  .busy span {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .ev {
     position: absolute;

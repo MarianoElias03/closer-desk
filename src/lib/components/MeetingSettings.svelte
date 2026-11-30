@@ -36,7 +36,8 @@
       const j = await r.json();
       if (!r.ok) throw new Error(j.message || 'Could not save');
       cal = { ...cal, ...j };
-      toast(j.book ? `Booked calls go on ${j.book}${j.copy ? ', with a copy on your personal calendar' : ''}` : 'Booked calls go on your personal calendar');
+      toast(j.book ? `${cal.offer} now works from ${j.book}${j.copy ? ', with booking copies on your personal calendar' : ''}` : `${cal.offer} has no account now: calls on your personal calendar, no email`);
+      loadMail();
     } catch (e) {
       toast(e.message, 'error');
       loadCal();
@@ -192,7 +193,7 @@
   {#if mail}
     <ul class="gl">
       {#each mail.accounts as a}
-        <li><span><strong>{a.email}</strong>{#if a.name}<br /><span class="faint">{a.name}</span>{/if}<br /><span class="faint">{a.calendar ? 'Calendar on' : 'No calendar'} · {a.canRead ? (a.syncError ? `Email sync failed: ${a.syncError}` : a.syncedAt ? `Emails with leads synced ${new Date(a.syncedAt).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' })}` : 'Email sync starting') : 'Email sync off'} · {a.signature ? 'Has a signature' : 'No signature yet'}</span></span>
+        <li><span><strong>{a.email}</strong>{#if a.name}<br /><span class="faint">{a.name}</span>{/if}<br /><span class="faint">{a.usedBy?.length ? `Used by ${a.usedBy.join(', ')}` : 'Not used by an offer yet'}</span><br /><span class="faint">{a.calendar ? 'Calendar on' : 'No calendar'} · {a.canRead ? (a.syncError ? `Email sync failed: ${a.syncError}` : a.syncedAt ? `Emails with leads synced ${new Date(a.syncedAt).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' })}` : 'Email sync starting') : 'Email sync off'} · {a.signature ? 'Has a signature' : 'No signature yet'}</span></span>
           <span class="row">
             {#if (!a.calendar || !a.canRead) && mail.ready && !connecting}<button class="btn small" onclick={() => reconnect(a)}>Reconnect for {!a.canRead && !a.calendar ? 'calendar and email sync' : !a.canRead ? 'email sync' : 'calendar'}</button>{/if}
             {#if a.canRead}<button class="btn small ghost" onclick={syncNow} disabled={syncing}>{syncing ? 'Checking' : 'Check now'}</button>{/if}
@@ -236,21 +237,21 @@
   {/if}
 </section>
 
-<section class="panel settings-card" id="calendar">
-  <h2>Calendar for booked calls</h2>
-  <p class="muted">Where a call goes when you press Booked on a lead{cal ? ` in ${cal.offer}` : ''}. Before it books, every connected calendar is checked for something at that time.</p>
+<section class="panel settings-card" id="offer-account">
+  <h2>Account for {cal ? cal.offer : 'this offer'}</h2>
+  <p class="muted">Each offer works from its own account: its emails (by hand, pre-call and automations) go from it, its booked calls go on its calendar, and emails with its leads sync onto their history. Other offers' calendars only show as busy time, and booking checks them all for clashes. Switch offer to set up another one.</p>
   {#if cal}
-    <label class="field">Book calls on
+    <label class="field">{cal.offer} uses
       <select value={cal.book} onchange={(e) => saveCal({ book: e.currentTarget.value })} disabled={calBusy}>
-        <option value="">{cal.personal ? `Personal (${cal.personal})` : 'Personal'}</option>
-        {#each cal.accounts as a}<option value={a.email} disabled={!a.calendar}>{a.email}{a.calendar ? '' : ' (add calendar access first)'}</option>{/each}
+        <option value="">No account (calls on {cal.personal ? `your personal calendar, ${cal.personal}` : 'your personal calendar'}; can't send email)</option>
+        {#each cal.accounts as a}<option value={a.email}>{a.email}{a.calendar ? '' : ' (calendar access needed for bookings)'}</option>{/each}
       </select>
     </label>
     {#if cal.book}
-      <label class="skip"><input type="checkbox" checked={cal.copy} onchange={(e) => saveCal({ copy: e.currentTarget.checked })} disabled={calBusy || !cal.personal} />Also put a copy on my personal calendar</label>
+      <label class="skip"><input type="checkbox" checked={cal.copy} onchange={(e) => saveCal({ copy: e.currentTarget.checked })} disabled={calBusy || !cal.personal} />Also put a copy of each booking on my personal calendar</label>
       <p class="faint">The copy is private (no guests, shows you as free so it doesn't double up) and moves or goes away with the real booking.</p>
     {/if}
-    {#if !cal.accounts.some((a) => a.calendar)}<p class="faint">To book on a work calendar, add calendar access to that address under Email accounts above.</p>{/if}
+    {#if !cal.accounts.length}<p class="faint">Connect this offer's email address under Email accounts above, then pick it here.</p>{/if}
   {/if}
 </section>
 

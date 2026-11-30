@@ -1,6 +1,6 @@
 import { db, getSettings, setSetting, listOffers, resolveOffer, linkLeadCalls } from './db.js';
 import { syncCallbackEvents } from './callbackCal.js';
-import { allCalendars, tokenFor, updateCopy, deleteCopy } from './calendars.js';
+import { allCalendars, tokenFor, updateCopy, deleteCopy, offersOnCalendar } from './calendars.js';
 import { startMailSync } from './mailSync.js';
 
 const env = process.env;
@@ -55,15 +55,20 @@ function matchKeyword(title, keywords) {
   return keywords.find((k) => lower.includes(k.toLowerCase())) || null;
 }
 
-// Each offer lists the event titles that are its calls. When several offers match the same title,
-// the most recently opened one gets it (you can move a call to another offer from its drawer).
+// Each offer lists the event titles that are its calls. A call belongs to the offers whose calendar
+// it's on (Impact Vibe's calendar -> Impact Vibe), matched by title among those. A calendar no offer
+// uses falls back to every offer; there, when several match, the most recently opened one gets it
+// (you can move a call to another offer from its drawer).
 function offerMatcher() {
   const current = resolveOffer()?.id;
   const offers = listOffers({ includeArchived: false })
     .map((o) => ({ id: o.id, keywords: o.keywords.split(',').map((k) => k.trim()).filter(Boolean) }))
     .sort((a, b) => (b.id === current) - (a.id === current));
-  return (title) => {
-    for (const o of offers) {
+  const onCal = new Map();
+  return (title, acct = '') => {
+    if (!onCal.has(acct)) onCal.set(acct, offersOnCalendar(acct));
+    const mine = offers.filter((o) => onCal.get(acct).includes(o.id));
+    for (const o of mine.length ? mine : offers) {
       const kind = matchKeyword(title, o.keywords);
       if (kind) return { kind, offerId: o.id };
     }
@@ -71,12 +76,6 @@ function offerMatcher() {
   };
 }
 
-/**
- * Pull booked calls from every connected calendar: your personal one and any email account that allowed
- * calendar events (e.g. your work address). Each call remembers which calendar it's on (cal_account).
- * Our private copies (closerDeskCopyOf) and callback reminders (closerDeskLead) are skipped. A meeting
- * that's on two calendars (you're a guest on one) is kept once, on the calendar that organises it.
- */
 export async function syncCalendar() {
   const match = offerMatcher();
   const timeMin = new Date(Date.now() - 120 * 864e5).toISOString();
@@ -121,7 +120,7 @@ export async function syncCalendar() {
   const tx = db.transaction(() => {
     for (const { ev, acct } of picked.values()) {
       const title = ev.summary || '';
-      const hit = match(title);
+      const hit = match(title, acct);
       if (!hit || !ev.start?.dateTime) continue;
       const { kind, offerId } = hit;
       kept++;

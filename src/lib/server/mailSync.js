@@ -1,6 +1,7 @@
 import { db, getSettings, addLeadEntry } from './db.js';
 import { accessToken, mailAccounts } from './mail.js';
 import { wallClock } from '../leads.js';
+import { offersUsing } from './calendars.js';
 
 /**
  * Two-way email: every connected account that allowed reading mail is checked every couple of
@@ -68,9 +69,12 @@ function bodyOf(msg) {
   return t || (msg.snippet || '').trim();
 }
 
-export const leadsByEmail = () => {
+// only leads on the offers that use this mailbox (Impact Vibe's mail never lands on Simchat leads)
+export const leadsByEmail = (account) => {
   const map = new Map();
-  for (const l of db.prepare("SELECT id, offer_id, email FROM leads WHERE email IS NOT NULL AND email != ''").all())
+  const offers = offersUsing(account).map((o) => o.id);
+  if (!offers.length) return map;
+  for (const l of db.prepare(`SELECT id, offer_id, email FROM leads WHERE email IS NOT NULL AND email != '' AND offer_id IN (${offers.map(() => '?').join(',')})`).all(...offers))
     for (const e of addrs(l.email)) map.set(e, [...(map.get(e) || []), l]);
   return map;
 };
@@ -133,7 +137,7 @@ async function fileIds(account, ids, leads) {
 }
 
 async function syncAccount(acct) {
-  const leads = leadsByEmail();
+  const leads = leadsByEmail(acct.email);
   const row = db.prepare('SELECT history_id FROM mail_accounts WHERE email = ?').get(acct.email);
   let filed = 0;
   let start = row?.history_id || '';

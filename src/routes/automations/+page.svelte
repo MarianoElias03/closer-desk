@@ -142,6 +142,7 @@
     if (!editing) return;
     // re-render the preview whenever the email or who it's for changes
     void [editing.subject, editing.body, editing.fromEmail, editing.offerId, editing.conditions.category, prevLead];
+    editing.fromEmail = editing.offerId == null ? '' : data.accounts[0]?.email || '';
     queuePreview();
   });
 
@@ -158,7 +159,7 @@
   }
   let testing = $state(false);
   async function testSend() {
-    if (!confirm(`Send this email now to ${prev.to} as a test? It goes from ${editing.fromEmail} with [Test] in the subject.`)) return;
+    if (!confirm(`Send this email now to ${prev.to} as a test? It goes from the lead's offer account with [Test] in the subject.`)) return;
     testing = true;
     try {
       const t = (await api({ action: 'test', automation: payload(editing), leadId: prevLead })).test;
@@ -291,7 +292,7 @@
           </div>
           <label class="field">Offer
             <select bind:value={editing.offerId}>
-              {#each data.allOffers as o}<option value={o.id}>{o.name}</option>{/each}
+              <option value={data.offerId}>{data.offerName}</option>
               <option value={null}>All offers</option>
             </select>
           </label>
@@ -318,12 +319,15 @@
           <p class="faint small">Always: the lead has an email, and hasn't asked not to be emailed. Checked again just before it sends.</p>
         </details>
 
-        <label class="field">Send from
-          <select bind:value={editing.fromEmail}>
-            {#if !data.accounts.length}<option value="">No accounts connected</option>{/if}
-            {#each data.accounts as acc}<option value={acc.email}>{acc.name ? `${acc.name} <${acc.email}>` : acc.email}</option>{/each}
-          </select>
-        </label>
+        <div class="field">Send from
+          {#if editing.offerId == null}
+            <p class="faint small">Each lead's own offer account (leads on an offer without one are skipped)</p>
+          {:else if data.accounts.length}
+            <p class="small"><strong>{data.accounts[0].email}</strong> <span class="faint">({data.offerName}'s account)</span></p>
+          {:else}
+            <p class="warn small">{data.offerName} has no email account yet. Pick one in <a href="/settings#offer-account">Settings</a>.</p>
+          {/if}
+        </div>
         <label class="field">Subject
           <input bind:value={editing.subject} maxlength="300" />
         </label>
@@ -356,7 +360,7 @@
           {#if prev.noSignature}<p class="warn small">No Gmail signature saved for {editing.fromEmail} yet, so it ends with your name. Add one in Settings, under Email accounts.</p>{/if}
           <iframe class="body html" class:busy={prevBusy} title="Email preview" srcdoc={prev.html} sandbox="allow-same-origin" onload={fitFrame}></iframe>
           {#if prevLead}
-            <button class="btn small" onclick={testSend} disabled={testing || (!!prev.skip && !/booked call|join link/.test(prev.skip)) || !editing.fromEmail}><Icon name="mail" size={14} />{testing ? 'Sending' : `Send a test to ${prev.to}`}</button>
+            <button class="btn small" onclick={testSend} disabled={testing || (!!prev.skip && !/booked call|join link/.test(prev.skip))}><Icon name="mail" size={14} />{testing ? 'Sending' : `Send a test to ${prev.to}`}</button>
           {/if}
           {#if prev.sample}<p class="faint small">Sample: Sam Taylor at Taylor Plumbing with a call in two days. Pick a lead to see it for real.</p>{/if}
         {:else}
@@ -366,7 +370,7 @@
     </div>
     <div class="ed-foot">
       <button class="btn" onclick={() => save(false)} disabled={saving}>Save, switched off</button>
-      <button class="btn primary" onclick={() => save(true)} disabled={saving || editing.channel !== 'email' || !data.accounts.length}><Icon name="bolt" size={16} />Save and switch on</button>
+      <button class="btn primary" onclick={() => save(true)} disabled={saving || editing.channel !== 'email' || (editing.offerId != null && !data.accounts.length)}><Icon name="bolt" size={16} />Save and switch on</button>
       <span class="faint small">Switching on only counts activity from then on. Nothing older is emailed.</span>
     </div>
   </section>

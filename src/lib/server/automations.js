@@ -1,5 +1,6 @@
 import { db, getSettings, getOffer, logActivity, actor } from './db.js';
 import { sendMail, signatureFor, signatureText } from './mail.js';
+import { offerAccount } from './calendars.js';
 
 /**
  * Automations: when something happens to a lead (an outcome is logged, a call is booked, a call is
@@ -166,8 +167,12 @@ function clean(o) {
 function canEnable(f) {
   const ch = CHANNELS.find((c) => c.key === f.channel);
   if (!ch.ready) return `${ch.label} automations need a phone integration first`;
-  if (!f.from_email) return 'Pick the account it sends from';
-  if (!db.prepare('SELECT 1 FROM mail_accounts WHERE email = ?').get(f.from_email)) return `${f.from_email} isn't connected any more. Connect it in Settings.`;
+  // it sends from its offer's own account (an all-offers one: from each lead's offer)
+  if (f.offer_id != null) {
+    const own = offerAccount(f.offer_id);
+    if (!own) return "This offer has no email account yet. Pick one in Settings > Account for this offer.";
+    if (f.from_email && f.from_email.toLowerCase() !== own.toLowerCase()) return `This offer sends from ${own}`;
+  }
   if (!f.subject) return 'Add a subject';
   if (!f.body.trim()) return 'Write the email';
   return null;
@@ -317,9 +322,10 @@ export function compose(a, target) {
  */
 export async function sendTest(a, leadId) {
   const draft = { ...a, conditions: a.conditions || {} };
-  if (!draft.fromEmail) throw new Error('Pick the account it sends from');
   const lead = leadRow(leadId);
   if (!lead) throw new Error('Pick a lead to send the test to');
+  draft.fromEmail = offerAccount(lead.offer_id);
+  if (!draft.fromEmail) throw new Error("That lead's offer has no email account yet. Pick one in Settings.");
   const call = lead.call_id ? callRow(lead.call_id) : null;
   const example = { start: new Date(Date.now() + 2 * 864e5).toISOString(), join_url: 'https://zoom.us/j/123456789', status: 'confirmed', offer_id: lead.offer_id };
   const msg = compose(draft, { lead, call: call && call.status !== 'cancelled' ? call : example });
@@ -462,6 +468,11 @@ async function runOne(run) {
     const dial = run.dial_id ? db.prepare('SELECT * FROM lead_dials WHERE id = ?').get(run.dial_id) : null;
     const why = triggerSkip(a, run, { lead, call, dial }) || conditionSkip(a, { lead, dial });
     if (why) return done('skipped', why);
+    // always from the lead's offer's own account
+    const from = offerAccount(lead?.offer_id ?? call?.offer_id ?? a.offerId);
+    if (!from) return done('skipped', "The lead's offer has no email account");
+    if (a.offerId != null && a.fromEmail && a.fromEmail.toLowerCase() !== from.toLowerCase()) return done('skipped', `This offer now sends from ${from}, not ${a.fromEmail}`);
+    a.fromEmail = from;
     const msg = compose(a, { lead, call });
     if (msg.skip) return done('skipped', msg.skip, msg);
     const id = await deliver(a, msg);
@@ -508,6 +519,7 @@ const listEnabled = () => db.prepare('SELECT * FROM automations WHERE enabled = 
 export function preview(a, leadId) {
   const draft = { ...a, conditions: a.conditions || {} };
   let lead = leadId ? leadRow(leadId) : null;
+  draft.fromEmail = offerAccount(lead?.offer_id ?? a.offerId) || draft.fromEmail;
   const sample = !lead;
   if (!lead) {
     lead = { id: 0, contact: 'Sam Taylor', business: 'Taylor Plumbing', email: 'sam@example.com', dnc: '', category: '', offer_id: a.offerId };
@@ -557,7 +569,7 @@ export function draftsFor(leadId) {
         id: a.id,
         name: a.name || 'Untitled automation',
         enabled: a.enabled,
-        fromEmail: a.fromEmail,
+        fromEmail: offerAccount(lead.offer_id),
         subject: fill(a.subject, plain).replace(/\s+/g, ' ').trim(),
         message: fill(a.body, plain).replace(/[ \t]+$/gm, '').trim(),
         problem: msg.skip && msg.skip !== 'No email address' ? msg.skip : null

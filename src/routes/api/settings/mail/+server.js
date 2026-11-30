@@ -3,7 +3,8 @@ import { mailAccounts, mailReady, connectUrl, finishConnect, removeMailAccount, 
 import { syncMail } from '$lib/server/mailSync.js';
 import { precallVideo, setPrecallVideo } from '$lib/server/precall.js';
 // email accounts you can send from, and the pre-call video
-export const GET = () => json({ ready: mailReady(), accounts: mailAccounts(), video: precallVideo() });
+import { offersUsing } from '$lib/server/calendars.js';
+export const GET = () => json({ ready: mailReady(), accounts: mailAccounts().map((a) => ({ ...a, usedBy: offersUsing(a.email).map((o) => o.name) })), video: precallVideo() });
 export async function POST({ request }) {
   const b = await request.json().catch(() => ({}));
   try {

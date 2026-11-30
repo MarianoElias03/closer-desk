@@ -3,6 +3,7 @@ import { sendMail, mailAccounts, signatureFor, signatureText } from './mail.js';
 import { regularGuests } from './booking.js';
 import { toHtml, MD_LINK, SIG_MARK, draftsFor, recordManualRun } from './automations.js';
 import { wallClock } from '../leads.js';
+import { offerAccount, checkFrom } from './calendars.js';
 
 /**
  * Write and send an email to a lead without leaving Closer Desk: from one of your connected accounts,
@@ -17,7 +18,8 @@ export function composeInfo(offerId, leadId) {
   return {
     to: lead.email || '',
     blocked: lead.doNotContact?.includes('email') || false,
-    accounts: mailAccounts().map((a) => ({ email: a.email, name: a.name, signature: a.signature })),
+    // only this offer's own account
+    accounts: mailAccounts().filter((a) => a.email === offerAccount(offerId)).map((a) => ({ email: a.email, name: a.name, signature: a.signature })),
     guests: regularGuests(),
     automations: draftsFor(leadId)
   };
@@ -27,6 +29,7 @@ export async function sendLeadEmail(offerId, leadId, { from, to, cc = [], subjec
   const lead = getColdLead(offerId, leadId);
   if (!lead) throw new Error('Lead not found');
   if (lead.doNotContact?.includes('email')) throw new Error('They asked not to be emailed');
+  checkFrom(offerId, from);
   const toEmail = String(to || '').trim();
   if (!EMAIL.test(toEmail)) throw new Error('Add the email it goes to');
   const ccList = [...new Set([].concat(cc).map((e) => String(e).trim().toLowerCase()).filter((e) => EMAIL.test(e) && e !== toEmail.toLowerCase()))];

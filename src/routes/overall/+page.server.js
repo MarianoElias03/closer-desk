@@ -1,6 +1,8 @@
-import { sdrRange, closeRange, listOffers, monthMeta, getSettings } from '$lib/server/db.js';
+import { sdrRange, closeRange, listOffers, monthMeta, getSettings, coldLeads, callsRange } from '$lib/server/db.js';
+import { inQueue, isDue } from '$lib/leads.js';
+import { offerAccount, offerCalendar } from '$lib/server/calendars.js';
 import { sdrSummary, closeSummary } from '$lib/stats.js';
-import { dayKey, monthBounds } from '$lib/time.js';
+import { dayKey, monthBounds, weekStart, addDays, dayStartIso } from '$lib/time.js';
 
 const SDR = ['no_answer', 'booked', 'not_interested', 'callback', 'wrong_no'];
 const CLOSE = ['no_show', 'closed', 'not_interested', 'callbacks', 'unqualified', 'cash'];
@@ -53,7 +55,49 @@ export function load({ url }) {
     .filter(hasData)
     .sort((a, b) => b.close.cash - a.close.cash || b.sdr.total - a.sdr.total);
 
+  // a quick brief of each offer: today, what's next, and where it works from
+  const nowIso = new Date().toISOString();
+  const weekEnd = dayStartIso(addDays(today, 7), tz);
+  const briefs = offers
+    .filter((o) => !o.archived)
+    .map((o) => {
+      const leads = coldLeads(o.id);
+      const upcoming = callsRange(o.id, nowIso, dayStartIso(addDays(today, 60), tz));
+      const todays = sdrRange(o.id, today, today);
+      return {
+        id: o.id,
+        name: o.name,
+        industry: o.industry,
+        roles: o.roles,
+        account: offerAccount(o.id),
+        calendar: offerCalendar(o.id),
+        leads: leads.length,
+        toDial: leads.filter((l) => inQueue(l, today)).length,
+        callbacksDue: leads.filter((l) => isDue(l, today)).length,
+        dialsToday: todays.reduce((n, r) => n + SDR.reduce((t, k) => t + (r[k] || 0), 0), 0),
+        callsThisWeek: upcoming.filter((c) => c.start < weekEnd).length,
+        next: upcoming[0] ? { prospect: upcoming[0].prospect, start: upcoming[0].start } : null,
+        month: byOffer.find((b) => b.id === o.id) || null
+      };
+    });
+
+  // bookings across every offer, one week at a time (?w=YYYY-MM-DD)
+  const w = url.searchParams.get('w');
+  const week = weekStart(/^\d{4}-\d{2}-\d{2}$/.test(w || '') ? w : today);
+  const weekCalls = callsRange(null, dayStartIso(week, tz), dayStartIso(addDays(week, 7), tz)).map((c) => ({
+    id: c.id,
+    prospect: c.prospect,
+    start: c.start,
+    end: c.end,
+    outcome: c.outcome,
+    offerId: c.offerId
+  }));
+
   return {
+    briefs,
+    week,
+    weekCalls,
+    today,
     period: all ? 'all' : month,
     month,
     total: summarise(offers.map((o) => o.id), false),

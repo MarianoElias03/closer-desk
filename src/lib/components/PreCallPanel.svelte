@@ -138,7 +138,7 @@
   <div class="dialog panel" role="dialog" aria-modal="true" aria-label="Send pre-call info" transition:fly={{ y: 20, duration: 200 }}>
     <h3>Send pre-call info</h3>
     {#if !data.accounts.length}
-      <p class="warn">No email account is connected yet. Connect the one you send from (e.g. your work address) in <a href="/settings#email">Settings > Email accounts</a>.</p>
+      <p class="warn">This offer has no email account yet. Pick one in <a href="/settings#offer-account">Settings > Account for this offer</a>.</p>
     {:else}
       <label class="field">From
         <select bind:value={mail.from}>{#each data.accounts as a}<option value={a.email}>{a.name ? `${a.name} <${a.email}>` : a.email}</option>{/each}</select>

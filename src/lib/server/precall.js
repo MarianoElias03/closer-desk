@@ -2,6 +2,7 @@ import { db, getSettings, setSetting, getColdLead, getOffer, addLeadEntry, logAc
 import { Page, renderPdf, pdfSafe } from './pdf.js';
 import { sendMail, signatureFor, signatureText } from './mail.js';
 import { wallClock } from '../leads.js';
+import { checkFrom } from './calendars.js';
 import { dayKey } from '../time.js';
 
 /**
@@ -210,6 +211,7 @@ function youtubeId(u) {
 
 /** Send it: the message, the numbers, the call, the video, and the PDF attached. Logs it on the lead. */
 export async function sendPrecall(offerId, leadId, { from, to, cc = [], subject, message }) {
+  checkFrom(offerId, from);
   const lead = getColdLead(offerId, leadId);
   if (!lead) throw new Error('Lead not found');
   if (lead.doNotContact?.includes('email')) throw new Error(`${who(lead)} asked not to be emailed`);

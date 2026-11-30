@@ -4,7 +4,9 @@
   import Stat from '$lib/components/Stat.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { toast } from '$lib/toast.svelte.js';
-  import { pct, num, money } from '$lib/fmt.js';
+  import { pct, num, money, time, dayLabel } from '$lib/fmt.js';
+  import { goto } from '$app/navigation';
+  import { addDays, dayKey } from '$lib/time.js';
 
   let { data } = $props();
   let group = $state('offer');
@@ -12,6 +14,30 @@
   const t = $derived(data.total);
   const rows = $derived(group === 'offer' ? data.byOffer : data.byIndustry);
   const isAll = $derived(data.period === 'all');
+
+  // each offer gets its own colour, here and on the calendar below
+  const TONES = ['blue', 'green', 'yellow', 'red', 'slate', 'iron'];
+  const toneOf = (id) => TONES[(Math.abs(Number(id)) + TONES.length - 1) % TONES.length];
+  const nameOf = (id) => data.briefs.find((b) => b.id === id)?.name || 'Offer';
+  const tz = $derived(data.tz);
+  const days = $derived(Array.from({ length: 7 }, (_, i) => addDays(data.week, i)));
+  const byDay = $derived.by(() => {
+    const m = Object.fromEntries(days.map((d) => [d, []]));
+    for (const c of data.weekCalls) m[dayKey(c.start, tz)]?.push(c);
+    return m;
+  });
+  const when = (iso) => {
+    const d = dayKey(iso, tz);
+    const lbl = d === data.today ? 'Today' : d === addDays(data.today, 1) ? 'Tomorrow' : dayLabel(d, { weekday: 'short', day: 'numeric', month: 'short' });
+    return `${lbl}, ${time(iso, tz)}`;
+  };
+  // open a call (or an offer's page) inside its own offer, where it can be changed
+  async function inOffer(id, href) {
+    const res = await fetch(`/api/offers/${id}/open`, { method: 'POST' });
+    if (!res.ok) return toast('Could not switch offer', 'error');
+    await goto(href, { invalidateAll: true });
+    toast(`Now on ${nameOf(id)}`);
+  }
 
   async function openOffer(r) {
     const res = await fetch(`/api/offers/${r.id}/open`, { method: 'POST' });
@@ -36,6 +62,24 @@
     {#if !isAll}<MonthSwitch month={data.month} base="/overall" />{/if}
   </div>
 </header>
+
+<section class="briefs" aria-label="Each offer">
+  {#each data.briefs as b (b.id)}
+    <article class="panel brief t-{toneOf(b.id)}">
+      <header>
+        <h3>{b.name}</h3>
+        <button class="btn small ghost" onclick={() => inOffer(b.id, '/')}>Open<Icon name="right" size={14} /></button>
+      </header>
+      <p class="faint small">{b.industry || 'No industry'} · {b.account || 'No email account'}{b.calendar ? '' : ' · personal calendar'}</p>
+      <ul>
+        {#if b.next}<li><Icon name="calendar" size={14} /><span>Next call: <strong>{b.next.prospect}</strong>, {when(b.next.start)}</span></li>{:else}<li class="faint"><Icon name="calendar" size={14} /><span>No calls booked</span></li>{/if}
+        <li><Icon name="phone" size={14} /><span>{b.dialsToday} dials today · {b.toDial} to dial{#if b.callbacksDue} · <strong>{b.callbacksDue} callback{b.callbacksDue === 1 ? '' : 's'} due</strong>{/if}</span></li>
+        <li><Icon name="list" size={14} /><span>{b.callsThisWeek} call{b.callsThisWeek === 1 ? '' : 's'} in the next 7 days · {b.leads} leads</span></li>
+        {#if b.month}<li><Icon name="handshake" size={14} /><span>{isAll ? 'All time' : 'This month'}: {b.month.sdr.booked} booked, {b.month.close.closed} closed, {money(b.month.close.cash)}</span></li>{/if}
+      </ul>
+    </article>
+  {/each}
+</section>
 
 <div class="pair">
   <section class="panel side">
@@ -144,7 +188,184 @@
   {/if}
 </section>
 
+<section class="panel allcal">
+  <div class="head">
+    <h2>Bookings, every offer</h2>
+    <div class="nav">
+      <a class="btn small" href="/overall?m={data.period}&w={addDays(data.week, -7)}" aria-label="Previous week" data-sveltekit-noscroll><Icon name="left" size={16} /></a>
+      <a class="btn small" href="/overall?m={data.period}" data-sveltekit-noscroll>This week</a>
+      <a class="btn small" href="/overall?m={data.period}&w={addDays(data.week, 7)}" aria-label="Next week" data-sveltekit-noscroll><Icon name="right" size={16} /></a>
+    </div>
+  </div>
+  <div class="legend">{#each data.briefs as b (b.id)}<span class="t-{toneOf(b.id)}"><i></i>{b.name}</span>{/each}</div>
+  <div class="wk">
+    {#each days as d}
+      <div class="dcol" class:today={d === data.today}>
+        <div class="dh"><small>{dayLabel(d, { weekday: 'short' })}</small><b class="num">{Number(d.slice(8))}</b></div>
+        {#each byDay[d] as c (c.id)}
+          <button class="call t-{toneOf(c.offerId)}" onclick={() => inOffer(c.offerId, `/calendar?w=${data.week}`)} title="Open in {nameOf(c.offerId)} to change it">
+            <span class="num">{time(c.start, tz)}</span>
+            <b>{c.prospect}</b>
+            <small>{nameOf(c.offerId)}</small>
+          </button>
+        {:else}
+          <span class="none faint">-</span>
+        {/each}
+      </div>
+    {/each}
+  </div>
+  <p class="faint foot">{data.weekCalls.length} booking{data.weekCalls.length === 1 ? '' : 's'} this week. Click one to open it in its offer, where you can move or change it.</p>
+</section>
+
 <style>
+  .briefs {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 14px;
+    margin-bottom: 18px;
+  }
+  .brief {
+    padding: 16px 18px;
+    border-top: 4px solid var(--tone);
+    display: grid;
+    gap: 6px;
+    align-content: start;
+  }
+  .brief header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .brief h3 {
+    margin: 0;
+    font-size: 17px;
+  }
+  .brief .small {
+    margin: 0;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  .brief ul {
+    list-style: none;
+    margin: 4px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+    font-size: 13.5px;
+  }
+  .brief li {
+    display: grid;
+    grid-template-columns: 14px 1fr;
+    gap: 7px;
+    align-items: start;
+  }
+  .brief li :global(svg) {
+    flex: none;
+    transform: translateY(2px);
+    color: var(--ink-3);
+  }
+  .allcal {
+    margin-top: 18px;
+    padding: 18px;
+    display: grid;
+    gap: 12px;
+  }
+  .allcal .head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .allcal h2 {
+    margin: 0;
+  }
+  .allcal .nav {
+    display: flex;
+    gap: 6px;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 12.5px;
+  }
+  .legend span {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .legend i {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    background: var(--tone);
+  }
+  .wk {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .dcol {
+    display: grid;
+    gap: 6px;
+    align-content: start;
+    min-height: 90px;
+    padding: 8px;
+    border-radius: 12px;
+    background: var(--surface);
+  }
+  .dcol.today {
+    box-shadow: inset 0 0 0 2px var(--blue);
+  }
+  .dh {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+  }
+  .dh small {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ink-3);
+    font-weight: 700;
+  }
+  .call {
+    display: grid;
+    gap: 1px;
+    text-align: left;
+    padding: 6px 8px;
+    border: 0;
+    border-left: 4px solid var(--tone);
+    border-radius: 8px;
+    background: var(--tone-soft);
+    color: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    min-width: 0;
+  }
+  .call b,
+  .call small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .call small {
+    color: var(--ink-3);
+  }
+  .none {
+    font-size: 12px;
+  }
+  @media (max-width: 820px) {
+    .wk {
+      grid-template-columns: 1fr;
+    }
+    .dcol {
+      min-height: 0;
+    }
+  }
+
   .top {
     display: flex;
     flex-wrap: wrap;
