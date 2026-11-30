@@ -188,13 +188,14 @@ const calName = (acct) => {
  * Returns { calendar: this offer's calendar label, events: [{ title, start, end, own, from }], unread: [labels] }.
  */
 export async function weekBusy(offerId, start, end, shownIds = []) {
-  const mine = offerCalendar(offerId);
+  // offerId null (All offers): every calendar is yours, so everything shows by name
+  const mine = offerId == null ? null : offerCalendar(offerId);
   const shown = new Set(shownIds);
   const events = [];
   const unread = [];
   await Promise.all(
     allCalendars().map(async ({ acct }) => {
-      const own = acct === mine;
+      const own = mine === null || acct === mine;
       try {
         let pageToken;
         do {
@@ -223,5 +224,5 @@ export async function weekBusy(offerId, start, end, shownIds = []) {
   // the same meeting on two calendars shows once (keep the one on this offer's calendar)
   const seen = new Map();
   for (const e of events.sort((a, b) => b.own - a.own)) if (!seen.has(e.start + e.end + (e.own ? e.title : ''))) seen.set(e.start + e.end + (e.own ? e.title : ''), e);
-  return { calendar: calName(mine), account: mine, events: [...seen.values()].sort((a, b) => a.start.localeCompare(b.start)), unread };
+  return { calendar: mine === null ? 'All' : calName(mine), account: mine || '', events: [...seen.values()].sort((a, b) => a.start.localeCompare(b.start)), unread };
 }

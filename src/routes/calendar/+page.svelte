@@ -6,10 +6,22 @@
   import { CALL_OUTCOMES } from '$lib/stats.js';
   import { dayLabel, time } from '$lib/fmt.js';
   import { addDays, dayKey, tzOffset, dayStartIso } from '$lib/time.js';
-  import { invalidateAll } from '$app/navigation';
+  import { invalidateAll, goto } from '$app/navigation';
   import { toast } from '$lib/toast.svelte.js';
 
   let { data } = $props();
+  // data.all: the All offers calendar. Every offer's bookings, coloured by offer; nothing is dragged
+  // here, and a booking opens in its own offer (where it's changed).
+  const base = $derived(data.all ? '/overall/calendar' : '/calendar');
+  const OFFER_TONES = ['blue', 'green', 'yellow', 'red', 'slate', 'iron'];
+  const offerTone = (id) => OFFER_TONES[(Math.abs(Number(id)) + OFFER_TONES.length - 1) % OFFER_TONES.length];
+  const offerName = (id) => data.allOffers?.find((o) => o.id === id)?.name || 'Offer';
+  async function openInOffer(c) {
+    const res = await fetch(`/api/offers/${c.offerId}/open`, { method: 'POST' });
+    if (!res.ok) return toast('Could not switch offer', 'error');
+    await goto(`/calendar?w=${data.week}`, { invalidateAll: true });
+    toast(`Now on ${offerName(c.offerId)}`);
+  }
   const tz = $derived(data.tz);
   const days = $derived(Array.from({ length: 7 }, (_, i) => addDays(data.week, i)));
 
@@ -47,7 +59,7 @@
     const end = dayStartIso(addDays(data.week, 7), tz);
     void data.calls.length;
     let stale = false;
-    fetch(`/api/calendar/busy?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`)
+    fetch(`/api/calendar/busy?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}${data.all ? '&all=1' : ''}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => !stale && j && (busy = j))
       .catch(() => {});
@@ -81,7 +93,7 @@
   let moving = $state(false);
   let justDragged = false;
   const SNAP = 15;
-  const canMove = (c) => new Date(c.end) > new Date() && c.status !== 'cancelled';
+  const canMove = (c) => !data.all && new Date(c.end) > new Date() && c.status !== 'cancelled';
   function down(e, c) {
     if (!canMove(c) || e.button !== 0) return;
     const r = e.currentTarget.getBoundingClientRect();
@@ -144,18 +156,22 @@
 <header class="top">
   <div>
     <h1>Calendar</h1>
-    <p class="muted">{data.calls.length} sales {data.calls.length === 1 ? 'call' : 'calls'}, {weekLabel}{#if busy.calendar}<span class="faint">. {data.offer.name}'s calendar{busy.account ? ` (${busy.account})` : ' (personal)'}; other calendars show as busy</span>{/if}</p>
+    <p class="muted">{data.calls.length} sales {data.calls.length === 1 ? 'call' : 'calls'}, {weekLabel}{#if data.all}<span class="faint">, every offer. Click a booking to open it in its offer, where you can move or change it.</span>{:else if busy.calendar}<span class="faint">. {data.offer.name}'s calendar{busy.account ? ` (${busy.account})` : ' (personal)'}; other calendars show as busy</span>{/if}</p>
     {#if busy.unread.length}<p class="faint small">Couldn't read {busy.unread.join(', ')} this time.</p>{/if}
   </div>
   <div class="nav">
-    <a class="btn small" href="/calendar?w={addDays(data.week, -7)}" aria-label="Previous week" data-sveltekit-noscroll><Icon name="left" size={16} /></a>
-    <a class="btn small" href="/calendar" data-sveltekit-noscroll>This week</a>
-    <a class="btn small" href="/calendar?w={addDays(data.week, 7)}" aria-label="Next week" data-sveltekit-noscroll><Icon name="right" size={16} /></a>
+    <a class="btn small" href="{base}?w={addDays(data.week, -7)}" aria-label="Previous week" data-sveltekit-noscroll><Icon name="left" size={16} /></a>
+    <a class="btn small" href={base} data-sveltekit-noscroll>This week</a>
+    <a class="btn small" href="{base}?w={addDays(data.week, 7)}" aria-label="Next week" data-sveltekit-noscroll><Icon name="right" size={16} /></a>
   </div>
 </header>
 
 <div class="legend">
-  {#each CALL_OUTCOMES as o}<span class="t-{o.tone}"><i></i>{o.label}</span>{/each}
+  {#if data.all}
+    {#each data.allOffers as o (o.id)}<span class="t-{offerTone(o.id)}"><i></i>{o.name}</span>{/each}
+  {:else}
+    {#each CALL_OUTCOMES as o}<span class="t-{o.tone}"><i></i>{o.label}</span>{/each}
+  {/if}
 </div>
 
 {#key data.week}
@@ -193,8 +209,8 @@
             {@const top = ((dragging && drag.day === d ? drag.min : minutesOf(c.start)) - range.lo) * PX}
             {@const h = Math.max(26, ((new Date(c.end) - new Date(c.start)) / 60000) * PX - 2)}
             <button
-              class="ev t-{tone(c)}"
-              class:pending={c.outcome === 'pending'}
+              class="ev t-{data.all ? offerTone(c.offerId) : tone(c)}"
+              class:pending={!data.all && c.outcome === 'pending'}
               class:movable={canMove(c)}
               class:dragging
               class:elsewhere={dragging && drag.day !== d}
@@ -203,7 +219,8 @@
               style:height="{h}px"
               style:left="calc({(byDay.laneOf[c.id] / byDay.lanesOf[c.id]) * 100}% + 2px)"
               style:width="calc({100 / byDay.lanesOf[c.id]}% - 4px)"
-              onclick={() => !justDragged && (openId = c.id)}
+              onclick={() => !justDragged && (data.all ? openInOffer(c) : (openId = c.id))}
+              title={data.all ? `${offerName(c.offerId)}: open it there to change it` : undefined}
               onpointerdown={(e) => down(e, c)}
               onpointermove={move}
               onpointerup={() => up(c)}
@@ -211,7 +228,7 @@
               in:scale={{ start: 0.85, duration: 260, delay: di * 30 + i * 20 }}
             >
               <b>{c.prospect}</b>
-              <span class="num">{time(c.start, tz)}</span>
+              <span class="num">{time(c.start, tz)}{#if data.all} · {offerName(c.offerId)}{/if}</span>
               {#if c.fathom}<span class="r" title="Recording linked"><Icon name="record" size={12} /></span>{/if}
             </button>
           {/each}
@@ -247,13 +264,13 @@
     {#if byDay.m[d].length}
       <h3 class:today={d === data.today}>{dayLabel(d, { weekday: 'long', day: 'numeric', month: 'short' })}</h3>
       <div class="alist">
-        {#each byDay.m[d] as c (c.id)}<CallRow call={c} {tz} onopen={(x) => (openId = x.id)} />{/each}
+        {#each byDay.m[d] as c (c.id)}<CallRow call={c} {tz} onopen={(x) => (data.all ? openInOffer(x) : (openId = x.id))} />{/each}
       </div>
     {/if}
   {/each}
 </div>
 
-{#if openCall}
+{#if openCall && !data.all}
   <CallDrawer call={openCall} {tz} recordings={data.recordings} onclose={() => (openId = null)} />
 {/if}
 

@@ -19,14 +19,17 @@
     { href: '/sdr', label: 'Dialling', icon: 'phone', role: 'sdr' },
     { href: '/closing', label: 'Closing', icon: 'handshake', role: 'closing' },
     { href: '/calendar', label: 'Calendar', icon: 'calendar' },
-    { href: '/overall', label: 'Overall', icon: 'chart' },
+    { href: '/overall', label: 'Overall', icon: 'chart', all: true },
+    { href: '/overall/calendar', label: 'Calendar', icon: 'calendar', all: true },
     { href: '/automations', label: 'Automations', short: 'Auto', icon: 'bolt' },
     { href: '/settings', label: 'Settings', icon: 'settings' }
   ];
-  // Only the tabs for the roles picked on the open offer.
-  const nav = $derived(NAV.filter((n) => !n.role || data.offer.roles.includes(n.role)));
+  // Inside an offer: only the tabs for the roles picked on it (no Overall). On "All offers" (the
+  // Overall page): just Overall, since every other tab belongs to one offer.
+  const allOffers = $derived(page.url.pathname.startsWith('/overall'));
+  const nav = $derived(allOffers ? NAV.filter((n) => n.all) : NAV.filter((n) => !n.all && (!n.role || data.offer.roles.includes(n.role))));
 
-  const active = (href) => (href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href));
+  const active = (href) => (href === '/' || href === '/overall' ? page.url.pathname === href : page.url.pathname.startsWith(href));
 
   // Each tab remembers where you were in it (e.g. the lead you had open, with its list filters),
   // so leaving for Today and coming back lands you there again. Clicking the tab you're already
@@ -97,7 +100,7 @@
         </a>
       {/each}
     </nav>
-    <div class="timer"><WorkTimer offerId={data.offer.id} /></div>
+    {#if !allOffers}<div class="timer"><WorkTimer offerId={data.offer.id} /></div>{/if}
     <button class="sync" onclick={sync} disabled={syncing} title="Pull calendar events and Fathom recordings now">
       <span class="spin" class:on={syncing}><Icon name="refresh" size={16} /></span>
       <span>
@@ -109,7 +112,7 @@
 
   <main class:loading={!!navigating.to}>
     <div class="offer-m"><OfferSwitcher offer={data.offer} offers={data.offers} compact /></div>
-    <div class="timer-m"><WorkTimer offerId={data.offer.id} compact /></div>
+    {#if !allOffers}<div class="timer-m"><WorkTimer offerId={data.offer.id} compact /></div>{/if}
     {@render children()}
   </main>
 </div>

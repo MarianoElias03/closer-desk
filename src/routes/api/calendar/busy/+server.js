@@ -6,6 +6,8 @@ export async function GET({ url, locals }) {
   const start = url.searchParams.get('start');
   const end = url.searchParams.get('end');
   if (!start || !end || !(Date.parse(end) > Date.parse(start))) error(400, 'Give a start and end');
-  const shown = callsRange(locals.offer.id, start, end).map((c) => c.id);
-  return json(await weekBusy(locals.offer.id, new Date(start).toISOString(), new Date(end).toISOString(), shown));
+  // &all=1: the All offers calendar (every offer's calls shown, every calendar's other events by name)
+  const offerId = url.searchParams.get('all') === '1' ? null : locals.offer.id;
+  const shown = callsRange(offerId, start, end).map((c) => c.id);
+  return json(await weekBusy(offerId, new Date(start).toISOString(), new Date(end).toISOString(), shown));
 }
