@@ -1,5 +1,6 @@
 <script>
   import ClashCheck from './ClashCheck.svelte';
+  import { LENGTHS, lengthLabel, lastLength, rememberLength } from '$lib/callLength.js';
   import { slide } from 'svelte/transition';
   import { invalidateAll } from '$app/navigation';
   import Icon from './Icon.svelte';
@@ -26,6 +27,7 @@
   let bkDate = $state('');
   let bkTime = $state('');
   let bkSkip = $state(false);
+  let bkMins = $state(lastLength('booked', 60));
   // the booking's meeting link and who to invite
   let bkMeeting = $state('');
   let bkLink = $state('');
@@ -78,7 +80,7 @@
       const r = await fetch(`/api/leads/${lead.id}/dials`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ outcome, followUp, followUpTime: followUp ? cbTime : '', bookDate: book ? bkDate : '', bookTime: book ? bkTime : '', bookSkip: outcome === 'booked' && !book, bookMeeting: book ? (bkMeeting === 'link' ? bkLink.trim() : bkMeeting || undefined) : undefined, bookGuests: book ? bkGuests : [], bookNotify: book && bkNotify, reason, note: note.trim() })
+        body: JSON.stringify({ outcome, followUp, followUpTime: followUp ? cbTime : '', bookDate: book ? bkDate : '', bookTime: book ? bkTime : '', bookMinutes: book ? bkMins : undefined, bookSkip: outcome === 'booked' && !book, bookMeeting: book ? (bkMeeting === 'link' ? bkLink.trim() : bkMeeting || undefined) : undefined, bookGuests: book ? bkGuests : [], bookNotify: book && bkNotify, reason, note: note.trim() })
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.message || 'Could not save that dial');
@@ -196,11 +198,14 @@
           <span class="k">Call on</span>
           {#if !bkSkip}
             <input type="date" bind:value={bkDate} min={today} aria-label="Call date" />
-            <input type="time" bind:this={timeBox} bind:value={bkTime} required aria-label="Call time" title="Goes on your calendar as a 1-hour call" />
+            <input type="time" bind:this={timeBox} bind:value={bkTime} required aria-label="Call time" />
+            <select bind:value={bkMins} onchange={() => rememberLength('booked', bkMins)} aria-label="Call length" title="How long the call goes on your calendar for">
+              {#each LENGTHS as m}<option value={m}>{lengthLabel(m)}</option>{/each}
+            </select>
           {/if}
           <label class="skip"><input type="checkbox" bind:checked={bkSkip} />Already on my calendar</label>
         </div>
-        {#if !bkSkip}<ClashCheck date={bkDate} time={bkTime} />{/if}
+        {#if !bkSkip}<ClashCheck date={bkDate} time={bkTime} minutes={bkMins} />{/if}
         {#if !bkSkip && meetOpts}
           <div class="cb">
             <span class="k">Link</span>

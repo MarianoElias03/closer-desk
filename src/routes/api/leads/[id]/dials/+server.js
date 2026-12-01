@@ -10,7 +10,7 @@ export async function POST({ params, request, locals }) {
   if (!String(b.reason || '').trim()) error(400, 'Pick a reason for this outcome');
   // every callback goes on the calendar as a 15-minute slot, so it needs a time
   if (b.outcome === 'callback' && !cleanTime(b.followUpTime)) error(400, 'Pick a time for the callback');
-  // pressing Booked puts the 1-hour call on the calendar, unless it's already there
+  // pressing Booked puts the call on the calendar (for the length picked, 1 hour if none), unless it's already there
   const mode = locals.offer.roles.includes('sdr') ? 'sdr' : locals.offer.roles.includes('dm') ? 'dm' : null;
   if (!mode) error(400, 'This offer has no dialling or DM setting, so log contacts in the history instead');
   const channel = mode === 'dm' ? 'dm' : 'call';
@@ -29,7 +29,7 @@ export async function POST({ params, request, locals }) {
   let calendar = null;
   if (book) {
     const dialId = Math.max(...lead.dials.map((d) => d.id));
-    calendar = await bookCallEvent(locals.offer.id, params.id, dialId, b.bookDate, b.bookTime, { meeting: b.bookMeeting, guests: b.bookGuests, notify: !!b.bookNotify });
+    calendar = await bookCallEvent(locals.offer.id, params.id, dialId, b.bookDate, b.bookTime, { meeting: b.bookMeeting, guests: b.bookGuests, notify: !!b.bookNotify, minutes: b.bookMinutes });
     lead = getColdLead(locals.offer.id, params.id);
   }
   const cb = await callbackCalendarFor(params.id);

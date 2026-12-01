@@ -166,7 +166,7 @@ export async function callbackCalendarFor(leadId) {
 const BOOKED_MINUTES = 60;
 
 /**
- * You pressed Booked and gave the call's date and time: put a 1-hour event on the calendar, titled with
+ * You pressed Booked and gave the call's date, time and length (1 hour if none): put it on the calendar, titled with
  * the offer's first call keyword ("Offroad Hybrids GamePlan Call") so the calendar sync treats it like
  * any other booking, and link it to the lead straight away. The lead is not invited. Skipped when the
  * lead already has a booked call (e.g. they booked through your link and it has synced).
@@ -174,7 +174,7 @@ const BOOKED_MINUTES = 60;
 /**
  * opts.meeting: 'zoom' (a new Zoom meeting, the default once Zoom is connected), 'meet' (Google Meet,
  * the default until then), a https link, or 'none'. opts.guests: emails to invite (the lead, a
- * teammate); opts.notify: email them the invite.
+ * teammate); opts.notify: email them the invite; opts.minutes: how long the call is.
  */
 export async function bookCallEvent(offerId, leadId, dialId, date, time, opts = {}) {
   try {
@@ -188,7 +188,8 @@ export async function bookCallEvent(offerId, leadId, dialId, date, time, opts = 
     const kind = (offer?.keywords || '').split(',').map((k) => k.trim()).filter(Boolean)[0] || 'Discovery Call';
     const who = lead.business || lead.contact || lead.phone || 'Lead';
     const start = atFrom(date, time);
-    const end = new Date(new Date(start).getTime() + BOOKED_MINUTES * 60000).toISOString();
+    const mins = Math.round(Number(opts.minutes)) >= 5 && Math.round(Number(opts.minutes)) <= 480 ? Math.round(Number(opts.minutes)) : BOOKED_MINUTES;
+    const end = new Date(new Date(start).getTime() + mins * 60000).toISOString();
     const lines = [
       lead.contact && `Contact: ${lead.contact}`,
       lead.phone && `Phone:- ${lead.phone}`,

@@ -5,6 +5,7 @@
   import { invalidateAll } from '$app/navigation';
   import Icon from './Icon.svelte';
   import ClashCheck from './ClashCheck.svelte';
+  import { LENGTHS, lengthLabel } from '$lib/callLength.js';
   import { toast } from '$lib/toast.svelte.js';
   import { wallClock } from '$lib/leads.js';
   import { dayStartIso } from '$lib/time.js';
@@ -125,8 +126,8 @@
       <label class="field">Time<input type="time" bind:value={time} step="300" /></label>
       <label class="field">Length
         <select bind:value={mins}>
-          {#each [15, 30, 45, 60, 75, 90, 120] as m}<option value={m}>{m < 60 ? `${m} min` : `${m / 60} h`.replace('.5 h', ' h 30')}</option>{/each}
-          {#if ![15, 30, 45, 60, 75, 90, 120].includes(mins)}<option value={mins}>{mins} min</option>{/if}
+          {#each LENGTHS as m}<option value={m}>{lengthLabel(m)}</option>{/each}
+          {#if !LENGTHS.includes(mins)}<option value={mins}>{lengthLabel(mins)}</option>{/if}
         </select>
       </label>
     </div>

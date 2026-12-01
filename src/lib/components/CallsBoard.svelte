@@ -9,6 +9,7 @@
   import { dayLabel, money } from '$lib/fmt.js';
   import { dayKey } from '$lib/time.js';
   import { toast } from '$lib/toast.svelte.js';
+  import { LENGTHS, lengthLabel, lastLength, rememberLength } from '$lib/callLength.js';
 
   let { data } = $props();
   const tz = $derived(data.tz);
@@ -73,16 +74,25 @@
       .map((k) => k.trim())
       .filter(Boolean)
   );
-  const blank = () => ({ prospect: '', phone: '', email: '', date: '', time: '', kind: kinds[0] || 'Sales call' });
+  const blank = () => ({ prospect: '', phone: '', email: '', date: '', time: '', kind: kinds[0] || 'Sales call', mins: lastLength(kinds[0] || 'Sales call', 45) });
   let form = $state(blank());
   $effect(() => {
     if (!kinds.includes(form.kind)) form.kind = kinds[0] || 'Sales call';
+  });
+  // switching the type brings up the length you last used for that type
+  let lastKind = form.kind;
+  $effect(() => {
+    if (form.kind !== lastKind) {
+      lastKind = form.kind;
+      form.mins = lastLength(form.kind, form.mins);
+    }
   });
   async function addCall(e) {
     e.preventDefault();
     if (!form.prospect || !form.date || !form.time) return toast('Add a name, date and time', 'error');
     const start = new Date(`${form.date}T${form.time}:00+10:00`).toISOString();
-    const end = new Date(new Date(start).getTime() + 45 * 60000).toISOString();
+    const end = new Date(new Date(start).getTime() + form.mins * 60000).toISOString();
+    rememberLength(form.kind, form.mins);
     const r = await fetch('/api/calls', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -116,6 +126,7 @@
     {:else}
       <div class="field">Type<span class="fixed" title="From this offer's calendar keywords (Offers)">{form.kind}</span></div>
     {/if}
+    <label class="field">Length<select bind:value={form.mins}>{#each LENGTHS as m}<option value={m}>{lengthLabel(m)}</option>{/each}</select></label>
     <div class="add-actions">
       <button type="button" class="btn ghost" onclick={() => (adding = false)}>Cancel</button>
       <button class="btn primary">Add call</button>
