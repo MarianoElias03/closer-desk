@@ -1,6 +1,7 @@
 import { json, error } from '@sveltejs/kit';
 import { getCall, updateCall, deleteManualCall, closeDayFromCalls, getSettings } from '$lib/server/db.js';
 import { dayKey } from '$lib/time.js';
+import { removeFilesFor } from '$lib/server/callFiles.js';
 
 // a call's outcome, cash or offer feeds that day's Closing numbers
 const touched = (c) => c && [c.offerId, dayKey(c.start, getSettings().timezone)];
@@ -23,6 +24,9 @@ export async function PATCH({ params, request }) {
 export async function DELETE({ params }) {
   const before = getCall(params.id);
   deleteManualCall(params.id);
-  if (before && !getCall(params.id)) refresh(before);
+  if (before && !getCall(params.id)) {
+    removeFilesFor(params.id);
+    refresh(before);
+  }
   return json({ ok: true });
 }

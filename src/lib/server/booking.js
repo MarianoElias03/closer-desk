@@ -234,6 +234,7 @@ export async function moveBooking(callId, acct, { copy } = {}) {
     db.prepare('UPDATE calls SET id = ?, cal_account = ?, copy_id = NULL, updated_at = ? WHERE id = ?').run(ev.id, acct, new Date().toISOString(), callId);
     db.prepare('UPDATE leads SET call_id = ? WHERE call_id = ?').run(ev.id, callId);
     db.prepare('UPDATE lead_dials SET event_id = ? WHERE event_id = ?').run(ev.id, callId);
+    db.prepare('UPDATE call_files SET call_id = ? WHERE call_id = ?').run(ev.id, callId);
     try {
       db.prepare('UPDATE automation_runs SET call_id = ? WHERE call_id = ?').run(ev.id, callId);
     } catch {}

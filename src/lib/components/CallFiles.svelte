@@ -1,0 +1,236 @@
+<script>
+  // Recordings you downloaded (Zoom, phone, Fathom, a voice memo) attached to a call. Drop them in or
+  // pick them; audio and video play right here, and you can download or remove them.
+  import { invalidateAll } from '$app/navigation';
+  import Icon from './Icon.svelte';
+  import { toast } from '$lib/toast.svelte.js';
+
+  let { call } = $props();
+
+  let files = $state(null);
+  let uploads = $state([]); // [{ name, pct }]
+  let over = $state(false);
+  let picker = $state(null);
+  let playing = $state(null);
+
+  async function load() {
+    try {
+      const r = await fetch(`/api/calls/${encodeURIComponent(call.id)}/files`);
+      files = r.ok ? (await r.json()).files : [];
+    } catch {
+      files = [];
+    }
+  }
+  $effect(() => {
+    call.id;
+    files = null;
+    playing = null;
+    load();
+  });
+
+  const size = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(n >= 100 * 1024 ** 2 ? 0 : 1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+  const when = (iso) => new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+
+  // one at a time, with progress (recordings can be big)
+  function send(f) {
+    return new Promise((resolve, reject) => {
+      const u = { name: f.name, pct: 0 };
+      uploads = [...uploads, u];
+      const x = new XMLHttpRequest();
+      x.open('POST', `/api/calls/${encodeURIComponent(call.id)}/files`);
+      x.setRequestHeader('x-file-name', encodeURIComponent(f.name));
+      x.setRequestHeader('content-type', f.type || 'application/octet-stream');
+      x.upload.onprogress = (e) => e.lengthComputable && (uploads = uploads.map((v) => (v === u || v.name === u.name ? { ...v, pct: Math.round((e.loaded / e.total) * 100) } : v)));
+      x.onload = () => {
+        uploads = uploads.filter((v) => v.name !== u.name);
+        let j = {};
+        try {
+          j = JSON.parse(x.responseText);
+        } catch {}
+        x.status < 300 ? resolve(j.file) : reject(new Error(j.message || (x.status === 413 ? 'That file is too big' : 'Could not upload it')));
+      };
+      x.onerror = () => {
+        uploads = uploads.filter((v) => v.name !== u.name);
+        reject(new Error('The upload stopped. Check your connection and try again.'));
+      };
+      x.send(f);
+    });
+  }
+  async function add(list) {
+    const picked = [...(list || [])];
+    if (!picked.length) return;
+    const big = picked.find((f) => f.size > 2 * 1024 ** 3);
+    if (big) return toast(`${big.name} is over 2 GB. Export it smaller (audio only is plenty).`, 'error');
+    let done = 0;
+    for (const f of picked) {
+      try {
+        await send(f);
+        done++;
+      } catch (e) {
+        toast(`${f.name}: ${e.message}`, 'error');
+      }
+    }
+    if (done) {
+      toast(done === 1 ? 'Recording attached' : `${done} recordings attached`);
+      await load();
+      invalidateAll();
+    }
+  }
+  async function remove(f) {
+    if (!confirm(`Remove ${f.name} from this call? The file is deleted from Closer Desk.`)) return;
+    const r = await fetch(f.url, { method: 'DELETE' });
+    if (!r.ok) return toast('Could not remove it', 'error');
+    if (playing === f.id) playing = null;
+    toast('Removed');
+    await load();
+    invalidateAll();
+  }
+  function drop(e) {
+    e.preventDefault();
+    over = false;
+    add(e.dataTransfer?.files);
+  }
+</script>
+
+<section class="files">
+  <h3><Icon name="upload" size={17} /> Attached recordings</h3>
+  {#if files === null}
+    <p class="faint">Loading</p>
+  {:else}
+    {#each files as f (f.id)}
+      <div class="file">
+        <div class="row">
+          <button class="name" onclick={() => (playing = playing === f.id || f.kind === 'file' ? null : f.id)} disabled={f.kind === 'file'} title={f.kind === 'file' ? '' : 'Play it here'}>
+            <Icon name={f.kind === 'video' ? 'video' : f.kind === 'audio' ? 'record' : 'list'} size={15} />
+            <span class="nm">{f.name}</span>
+          </button>
+          <span class="faint meta">{size(f.size)}, {when(f.createdAt)}</span>
+          <a class="btn small ghost" href="{f.url}?download" title="Download"><Icon name="down" size={14} /></a>
+          <button class="btn small ghost" onclick={() => remove(f)} title="Remove"><Icon name="x" size={14} /></button>
+        </div>
+        {#if playing === f.id}
+          <!-- svelte-ignore a11y_media_has_caption -->
+          {#if f.kind === 'video'}<video src={f.url} controls autoplay preload="metadata"></video>{:else}<audio src={f.url} controls autoplay preload="metadata"></audio>{/if}
+        {/if}
+      </div>
+    {/each}
+    {#each uploads as u (u.name)}
+      <div class="file up">
+        <span class="nm">{u.name}</span>
+        <div class="bar"><div style:width="{u.pct}%"></div></div>
+        <span class="faint meta num">{u.pct}%</span>
+      </div>
+    {/each}
+    <button
+      class="drop"
+      class:over
+      onclick={() => picker.click()}
+      ondragover={(e) => (e.preventDefault(), (over = true))}
+      ondragleave={() => (over = false)}
+      ondrop={drop}
+    >
+      <Icon name="upload" size={16} />
+      <span><strong>Attach a recording</strong> or drop it here</span>
+      <span class="faint small">MP3, M4A, WAV, MP4, MOV and more, up to 2 GB</span>
+    </button>
+    <input type="file" multiple accept="audio/*,video/*,.m4a,.mp3,.wav,.mp4,.mov,.txt,.vtt,.pdf" bind:this={picker} onchange={(e) => (add(e.currentTarget.files), (e.currentTarget.value = ''))} hidden />
+  {/if}
+</section>
+
+<style>
+  .files {
+    display: grid;
+    gap: 8px;
+  }
+  h3 {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin: 0;
+  }
+  .file {
+    display: grid;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .name {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+    background: none;
+    border: 0;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+  .name:disabled {
+    cursor: default;
+  }
+  .nm {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .meta {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  audio,
+  video {
+    width: 100%;
+    border-radius: 8px;
+  }
+  video {
+    max-height: 320px;
+    background: #000;
+  }
+  .up {
+    grid-template-columns: minmax(0, 1fr) 120px auto;
+    align-items: center;
+    font-size: 13px;
+  }
+  .bar {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--line);
+    overflow: hidden;
+  }
+  .bar div {
+    height: 100%;
+    background: var(--blue);
+    transition: width 0.2s;
+  }
+  .drop {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    padding: 14px;
+    border: 1.5px dashed var(--line);
+    border-radius: 10px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .drop:hover,
+  .drop.over {
+    border-color: var(--blue);
+    background: color-mix(in srgb, var(--blue) 6%, transparent);
+  }
+  .small {
+    font-size: 12px;
+  }
+</style>

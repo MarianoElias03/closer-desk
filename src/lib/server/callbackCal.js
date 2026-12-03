@@ -1,3 +1,4 @@
+import { removeFilesFor } from './callFiles.js';
 import { db, getSettings, atFrom, getColdLead, updateColdLead, logActivity, niceWhen, niceDay } from './db.js';
 import { googleAccessToken } from './sync.js';
 import { zoomConnected, createZoomMeeting, deleteZoomMeeting } from './zoom.js';
@@ -268,6 +269,7 @@ export async function unbookCallEvent(offerId, leadId, eventId) {
     if (!call || new Date(call.start) < new Date()) return null;
     logActivity(leadId, 'call', `Booked call on ${niceWhen(call.start)} taken off ${call.cal_account ? `${call.cal_account}'s calendar` : 'your calendar'}${call.copy_id ? ' and the personal copy' : ''} (Booked undone)`);
     db.prepare('DELETE FROM calls WHERE id = ?').run(eventId);
+    removeFilesFor(eventId);
     if (call.meeting_id) await deleteZoomMeeting(call.meeting_id).catch(() => {});
     if (call.copy_id) await deleteCopy(call.copy_id);
     if (call.cal_account || connected()) await gapi(call.cal_account, 'DELETE', `/${encodeURIComponent(eventId)}`);

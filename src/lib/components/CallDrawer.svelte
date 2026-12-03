@@ -5,6 +5,7 @@
   import Icon from './Icon.svelte';
   import OutcomePicker from './OutcomePicker.svelte';
   import BookingPanel from './BookingPanel.svelte';
+  import CallFiles from './CallFiles.svelte';
   import { time, dayLabel, duration, money } from '$lib/fmt.js';
   import { dayKey } from '$lib/time.js';
   import { md } from '$lib/md.js';
@@ -111,6 +112,8 @@
         <textarea bind:value={notes} placeholder="Objections, budget, next step"></textarea>
       </label>
     </section>
+
+    <CallFiles {call} />
 
     <section class="fathom">
       <h3><Icon name="record" size={17} /> Fathom recording</h3>

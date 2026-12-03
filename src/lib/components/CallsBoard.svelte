@@ -28,7 +28,7 @@
     upcoming: data.calls.filter((c) => new Date(c.end) >= now).length,
     needs: data.calls.filter((c) => new Date(c.start) < now && c.outcome === 'pending').length,
     past: data.calls.filter((c) => new Date(c.start) < now).length,
-    rec: data.calls.filter((c) => c.fathom).length
+    rec: data.calls.filter((c) => c.fathom || c.files).length
   });
 
   const shown = $derived.by(() => {
@@ -37,7 +37,7 @@
       if (filter === 'upcoming') return new Date(c.end) >= now;
       if (filter === 'needs') return past && c.outcome === 'pending';
       if (filter === 'past') return past;
-      if (filter === 'rec') return !!c.fathom;
+      if (filter === 'rec') return !!(c.fathom || c.files);
       return true;
     });
     if (q.trim()) {
@@ -109,7 +109,7 @@
 <header class="top" id="calls">
   <div>
     <h2>Calls</h2>
-    <p class="muted">Every sales call from your calendar. Open one to log the outcome, cash and notes, and to see its Fathom recording. Logging an outcome updates that day's numbers above.</p>
+    <p class="muted">Every sales call from your calendar. Open one to log the outcome, cash and notes, and to see its Fathom recording or attach one you downloaded. Logging an outcome updates that day's numbers above.</p>
   </div>
   <button class="btn" onclick={() => (adding = !adding)}><Icon name="plus" size={16} />Add a call</button>
 </header>

@@ -320,7 +320,8 @@ export function setMonthMeta(offerId, month, kind, days) {
 const CALL_SELECT = `
   SELECT c.*, f.title AS f_title, f.url AS f_url, f.share_url AS f_share_url, f.summary AS f_summary,
          f.action_items AS f_action_items, f.start AS f_start,
-         (SELECT l.id FROM leads l WHERE l.call_id = c.id LIMIT 1) AS lead_id
+         (SELECT l.id FROM leads l WHERE l.call_id = c.id LIMIT 1) AS lead_id,
+         (SELECT count(*) FROM call_files cf WHERE cf.call_id = c.id) AS file_count
   FROM calls c LEFT JOIN fathom f ON f.recording_id = c.fathom_id`;
 
 export function callsRange(offerId, fromIso, toIso) {
@@ -373,6 +374,7 @@ function shapeCall(r) {
     source: r.source,
     offerId: r.offer_id,
     leadId: r.lead_id,
+    files: r.file_count || 0,
     fathom
   };
 }
@@ -674,6 +676,18 @@ db.exec(`CREATE TABLE IF NOT EXISTS lead_cal (
 
 // ---------- activity: every change to a lead that isn't a contact (edits, PDFs, emails, bookings) ----------
 // Kept apart from lead_dials so it never touches the numbers, stages or "last contact".
+// recordings (or any file) you attached to a call; the files live in DATA_DIR/call-files
+db.exec(`CREATE TABLE IF NOT EXISTS call_files (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  call_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL DEFAULT '',
+  size INTEGER NOT NULL DEFAULT 0,
+  file TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS call_files_call ON call_files(call_id);`);
+
 db.exec(`CREATE TABLE IF NOT EXISTS lead_activity (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,

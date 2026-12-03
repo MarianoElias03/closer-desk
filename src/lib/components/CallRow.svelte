@@ -33,7 +33,7 @@
     <strong>{call.prospect}</strong>
     <span class="meta">
       <span>{call.kind}</span>
-      {#if call.fathom}<span class="rec" title="Fathom recording linked"><Icon name="record" size={13} />Recording</span>{/if}
+      {#if call.fathom}<span class="rec" title="Fathom recording linked"><Icon name="record" size={13} />Recording</span>{:else if call.files}<span class="rec" title="{call.files} attached recording{call.files === 1 ? '' : 's'}"><Icon name="record" size={13} />Recording</span>{/if}
       {#if call.cash > 0}<span class="cash num">{money(call.cash)}</span>{/if}
     </span>
   </div>

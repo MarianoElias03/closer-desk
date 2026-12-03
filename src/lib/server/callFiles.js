@@ -1,0 +1,92 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { db } from './db.js';
+
+/**
+ * Recordings you downloaded (Zoom, phone, Fathom, a voice memo) attached to a call, so the call has
+ * them in Closer Desk. Any file works; audio and video play right in the call. Files are kept in
+ * DATA_DIR/call-files under a random name, and the call_files table has what each one is.
+ */
+
+const DIR = path.join(process.env.DATA_DIR || path.resolve('data'), 'call-files');
+export const MAX_BYTES = 2 * 1024 ** 3;
+const KEEP_FREE = 500 * 1024 ** 2; // never fill the disk: leave this much free after a file
+
+const MIME = {
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', webm: 'video/webm', flac: 'audio/flac', amr: 'audio/amr',
+  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', mkv: 'video/x-matroska', txt: 'text/plain', vtt: 'text/vtt', pdf: 'application/pdf'
+};
+const extOf = (name) => (String(name).match(/\.([a-z0-9]{1,5})$/i)?.[1] || '').toLowerCase();
+const cleanName = (name) =>
+  String(name || 'recording')
+    .replace(/[\\/\u0000-\u001f"]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 180) || 'recording';
+const shape = (r) => ({
+  id: r.id,
+  callId: r.call_id,
+  name: r.name,
+  mime: r.mime,
+  size: r.size,
+  createdAt: r.created_at,
+  kind: r.mime.startsWith('audio/') ? 'audio' : r.mime.startsWith('video/') ? 'video' : 'file',
+  url: `/api/calls/${encodeURIComponent(r.call_id)}/files/${r.id}`
+});
+
+export const listFiles = (callId) => db.prepare('SELECT * FROM call_files WHERE call_id = ? ORDER BY id').all(callId).map(shape);
+export function getFile(callId, id) {
+  const r = db.prepare('SELECT * FROM call_files WHERE id = ? AND call_id = ?').get(Number(id), callId);
+  return r ? { ...shape(r), path: path.join(DIR, r.file) } : null;
+}
+
+/** Save an uploaded file (a web ReadableStream) on a call. size: the size the browser said it is. */
+export async function saveFile(callId, name, type, body, size) {
+  if (!body) throw new Error('Pick a file');
+  if (size > MAX_BYTES) throw new Error('That file is over 2 GB. Export it smaller (audio only is plenty) and try again.');
+  fs.mkdirSync(DIR, { recursive: true });
+  const st = fs.statfsSync(DIR);
+  if (st.bavail * st.bsize < (size || 0) + KEEP_FREE) throw new Error("There isn't enough space on the server for that file");
+  name = cleanName(name);
+  const ext = extOf(name);
+  const mime = MIME[ext] || (/^[\w.+-]+\/[\w.+-]+$/.test(type || '') ? type : 'application/octet-stream');
+  const file = `${crypto.randomBytes(12).toString('hex')}${ext ? `.${ext}` : ''}`;
+  const dest = path.join(DIR, file);
+  let n = 0;
+  const count = new Transform({
+    transform(chunk, _e, cb) {
+      n += chunk.length;
+      cb(n > MAX_BYTES ? new Error('That file is over 2 GB') : null, chunk);
+    }
+  });
+  try {
+    await pipeline(Readable.fromWeb(body), count, fs.createWriteStream(dest, { flags: 'wx' }));
+  } catch (e) {
+    fs.rmSync(dest, { force: true });
+    throw new Error(/over 2 GB/.test(e.message) ? e.message : 'The upload stopped part way. Try again.');
+  }
+  if (!n) {
+    fs.rmSync(dest, { force: true });
+    throw new Error('That file is empty');
+  }
+  const id = db
+    .prepare('INSERT INTO call_files(call_id, name, mime, size, file, created_at) VALUES(?, ?, ?, ?, ?, ?)')
+    .run(callId, name, mime, n, file, new Date().toISOString()).lastInsertRowid;
+  const { path: _p, ...saved } = getFile(callId, id);
+  return saved;
+}
+
+export function removeFile(callId, id) {
+  const f = getFile(callId, id);
+  if (!f) return false;
+  db.prepare('DELETE FROM call_files WHERE id = ?').run(f.id);
+  fs.rmSync(f.path, { force: true });
+  return true;
+}
+/** A call that's deleted takes its files with it. */
+export function removeFilesFor(callId) {
+  for (const f of listFiles(callId)) removeFile(callId, f.id);
+}

@@ -14,6 +14,8 @@ Environment=PROTOCOL_HEADER=x-forwarded-proto
 Environment=HOST_HEADER=x-forwarded-host
 # open connections get 5s to finish on restart (the default is 30s)
 Environment=SHUTDOWN_TIMEOUT=5
+# call recordings can be uploaded (up to 2 GB each)
+Environment=BODY_SIZE_LIMIT=2G
 ExecStart=/usr/local/bin/node build/index.js
 Restart=always
 RestartSec=3
