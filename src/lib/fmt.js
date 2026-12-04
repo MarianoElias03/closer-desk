@@ -33,3 +33,11 @@ export function relative(iso) {
   const n = Math.round(unit[1]);
   return diff > 0 ? `in ${n} ${unit[0]}` : `${n} ${unit[0]} ago`;
 }
+
+/** "14:30" -> "2:30 pm". */
+export function hm12(t) {
+  const m = /^(\d{2}):(\d{2})$/.exec(t || '');
+  if (!m) return t || '';
+  const h = Number(m[1]);
+  return `${h % 12 || 12}:${m[2]} ${h < 12 ? 'am' : 'pm'}`;
+}

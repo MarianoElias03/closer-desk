@@ -17,7 +17,12 @@ export async function PATCH({ params, request }) {
   const before = getCall(params.id);
   if (!before) error(404, 'Call not found');
   const patch = await request.json();
-  const call = updateCall(params.id, patch);
+  let call;
+  try {
+    call = updateCall(params.id, patch);
+  } catch (e) {
+    error(400, e.message);
+  }
   if (['outcome', 'cash', 'offerId'].some((k) => k in patch)) refresh(before, call);
   return json({ call });
 }

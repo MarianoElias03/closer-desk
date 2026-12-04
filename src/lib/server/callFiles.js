@@ -34,6 +34,19 @@ const shape = (r) => ({
   size: r.size,
   createdAt: r.created_at,
   kind: r.mime.startsWith('audio/') ? 'audio' : r.mime.startsWith('video/') ? 'video' : 'file',
+  transcript: {
+    status: r.tr_status || '',
+    text: r.tr_text || '',
+    segments: (() => {
+      try {
+        return JSON.parse(r.tr_segments || '[]');
+      } catch {
+        return [];
+      }
+    })(),
+    error: r.tr_error || '',
+    at: r.tr_at || null
+  },
   url: `/api/calls/${encodeURIComponent(r.call_id)}/files/${r.id}`
 });
 

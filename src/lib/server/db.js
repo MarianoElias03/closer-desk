@@ -4,6 +4,7 @@ import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { dayKey, dayStartIso, addDays as addDaysKey } from '../time.js';
 import { wallClock } from '../leads.js';
+import { hm12 } from '../fmt.js';
 
 const DATA_DIR = process.env.DATA_DIR || path.resolve('data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -137,6 +138,9 @@ db.transaction(() => {
   // which Google account's calendar the event lives on ('' = your personal one) and its personal copy
   if (!hasColumn('calls', 'cal_account')) db.exec("ALTER TABLE calls ADD COLUMN cal_account TEXT NOT NULL DEFAULT ''");
   if (!hasColumn('calls', 'copy_id')) db.exec('ALTER TABLE calls ADD COLUMN copy_id TEXT');
+  // when to call them back, for a call whose outcome is Callback (date, and an optional HH:MM)
+  if (!hasColumn('calls', 'callback_date')) db.exec('ALTER TABLE calls ADD COLUMN callback_date TEXT');
+  if (!hasColumn('calls', 'callback_time')) db.exec('ALTER TABLE calls ADD COLUMN callback_time TEXT');
   db.prepare('UPDATE calls SET offer_id = ? WHERE offer_id IS NULL').run(first);
   db.exec('CREATE INDEX IF NOT EXISTS calls_offer_start ON calls(offer_id, start)');
 })();
@@ -375,6 +379,8 @@ function shapeCall(r) {
     offerId: r.offer_id,
     leadId: r.lead_id,
     files: r.file_count || 0,
+    callbackDate: r.callback_date || null,
+    callbackTime: r.callback_time || null,
     fathom
   };
 }
@@ -396,13 +402,28 @@ export function updateCall(id, patch) {
     sets.push(`${col} = @${col}`);
     vals[col] = v;
   }
+  // a Callback needs the date to call them back (and maybe a time); any other outcome clears it
+  const before = 'outcome' in vals || 'callbackDate' in patch ? db.prepare('SELECT outcome, callback_date, callback_time FROM calls WHERE id = ?').get(id) : null;
+  const outcomeNow = 'outcome' in vals ? vals.outcome : before?.outcome;
+  if (before && outcomeNow === 'callback' && ('outcome' in vals || 'callbackDate' in patch)) {
+    const date = 'callbackDate' in patch ? patch.callbackDate : before.callback_date;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) throw new Error('Pick the date to call them back');
+    sets.push('callback_date = @callback_date', 'callback_time = @callback_time');
+    vals.callback_date = date;
+    vals.callback_time = 'callbackDate' in patch ? cleanTime(patch.callbackTime) : before.callback_time;
+  } else if (before && 'outcome' in vals && outcomeNow !== 'callback') {
+    sets.push('callback_date = NULL', 'callback_time = NULL');
+  }
   if (!sets.length) return getCall(id);
   db.prepare(`UPDATE calls SET ${sets.join(', ')}, updated_at = @now WHERE id = @id`).run({
     ...vals,
     now: new Date().toISOString(),
     id
   });
-  return getCall(id);
+  const after = getCall(id);
+  if (after?.leadId && vals.callback_date && (vals.callback_date !== before?.callback_date || vals.callback_time !== before?.callback_time || before?.outcome !== 'callback'))
+    logActivity(after.leadId, 'call', `Call back after the ${after.kind || 'call'}: ${niceDay(vals.callback_date)}${vals.callback_time ? `, ${hm12(vals.callback_time)}` : ''}`);
+  return after;
 }
 
 export function createManualCall(offerId, c) {
@@ -687,6 +708,12 @@ db.exec(`CREATE TABLE IF NOT EXISTS call_files (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS call_files_call ON call_files(call_id);`);
+// a recording's transcript: status '' (none), queued, working, done or error; segments = [{ start, end, text }]
+if (!hasColumn('call_files', 'tr_status')) db.exec("ALTER TABLE call_files ADD COLUMN tr_status TEXT NOT NULL DEFAULT ''");
+if (!hasColumn('call_files', 'tr_text')) db.exec('ALTER TABLE call_files ADD COLUMN tr_text TEXT');
+if (!hasColumn('call_files', 'tr_segments')) db.exec('ALTER TABLE call_files ADD COLUMN tr_segments TEXT');
+if (!hasColumn('call_files', 'tr_error')) db.exec('ALTER TABLE call_files ADD COLUMN tr_error TEXT');
+if (!hasColumn('call_files', 'tr_at')) db.exec('ALTER TABLE call_files ADD COLUMN tr_at TEXT');
 
 db.exec(`CREATE TABLE IF NOT EXISTS lead_activity (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

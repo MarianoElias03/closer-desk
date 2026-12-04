@@ -6,7 +6,8 @@
   import OutcomePicker from './OutcomePicker.svelte';
   import BookingPanel from './BookingPanel.svelte';
   import CallFiles from './CallFiles.svelte';
-  import { time, dayLabel, duration, money } from '$lib/fmt.js';
+  import CallbackDate from './CallbackDate.svelte';
+  import { time, dayLabel, duration, money, hm12 } from '$lib/fmt.js';
   import { dayKey } from '$lib/time.js';
   import { md } from '$lib/md.js';
   import { toast } from '$lib/toast.svelte.js';
@@ -38,7 +39,13 @@
     }
   }
 
+  let askCb = $state(false);
   function setOutcome(o) {
+    // a callback needs its date first; nothing changes until it's saved
+    if (o === 'callback') return (askCb = true);
+    // pressing Callback again while it's asking for the date just closes it
+    if (askCb && o === 'pending' && call.outcome !== 'callback') return (askCb = false);
+    askCb = false;
     outcome = o;
     patch({ outcome: o }, o === 'pending' ? 'Outcome cleared' : 'Outcome saved');
   }
@@ -86,7 +93,12 @@
 
     <section>
       <h3>Outcome</h3>
-      <OutcomePicker value={outcome} onpick={setOutcome} disabled={saving} />
+      <OutcomePicker value={askCb ? 'callback' : outcome} onpick={setOutcome} disabled={saving} />
+      {#if askCb || (call.outcome === 'callback' && !call.callbackDate)}
+        <CallbackDate {call} {tz} onsaved={() => ((askCb = false), (outcome = 'callback'))} oncancel={() => (askCb = false)} />
+      {:else if call.outcome === 'callback'}
+        <p class="cbline">Call them back {new Date(call.callbackDate + 'T00:00:00Z').toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}{call.callbackTime ? `, ${hm12(call.callbackTime)}` : ''} <button class="btn small ghost" onclick={() => (askCb = true)}>Change</button></p>
+      {/if}
     </section>
 
     {#key call.id + call.start}<BookingPanel {call} {tz} />{/key}
@@ -164,6 +176,13 @@
 </div>
 
 <style>
+  .cbline {
+    margin: 8px 0 0;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    font-weight: 600;
+  }
   .scrim {
     position: fixed;
     inset: 0;

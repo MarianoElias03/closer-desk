@@ -1,10 +1,12 @@
 import { redirect, json } from '@sveltejs/kit';
 import { startScheduler } from '$lib/server/sync.js';
 import { startAutomations } from '$lib/server/automations.js';
+import { startTranscripts } from '$lib/server/transcribe.js';
 import { resolveOffer } from '$lib/server/db.js';
 import { sessionUser, tokenFrom } from '$lib/server/auth.js';
 startScheduler();
 startAutomations();
+startTranscripts();
 
 // open without signing in: the sign-in page and its API, and the MCP endpoint (Alfred has its own token)
 // and signature images (random ids), so email previews can load them

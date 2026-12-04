@@ -2,16 +2,22 @@
   import Icon from './Icon.svelte';
   import OutcomePicker from './OutcomePicker.svelte';
   import { CALL_OUTCOMES } from '$lib/stats.js';
-  import { time, relative, money } from '$lib/fmt.js';
+  import { time, relative, money, hm12 } from '$lib/fmt.js';
   import { invalidateAll } from '$app/navigation';
   import { toast } from '$lib/toast.svelte.js';
+  import CallbackDate from './CallbackDate.svelte';
+
+  let askCb = $state(false);
 
   let { call, tz, onopen, next = false } = $props();
   const o = $derived(CALL_OUTCOMES.find((x) => x.key === call.outcome) || CALL_OUTCOMES[0]);
   const past = $derived(new Date(call.start) < new Date());
+  const cbLabel = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   const live = $derived(new Date(call.start) <= new Date() && new Date(call.end) >= new Date());
 
   async function quick(outcome) {
+    // a callback needs its date first
+    if (outcome === 'callback') return (askCb = true);
     const r = await fetch(`/api/calls/${encodeURIComponent(call.id)}`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
@@ -35,6 +41,7 @@
       <span>{call.kind}</span>
       {#if call.fathom}<span class="rec" title="Fathom recording linked"><Icon name="record" size={13} />Recording</span>{:else if call.files}<span class="rec" title="{call.files} attached recording{call.files === 1 ? '' : 's'}"><Icon name="record" size={13} />Recording</span>{/if}
       {#if call.cash > 0}<span class="cash num">{money(call.cash)}</span>{/if}
+      {#if call.outcome === 'callback'}<span class="cb" class:missing={!call.callbackDate}>{call.callbackDate ? `Call back ${cbLabel(call.callbackDate)}${call.callbackTime ? `, ${hm12(call.callbackTime)}` : ''}` : 'No callback date'}</span>{/if}
     </span>
   </div>
   <div class="right">
@@ -46,9 +53,20 @@
       <a class="btn small" href={call.joinUrl} target="_blank" rel="noopener" onclick={(e) => e.stopPropagation()}><Icon name="video" size={15} />Join</a>
     {/if}
   </div>
+  {#if askCb}<div class="ask"><CallbackDate {call} {tz} onsaved={() => (askCb = false)} oncancel={() => (askCb = false)} /></div>{/if}
 </div>
 
 <style>
+  .ask {
+    grid-column: 1 / -1;
+  }
+  .cb {
+    color: var(--yellow-ink, #8a6400);
+    font-weight: 600;
+  }
+  .cb.missing {
+    color: var(--red);
+  }
   .row {
     position: relative;
     display: grid;
