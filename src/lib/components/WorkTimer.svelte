@@ -128,8 +128,21 @@
   }
   function paceText(s) {
     if (!s?.perHour) return 'no target';
-    return s.target.mode === 'day' ? `${s.target.perDay} ${s.label} a day over ${s.target.dayHours} h` : `${s.target.perHour} ${s.label} an hour`;
+    return s.target.mode === 'day' ? `${s.target.perDay} ${s.label} a day over ${s.target.dayHours} h (${perHourOf(s.target.perDay, s.target.dayHours)} an hour)` : `${s.target.perHour} ${s.label} an hour`;
   }
+  // 100 over 4 h -> "25"; 50 over 3 h -> "16.7"
+  function perHourOf(n, h) {
+    const r = Number(n) / Number(h);
+    return Number.isFinite(r) ? String(Math.round(r * 10) / 10) : '0';
+  }
+  // the time each one gets at that pace: "2 min 24 s"
+  function gapOf(n, h) {
+    const sec = Math.round((Number(h) * 3600) / Number(n));
+    if (!Number.isFinite(sec) || sec <= 0) return '';
+    const m = Math.floor(sec / 60);
+    return m ? `${m} min${sec % 60 ? ` ${sec % 60} s` : ''}` : `${sec} s`;
+  }
+  const estimate = $derived(form.mode === 'day' && Number(form.perDay) > 0 && Number(form.dayHours) > 0 ? { perHour: perHourOf(form.perDay, form.dayHours), gap: gapOf(form.perDay, form.dayHours) } : null);
   const sessionMs = $derived(st?.running ? now - Date.parse(st.running.since) : 0);
   // worked today = finished sessions + the live one (the server's figure was as of its own clock)
   const todayMs = $derived(st ? st.workedMs + (st.running ? now - Date.parse(st.at) : 0) : 0);
@@ -182,6 +195,9 @@
         {:else}
           <label class="field">{st.label} a day<input type="number" min="0" max="5000" bind:value={form.perDay} /></label>
           <label class="field">over how many hours<input type="number" min="0.5" max="16" step="0.5" bind:value={form.dayHours} /></label>
+          {#if estimate}
+            <p class="est">That's about <strong>{estimate.perHour} {st.label} an hour</strong>{#if estimate.gap}, one every {estimate.gap}{/if}.</p>
+          {/if}
         {/if}
         <p class="faint hint">You're behind when you've done fewer than that pace for the time the clock has run. 0 turns alerts off.</p>
         <div class="row">
@@ -293,6 +309,13 @@
     align-items: center;
     font-weight: 600;
     margin-right: 10px;
+  }
+  .est {
+    margin: 0;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--blue) 10%, transparent);
+    font-size: 12.5px;
   }
   .hint {
     margin: 0;
