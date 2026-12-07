@@ -714,6 +714,7 @@ if (!hasColumn('call_files', 'tr_text')) db.exec('ALTER TABLE call_files ADD COL
 if (!hasColumn('call_files', 'tr_segments')) db.exec('ALTER TABLE call_files ADD COLUMN tr_segments TEXT');
 if (!hasColumn('call_files', 'tr_error')) db.exec('ALTER TABLE call_files ADD COLUMN tr_error TEXT');
 if (!hasColumn('call_files', 'tr_at')) db.exec('ALTER TABLE call_files ADD COLUMN tr_at TEXT');
+if (!hasColumn('call_files', 'tr_progress')) db.exec('ALTER TABLE call_files ADD COLUMN tr_progress INTEGER NOT NULL DEFAULT 0');
 
 db.exec(`CREATE TABLE IF NOT EXISTS lead_activity (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

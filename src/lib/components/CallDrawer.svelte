@@ -70,7 +70,7 @@
 <svelte:window onkeydown={onkey} />
 
 <div class="scrim" transition:fade={{ duration: 180 }} onclick={onclose} role="presentation"></div>
-<div class="drawer" transition:fly={{ x: 420, duration: 340, opacity: 1 }} aria-label="Call details" role="dialog" aria-modal="true">
+<div class="drawer" transition:fly={{ x: 640, duration: 340, opacity: 1 }} aria-label="Call details" role="dialog" aria-modal="true">
   <header>
     <div>
       <span class="kind">{call.kind}</span>
@@ -194,7 +194,7 @@
     top: 0;
     right: 0;
     bottom: 0;
-    width: min(460px, 100vw);
+    width: min(640px, 100vw);
     z-index: 41;
     display: flex;
     flex-direction: column;
@@ -227,10 +227,21 @@
   .body {
     flex: 1;
     overflow-y: auto;
+    overflow-x: hidden;
     padding: 18px 22px;
     display: grid;
     gap: 22px;
     align-content: start;
+  }
+  /* nothing inside may push the panel wider than itself */
+  .body > :global(*) {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .body :global(select),
+  .body :global(input),
+  .body :global(textarea) {
+    max-width: 100%;
   }
   section h3 {
     display: flex;

@@ -19,6 +19,35 @@ const MIME = {
   mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', webm: 'video/webm', flac: 'audio/flac', amr: 'audio/amr',
   mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', mkv: 'video/x-matroska', txt: 'text/plain', vtt: 'text/vtt', pdf: 'application/pdf'
 };
+/** What a file really is, from its first bytes (recordings often come with no extension). */
+export function sniff(file) {
+  let b;
+  try {
+    const fd = fs.openSync(file, 'r');
+    b = Buffer.alloc(16);
+    fs.readSync(fd, b, 0, 16, 0);
+    fs.closeSync(fd);
+  } catch {
+    return null;
+  }
+  const at = (i, t) => b.toString('latin1', i, i + t.length) === t;
+  if (at(0, 'RIFF') && at(8, 'WAVE')) return ['audio/wav', 'wav'];
+  if (at(0, 'ID3') || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0 && (b[1] & 0x06) !== 0)) return ['audio/mpeg', 'mp3'];
+  if (b[0] === 0xff && (b[1] & 0xf6) === 0xf0) return ['audio/aac', 'aac'];
+  if (at(0, 'OggS')) return ['audio/ogg', 'ogg'];
+  if (at(0, 'fLaC')) return ['audio/flac', 'flac'];
+  if (at(0, '#!AMR')) return ['audio/amr', 'amr'];
+  if (at(4, 'ftyp')) {
+    const brand = b.toString('latin1', 8, 12);
+    if (/^M4A|^M4B/.test(brand)) return ['audio/mp4', 'm4a'];
+    if (brand === 'qt  ') return ['video/quicktime', 'mov'];
+    return ['video/mp4', 'mp4'];
+  }
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return ['video/webm', 'webm'];
+  if (at(0, '%PDF')) return ['application/pdf', 'pdf'];
+  return null;
+}
+
 const extOf = (name) => (String(name).match(/\.([a-z0-9]{1,5})$/i)?.[1] || '').toLowerCase();
 const cleanName = (name) =>
   String(name || 'recording')
@@ -45,6 +74,7 @@ const shape = (r) => ({
       }
     })(),
     error: r.tr_error || '',
+    progress: r.tr_progress || 0,
     at: r.tr_at || null
   },
   url: `/api/calls/${encodeURIComponent(r.call_id)}/files/${r.id}`
@@ -65,7 +95,7 @@ export async function saveFile(callId, name, type, body, size) {
   if (st.bavail * st.bsize < (size || 0) + KEEP_FREE) throw new Error("There isn't enough space on the server for that file");
   name = cleanName(name);
   const ext = extOf(name);
-  const mime = MIME[ext] || (/^[\w.+-]+\/[\w.+-]+$/.test(type || '') ? type : 'application/octet-stream');
+  let mime = MIME[ext] || (/^[\w.+-]+\/[\w.+-]+$/.test(type || '') ? type : 'application/octet-stream');
   const file = `${crypto.randomBytes(12).toString('hex')}${ext ? `.${ext}` : ''}`;
   const dest = path.join(DIR, file);
   let n = 0;
@@ -85,11 +115,36 @@ export async function saveFile(callId, name, type, body, size) {
     fs.rmSync(dest, { force: true });
     throw new Error('That file is empty');
   }
+  // no extension (or an unknown one): look at the file itself
+  if (!MIME[ext]) {
+    const got = sniff(dest);
+    if (got) {
+      mime = got[0];
+      if (!ext) name = `${name}.${got[1]}`;
+    }
+  }
   const id = db
     .prepare('INSERT INTO call_files(call_id, name, mime, size, file, created_at) VALUES(?, ?, ?, ?, ?, ?)')
     .run(callId, name, mime, n, file, new Date().toISOString()).lastInsertRowid;
   const { path: _p, ...saved } = getFile(callId, id);
   return saved;
+}
+
+/**
+ * Files saved before the type was read from the file itself: work out what they are, give them an
+ * extension, and queue audio and video for a transcript. Returns how many were fixed.
+ */
+export function fixUnknownFiles() {
+  let n = 0;
+  for (const r of db.prepare("SELECT id, name, file, tr_status FROM call_files WHERE mime = 'application/octet-stream'").all()) {
+    const got = sniff(path.join(DIR, r.file));
+    if (!got) continue;
+    const name = extOf(r.name) ? r.name : `${r.name}.${got[1]}`;
+    const media = /^(audio|video)\//.test(got[0]);
+    db.prepare('UPDATE call_files SET mime = ?, name = ?, tr_status = ? WHERE id = ?').run(got[0], name, media && !r.tr_status ? 'queued' : r.tr_status, r.id);
+    n++;
+  }
+  return n;
 }
 
 export function removeFile(callId, id) {

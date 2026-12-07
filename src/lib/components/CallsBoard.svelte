@@ -7,6 +7,7 @@
   import CallRow from '$lib/components/CallRow.svelte';
   import CallDrawer from '$lib/components/CallDrawer.svelte';
   import { dayLabel, money } from '$lib/fmt.js';
+  import { CALL_OUTCOMES } from '$lib/stats.js';
   import { dayKey } from '$lib/time.js';
   import { toast } from '$lib/toast.svelte.js';
   import { LENGTHS, lengthLabel, lastLength, rememberLength } from '$lib/callLength.js';
@@ -22,6 +23,9 @@
   ];
   let filter = $state(page.url.searchParams.get('f') || 'upcoming');
   let q = $state('');
+  // Past (and With recording): narrow to one outcome
+  let outcomeF = $state(page.url.searchParams.get('o') || '');
+  const outcomeOn = $derived(filter === 'past' || filter === 'rec');
 
   const now = Date.now();
   const counts = $derived({
@@ -40,6 +44,7 @@
       if (filter === 'rec') return !!(c.fathom || c.files);
       return true;
     });
+    if (outcomeOn && outcomeF) list = list.filter((c) => c.outcome === outcomeF);
     if (q.trim()) {
       const s = q.trim().toLowerCase();
       list = list.filter((c) => [c.prospect, c.email, c.phone, c.title].some((x) => x?.toLowerCase().includes(s)));
@@ -56,10 +61,28 @@
 
   function setFilter(k) {
     filter = k;
+    syncUrl();
+  }
+  function setOutcomeF(e) {
+    outcomeF = e.currentTarget.value;
+    syncUrl();
+  }
+  function syncUrl() {
     const u = new URL(page.url);
-    u.searchParams.set('f', k);
+    u.searchParams.set('f', filter);
+    if (outcomeF && outcomeOn) u.searchParams.set('o', outcomeF);
+    else u.searchParams.delete('o');
     goto(u, { replaceState: true, noScroll: true, keepFocus: true });
   }
+  // how many of the calls on this tab have each outcome
+  const outcomeCounts = $derived.by(() => {
+    const m = {};
+    for (const c of data.calls) {
+      const past = new Date(c.start) < now;
+      if (filter === 'past' ? past : filter === 'rec' ? !!(c.fathom || c.files) : false) m[c.outcome] = (m[c.outcome] || 0) + 1;
+    }
+    return m;
+  });
 
   // /closing?open=<id> (from a lead's booked call) opens that call's drawer
   let openId = $state(page.url.searchParams.get('open'));
@@ -142,10 +165,23 @@
       </button>
     {/each}
   </div>
+  <div class="right">
+  {#if outcomeOn}
+    <label class="ofilter" class:set={outcomeF}>
+      <span class="sr">Outcome</span>
+      <select value={outcomeF} onchange={setOutcomeF} aria-label="Filter by outcome">
+        <option value="">All outcomes</option>
+        {#each CALL_OUTCOMES as o}
+          <option value={o.key}>{o.label} ({outcomeCounts[o.key] || 0})</option>
+        {/each}
+      </select>
+    </label>
+  {/if}
   <label class="search">
     <Icon name="search" size={16} />
     <input bind:value={q} placeholder="Search name, phone or email" aria-label="Search calls" />
   </label>
+  </div>
 </div>
 
 {#if shown.length}
@@ -168,6 +204,9 @@
   <div class="empty panel">
     {#if q}
       <p>No calls match "{q}".</p>
+    {:else if outcomeOn && outcomeF}
+      <p><strong>No {filter === 'rec' ? 'recorded' : 'past'} calls marked {CALL_OUTCOMES.find((o) => o.key === outcomeF)?.label || outcomeF}.</strong></p>
+      <p><button class="btn small" onclick={() => setOutcomeF({ currentTarget: { value: '' } })}>Show all outcomes</button></p>
     {:else if filter === 'needs'}
       <p><strong>Every past call has an outcome.</strong></p>
     {:else}
@@ -261,6 +300,46 @@
     border-radius: 999px;
     padding: 0 7px;
     opacity: 1;
+  }
+  .right {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .right .search {
+    width: 300px;
+    min-width: 0;
+  }
+  @media (max-width: 700px) {
+    .right {
+      flex-wrap: wrap;
+      width: 100%;
+    }
+    .right .search {
+      width: 100%;
+    }
+  }
+  .ofilter select {
+    height: 42px;
+    padding: 0 12px;
+    border-radius: 12px;
+    border: 1px solid var(--line-2);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .ofilter.set select {
+    border-color: var(--blue);
+    color: var(--blue);
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
   }
   .search {
     display: flex;

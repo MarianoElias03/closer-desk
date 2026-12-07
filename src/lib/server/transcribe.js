@@ -1,22 +1,121 @@
 import fs from 'node:fs';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
 import https from 'node:https';
 import crypto from 'node:crypto';
 import { db } from './db.js';
-import { getFile } from './callFiles.js';
+import { getFile, fixUnknownFiles } from './callFiles.js';
 
 /**
  * Transcripts of attached recordings, made by your own Whisper server (an OpenAI-compatible
  * /v1/audio/transcriptions endpoint, set as WHISPER_URL, model WHISPER_MODEL). Nothing goes to an
  * outside service. One recording at a time; a new upload is queued straight away, and anything left
  * half done by a restart is picked up again.
+ *
+ * Whisper given a whole long call tends to get stuck repeating one word ("Yeah. Yeah. Yeah.") for the
+ * rest of it, so the recording is turned into 16 kHz mono WAV (with ffmpeg, unless it already is one)
+ * and sent in pieces of about two minutes, each cut at a quiet moment.
  */
 
 const env = process.env;
 export const transcribeOn = () => Boolean(env.WHISPER_URL);
 const MODEL = () => env.WHISPER_MODEL || 'Systran/faster-whisper-large-v3';
 
-/** POST the file as multipart, streamed (recordings can be big), with a long timeout. */
+const TMP = path.join(process.env.DATA_DIR || path.resolve('data'), 'tr-tmp');
+const CHUNK = 120; // seconds per piece
+let ffmpegOk = null;
+const hasFfmpeg = () => (ffmpegOk ??= (() => {
+  try {
+    return spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
+  } catch {
+    return false;
+  }
+})());
+
+/** Any audio or video -> 16 kHz mono 16-bit WAV. */
+function toWav(src, dest) {
+  return new Promise((resolve, reject) => {
+    let err = '';
+    const p = spawn('ffmpeg', ['-nostdin', '-loglevel', 'error', '-y', '-i', src, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', dest], { stdio: ['ignore', 'ignore', 'pipe'] });
+    p.stderr.on('data', (d) => (err += d).length > 2000 && (err = err.slice(-2000)));
+    p.on('error', reject);
+    p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(/Invalid data|could not find codec|does not contain any stream/i.test(err) ? "That file has no sound Closer Desk can read" : 'Could not read the recording'))));
+  });
+}
+
+/** Where the samples are in a mono 16-bit PCM WAV, or null for anything else. */
+function wavInfo(fd, size) {
+  const b = Buffer.alloc(Math.min(size, 65536));
+  fs.readSync(fd, b, 0, b.length, 0);
+  if (b.toString('latin1', 0, 4) !== 'RIFF' || b.toString('latin1', 8, 12) !== 'WAVE') return null;
+  let o = 12;
+  let fmt = null;
+  while (o + 8 <= b.length) {
+    const id = b.toString('latin1', o, o + 4);
+    const n = b.readUInt32LE(o + 4);
+    if (id === 'fmt ') fmt = { tag: b.readUInt16LE(o + 8), ch: b.readUInt16LE(o + 10), rate: b.readUInt32LE(o + 12), bits: b.readUInt16LE(o + 22) };
+    if (id === 'data') {
+      if (!fmt || fmt.tag !== 1 || fmt.ch !== 1 || fmt.bits !== 16) return null;
+      const start = o + 8;
+      // streamed WAVs often say 0 or 0xFFFFFFFF here: use what's really in the file
+      const len = n && start + n <= size ? n : size - start;
+      return { rate: fmt.rate, start, len: len - (len % 2) };
+    }
+    o += 8 + n + (n & 1);
+  }
+  return null;
+}
+const readPcm = (fd, w, a, b) => {
+  const from = w.start + Math.floor(a * w.rate) * 2;
+  const to = Math.min(w.start + w.len, w.start + Math.floor(b * w.rate) * 2);
+  const buf = Buffer.alloc(Math.max(0, to - from));
+  fs.readSync(fd, buf, 0, buf.length, from);
+  return buf;
+};
+/** The quietest fifth of a second in the 10 seconds before t: a gap between words to cut at. */
+function quietCut(fd, w, t) {
+  const pcm = readPcm(fd, w, t - 10, t);
+  const step = Math.floor(w.rate / 5) * 2;
+  let best = t;
+  let low = Infinity;
+  for (let i = 0; i + step <= pcm.length; i += step) {
+    let e = 0;
+    for (let j = i; j < i + step; j += 8) e += Math.abs(pcm.readInt16LE(j));
+    if (e < low) (low = e), (best = t - 10 + (i + step / 2) / 2 / w.rate);
+  }
+  return best;
+}
+const wavOf = (pcm, rate) => {
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0, 'latin1');
+  h.writeUInt32LE(36 + pcm.length, 4);
+  h.write('WAVEfmt ', 8, 'latin1');
+  h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20);
+  h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(rate, 24);
+  h.writeUInt32LE(rate * 2, 28);
+  h.writeUInt16LE(2, 32);
+  h.writeUInt16LE(16, 34);
+  h.write('data', 36, 'latin1');
+  h.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([h, pcm]);
+};
+const segsOf = (j, offset = 0) =>
+  (j.segments || []).map((s) => ({ start: Math.round((s.start + offset) * 10) / 10, end: Math.round((s.end + offset) * 10) / 10, text: String(s.text || '').trim() })).filter((s) => s.text);
+/** Whisper's stuck loops: the same line over and over keeps only its first few. */
+function dropRepeats(segs) {
+  const out = [];
+  let run = 0;
+  for (const s of segs) {
+    run = out.length && out.at(-1).text.toLowerCase() === s.text.toLowerCase() ? run + 1 : 0;
+    if (run < 3) out.push(s);
+  }
+  return out;
+}
+
+/** POST a file (path, streamed) or a Buffer as multipart, with a long timeout. */
 function whisper(file, name) {
   return new Promise((resolve, reject) => {
     const u = new URL('/v1/audio/transcriptions', env.WHISPER_URL);
@@ -29,7 +128,7 @@ function whisper(file, name) {
         `--${b}\r\nContent-Disposition: form-data; name="file"; filename="${encodeURIComponent(name)}"\r\nContent-Type: application/octet-stream\r\n\r\n`
     );
     const tail = Buffer.from(`\r\n--${b}--\r\n`);
-    const size = fs.statSync(file).size;
+    const size = Buffer.isBuffer(file) ? file.length : fs.statSync(file).size;
     const req = (u.protocol === 'https:' ? https : http).request(u, {
       method: 'POST',
       headers: { 'content-type': `multipart/form-data; boundary=${b}`, 'content-length': head.length + size + tail.length },
@@ -51,6 +150,10 @@ function whisper(file, name) {
       });
     });
     req.write(head);
+    if (Buffer.isBuffer(file)) {
+      req.write(file);
+      return req.end(tail);
+    }
     const rs = fs.createReadStream(file);
     rs.on('error', (e) => req.destroy(e));
     rs.on('end', () => req.end(tail));
@@ -66,13 +169,45 @@ async function work() {
     for (;;) {
       const r = db.prepare("SELECT id, call_id FROM call_files WHERE tr_status = 'queued' ORDER BY id LIMIT 1").get();
       if (!r) break;
-      db.prepare("UPDATE call_files SET tr_status = 'working', tr_error = NULL WHERE id = ?").run(r.id);
+      db.prepare("UPDATE call_files SET tr_status = 'working', tr_error = NULL, tr_progress = 0 WHERE id = ?").run(r.id);
       const f = getFile(r.call_id, r.id);
+      let fd = null;
+      let tmp = null;
       try {
         if (!f || !fs.existsSync(f.path)) throw new Error('The recording is gone');
-        const j = await whisper(f.path, f.name);
-        const segments = (j.segments || []).map((s) => ({ start: Math.round(s.start * 10) / 10, end: Math.round(s.end * 10) / 10, text: String(s.text || '').trim() })).filter((s) => s.text);
-        const text = segments.length ? segments.map((s) => s.text).join(' ') : String(j.text || '').trim();
+        let src = f.path;
+        fd = fs.openSync(src, 'r');
+        let w = wavInfo(fd, fs.fstatSync(fd).size);
+        if (!w && hasFfmpeg()) {
+          fs.closeSync(fd);
+          fd = null;
+          fs.mkdirSync(TMP, { recursive: true });
+          tmp = path.join(TMP, `${r.id}.wav`);
+          await toWav(src, tmp);
+          src = tmp;
+          fd = fs.openSync(src, 'r');
+          w = wavInfo(fd, fs.fstatSync(fd).size);
+        }
+        let segments = [];
+        let whole = '';
+        if (w) {
+          const total = w.len / 2 / w.rate;
+          for (let a = 0; a < total - 0.2; ) {
+            let b = a + CHUNK;
+            b = b >= total - 20 ? total : quietCut(fd, w, b);
+            const j = await whisper(wavOf(readPcm(fd, w, a, b), w.rate), 'piece.wav');
+            segments.push(...segsOf(j, a));
+            a = b;
+            db.prepare('UPDATE call_files SET tr_progress = ? WHERE id = ?').run(Math.min(99, Math.round((a / total) * 100)), r.id);
+          }
+        } else {
+          // no ffmpeg and not a plain WAV: send it whole
+          const j = await whisper(f.path, f.name);
+          segments = segsOf(j);
+          whole = String(j.text || '').trim();
+        }
+        segments = dropRepeats(segments);
+        const text = segments.length ? segments.map((s) => s.text).join(' ') : whole;
         // removed while it was being transcribed: nothing to save
         db.prepare("UPDATE call_files SET tr_status = 'done', tr_text = ?, tr_segments = ?, tr_error = NULL, tr_at = ? WHERE id = ?").run(
           text || '(No speech found)',
@@ -83,6 +218,9 @@ async function work() {
       } catch (e) {
         console.error('[transcribe]', e.message);
         db.prepare("UPDATE call_files SET tr_status = 'error', tr_error = ? WHERE id = ?").run(String(e.message).slice(0, 300), r.id);
+      } finally {
+        if (fd !== null) fs.closeSync(fd);
+        if (tmp) fs.rmSync(tmp, { force: true });
       }
     }
   } finally {
@@ -102,7 +240,14 @@ export function queueTranscript(callId, id) {
 
 /** On start: anything a restart cut off goes back in the queue. */
 export function startTranscripts() {
+  try {
+    const n = fixUnknownFiles();
+    if (n) console.log(`[transcribe] worked out the type of ${n} attached file(s)`);
+  } catch (e) {
+    console.error('[transcribe] fixing file types:', e.message);
+  }
   if (!transcribeOn()) return;
+  fs.rmSync(TMP, { recursive: true, force: true });
   db.prepare("UPDATE call_files SET tr_status = 'queued' WHERE tr_status = 'working'").run();
   setTimeout(work, 5000);
 }

@@ -1,9 +1,9 @@
 <script>
   // Recordings you downloaded (Zoom, phone, Fathom, a voice memo) attached to a call. Drop them in or
   // pick them; audio and video play right here, and you can download or remove them.
-  import { tick } from 'svelte';
   import { invalidateAll } from '$app/navigation';
   import Icon from './Icon.svelte';
+  import RecordingPlayer from './RecordingPlayer.svelte';
   import { toast } from '$lib/toast.svelte.js';
 
   let { call } = $props();
@@ -12,10 +12,7 @@
   let uploads = $state([]); // [{ name, pct }]
   let over = $state(false);
   let picker = $state(null);
-  let playing = $state(null); // a video opened to watch
   let transcripts = $state(false); // the server can make transcripts
-  let showTr = $state({}); // file id -> transcript open
-  const players = {}; // file id -> <audio>/<video>
 
   async function load() {
     try {
@@ -30,8 +27,6 @@
   $effect(() => {
     call.id;
     files = null;
-    playing = null;
-    showTr = {};
     load();
   });
   // while a transcript is being made, check back every few seconds
@@ -46,37 +41,8 @@
     const r = await fetch(f.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'transcribe' }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) return toast(j.message || 'Could not start the transcript', 'error');
-    showTr = { ...showTr, [f.id]: true };
     load();
   }
-  const clock = (sec) => {
-    const s = Math.floor(sec);
-    const h = Math.floor(s / 3600);
-    const m = Math.floor((s % 3600) / 60);
-    return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(s % 60).padStart(2, '0')}`;
-  };
-  // click a line of the transcript: play the recording from there
-  async function jump(f, sec) {
-    if (f.kind === 'video') playing = f.id;
-    await tick();
-    const el = players[f.id];
-    if (!el) return;
-    el.currentTime = sec;
-    el.play().catch(() => {});
-  }
-  async function copyText(f) {
-    try {
-      await navigator.clipboard.writeText(f.transcript.text);
-      toast('Transcript copied');
-    } catch {
-      toast('Could not copy it', 'error');
-    }
-  }
-  const mediaRef = (el, id) => {
-    players[id] = el;
-    return { destroy: () => players[id] === el && delete players[id] };
-  };
-
   const size = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(n >= 100 * 1024 ** 2 ? 0 : 1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
   const when = (iso) => new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
 
@@ -129,7 +95,6 @@
     if (!confirm(`Remove ${f.name} from this call? The file is deleted from Closer Desk.`)) return;
     const r = await fetch(f.url, { method: 'DELETE' });
     if (!r.ok) return toast('Could not remove it', 'error');
-    if (playing === f.id) playing = null;
     toast('Removed');
     await load();
     invalidateAll();
@@ -147,7 +112,6 @@
     <p class="faint">Loading</p>
   {:else}
     {#each files as f (f.id)}
-      {@const tr = f.transcript}
       <div class="file">
         <div class="row">
           <span class="name">
@@ -155,41 +119,11 @@
             <span class="nm" title={f.name}>{f.name}</span>
           </span>
           <span class="faint meta">{size(f.size)}, {when(f.createdAt)}</span>
-          {#if f.kind === 'video'}<button class="btn small ghost" onclick={() => (playing = playing === f.id ? null : f.id)}>{playing === f.id ? 'Hide' : 'Watch'}</button>{/if}
           <a class="btn small ghost" href="{f.url}?download" title="Download"><Icon name="down" size={14} /></a>
           <button class="btn small ghost" onclick={() => remove(f)} title="Remove"><Icon name="x" size={14} /></button>
         </div>
-        {#if f.kind === 'audio'}
-          <audio src={f.url} controls preload="metadata" use:mediaRef={f.id}></audio>
-        {:else if f.kind === 'video' && playing === f.id}
-          <!-- svelte-ignore a11y_media_has_caption -->
-          <video src={f.url} controls autoplay preload="metadata" use:mediaRef={f.id}></video>
-        {/if}
-        {#if f.kind !== 'file' && (transcripts || tr.status === 'done')}
-          <div class="tr-bar">
-            {#if tr.status === 'done'}
-              <button class="btn small" onclick={() => (showTr = { ...showTr, [f.id]: !showTr[f.id] })}>{showTr[f.id] ? 'Hide transcript' : 'Transcript'}</button>
-              {#if showTr[f.id]}<button class="btn small ghost" onclick={() => copyText(f)}>Copy</button>{/if}
-            {:else if tr.status === 'queued' || tr.status === 'working'}
-              <span class="faint small working"><span class="spin"></span>{tr.status === 'working' ? 'Writing the transcript (a few minutes for a long call)' : 'Transcript waiting its turn'}</span>
-            {:else if tr.status === 'error'}
-              <span class="err small">Transcript failed: {tr.error}</span>
-              <button class="btn small" onclick={() => transcribe(f)}>Try again</button>
-            {:else}
-              <button class="btn small" onclick={() => transcribe(f)}>Get transcript</button>
-            {/if}
-          </div>
-          {#if tr.status === 'done' && showTr[f.id]}
-            <div class="tr">
-              {#if tr.segments.length}
-                {#each tr.segments as seg}
-                  <p><button class="ts num" onclick={() => jump(f, seg.start)} title="Play from here">{clock(seg.start)}</button>{seg.text}</p>
-                {/each}
-              {:else}
-                <p>{tr.text}</p>
-              {/if}
-            </div>
-          {/if}
+        {#if f.kind !== 'file'}
+          <RecordingPlayer {f} {transcripts} ontranscribe={() => transcribe(f)} />
         {/if}
       </div>
     {/each}
@@ -229,6 +163,7 @@
   }
   .file {
     display: grid;
+    min-width: 0;
     gap: 8px;
     padding: 8px 10px;
     border: 1px solid var(--line);
@@ -236,6 +171,7 @@
   }
   .row {
     display: flex;
+    min-width: 0;
     gap: 6px;
     align-items: center;
   }
@@ -247,57 +183,6 @@
     min-width: 0;
     font-weight: 600;
   }
-  .tr-bar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    align-items: center;
-  }
-  .working {
-    display: inline-flex;
-    gap: 8px;
-    align-items: center;
-  }
-  .spin {
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    border: 2px solid var(--line);
-    border-top-color: var(--blue);
-    animation: spin 0.8s linear infinite;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-  .err {
-    color: var(--red);
-  }
-  .tr {
-    max-height: 320px;
-    overflow: auto;
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: var(--bg, #f4f6fa);
-    font-size: 13.5px;
-    line-height: 1.55;
-  }
-  .tr p {
-    margin: 0 0 6px;
-  }
-  .ts {
-    margin-right: 8px;
-    padding: 0 6px;
-    border: 0;
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--blue) 12%, transparent);
-    color: var(--blue);
-    font: inherit;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-  }
   .nm {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -306,15 +191,6 @@
   .meta {
     font-size: 12px;
     white-space: nowrap;
-  }
-  audio,
-  video {
-    width: 100%;
-    border-radius: 8px;
-  }
-  video {
-    max-height: 320px;
-    background: #000;
   }
   .up {
     grid-template-columns: minmax(0, 1fr) 120px auto;
