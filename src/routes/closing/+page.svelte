@@ -4,6 +4,9 @@
   import DayChart from '$lib/components/DayChart.svelte';
   import CallsBoard from '$lib/components/CallsBoard.svelte';
   import DaysWorked from '$lib/components/DaysWorked.svelte';
+  import ReasonReport from '$lib/components/ReasonReport.svelte';
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import { CLOSE_OUTCOMES, closeSummary, closeCalls } from '$lib/stats.js';
   import { pct, num, money } from '$lib/fmt.js';
   import { monthBounds, addDays } from '$lib/time.js';
@@ -27,6 +30,15 @@
   const deltaLabel = (a, b) => (a == null || b == null ? null : `${a - b >= 0 ? '+' : ''}${((a - b) * 100).toFixed(1)} pts on last month`);
 
   const chartFields = CLOSE_OUTCOMES;
+
+  // click a reason: the call list below shows those calls
+  function showReason(outcome, sub) {
+    const u = new URL(page.url);
+    u.searchParams.set('f', 'past');
+    u.searchParams.set('o', outcome);
+    u.searchParams.set('r', sub || '-');
+    goto(u, { replaceState: true, noScroll: true, keepFocus: true }).then(() => document.getElementById('calls')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
 </script>
 
 <svelte:head><title>Closing · Closer Desk</title></svelte:head>
@@ -65,7 +77,15 @@
   </div>
 </section>
 
-<CallsBoard {data} />
+<section class="panel">
+  <div class="head">
+    <h2>Why calls ended this way</h2>
+    <p class="faint">This month's logged outcomes and their reasons. Click one to see the calls.</p>
+  </div>
+  <ReasonReport report={data.reasonReport} onpick={showReason} />
+</section>
+
+<div id="calls"><CallsBoard {data} /></div>
 
 <style>
   .top {

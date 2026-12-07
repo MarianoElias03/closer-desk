@@ -25,7 +25,15 @@
   let q = $state('');
   // Past (and With recording): narrow to one outcome
   let outcomeF = $state(page.url.searchParams.get('o') || '');
+  let subF = $state(page.url.searchParams.get('r') || ''); // a sub-outcome; '-' = none logged
   const outcomeOn = $derived(filter === 'past' || filter === 'rec');
+  // the reasons report above can change these through the address
+  $effect(() => {
+    const sp = page.url.searchParams;
+    filter = sp.get('f') || 'upcoming';
+    outcomeF = sp.get('o') || '';
+    subF = sp.get('r') || '';
+  });
 
   const now = Date.now();
   const counts = $derived({
@@ -45,6 +53,7 @@
       return true;
     });
     if (outcomeOn && outcomeF) list = list.filter((c) => c.outcome === outcomeF);
+    if (outcomeOn && outcomeF && subF) list = list.filter((c) => (subF === '-' ? !c.subOutcome : c.subOutcome === subF));
     if (q.trim()) {
       const s = q.trim().toLowerCase();
       list = list.filter((c) => [c.prospect, c.email, c.phone, c.title].some((x) => x?.toLowerCase().includes(s)));
@@ -65,6 +74,11 @@
   }
   function setOutcomeF(e) {
     outcomeF = e.currentTarget.value;
+    subF = '';
+    syncUrl();
+  }
+  function setSubF(e) {
+    subF = e.currentTarget.value;
     syncUrl();
   }
   function syncUrl() {
@@ -72,6 +86,8 @@
     u.searchParams.set('f', filter);
     if (outcomeF && outcomeOn) u.searchParams.set('o', outcomeF);
     else u.searchParams.delete('o');
+    if (subF && outcomeF && outcomeOn) u.searchParams.set('r', subF);
+    else u.searchParams.delete('r');
     goto(u, { replaceState: true, noScroll: true, keepFocus: true });
   }
   // how many of the calls on this tab have each outcome
@@ -82,6 +98,18 @@
       if (filter === 'past' ? past : filter === 'rec' ? !!(c.fathom || c.files) : false) m[c.outcome] = (m[c.outcome] || 0) + 1;
     }
     return m;
+  });
+  // the reasons used on calls with the chosen outcome (on this tab), most used first
+  const subCounts = $derived.by(() => {
+    const m = new Map();
+    for (const c of data.calls) {
+      const past = new Date(c.start) < now;
+      if (c.outcome !== outcomeF || !(filter === 'past' ? past : filter === 'rec' ? !!(c.fathom || c.files) : false)) continue;
+      const k = c.subOutcome || '-';
+      m.set(k, (m.get(k) || 0) + 1);
+    }
+    if (subF && !m.has(subF)) m.set(subF, 0);
+    return [...m].sort((a, b) => (a[0] === '-') - (b[0] === '-') || b[1] - a[1]);
   });
 
   // /closing?open=<id> (from a lead's booked call) opens that call's drawer
@@ -176,6 +204,17 @@
         {/each}
       </select>
     </label>
+    {#if outcomeF}
+      <label class="ofilter" class:set={subF}>
+        <span class="sr">Reason</span>
+        <select value={subF} onchange={setSubF} aria-label="Filter by reason">
+          <option value="">All reasons</option>
+          {#each subCounts as [k, n]}
+            <option value={k}>{k === '-' ? 'No reason logged' : k} ({n})</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
   {/if}
   <label class="search">
     <Icon name="search" size={16} />
@@ -207,6 +246,7 @@
     {:else if outcomeOn && outcomeF}
       <p><strong>No {filter === 'rec' ? 'recorded' : 'past'} calls marked {CALL_OUTCOMES.find((o) => o.key === outcomeF)?.label || outcomeF}.</strong></p>
       <p><button class="btn small" onclick={() => setOutcomeF({ currentTarget: { value: '' } })}>Show all outcomes</button></p>
+      <p class="muted small">The list goes back 120 days.</p>
     {:else if filter === 'needs'}
       <p><strong>Every past call has an outcome.</strong></p>
     {:else}

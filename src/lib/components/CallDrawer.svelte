@@ -6,7 +6,8 @@
   import OutcomePicker from './OutcomePicker.svelte';
   import BookingPanel from './BookingPanel.svelte';
   import CallFiles from './CallFiles.svelte';
-  import CallbackDate from './CallbackDate.svelte';
+  import OutcomeForm from './OutcomeForm.svelte';
+  import { CALL_OUTCOMES } from '$lib/stats.js';
   import { time, dayLabel, duration, money, hm12 } from '$lib/fmt.js';
   import { dayKey } from '$lib/time.js';
   import { md } from '$lib/md.js';
@@ -39,16 +40,17 @@
     }
   }
 
-  let askCb = $state(false);
+  let ask = $state(null); // the outcome waiting for its why (and a callback's date)
   function setOutcome(o) {
-    // a callback needs its date first; nothing changes until it's saved
-    if (o === 'callback') return (askCb = true);
-    // pressing Callback again while it's asking for the date just closes it
-    if (askCb && o === 'pending' && call.outcome !== 'callback') return (askCb = false);
-    askCb = false;
+    // every outcome needs its why first (a callback its date too); nothing changes until it's saved
+    if (o !== 'pending') return (ask = o);
+    // pressing the outcome you're being asked about again just closes the question
+    if (ask) return (ask = null);
+    ask = null;
     outcome = o;
-    patch({ outcome: o }, o === 'pending' ? 'Outcome cleared' : 'Outcome saved');
+    patch({ outcome: o }, 'Outcome cleared');
   }
+  const oLabel = $derived(CALL_OUTCOMES.find((x) => x.key === call.outcome)?.label || '');
   const saveDetails = () => patch({ cash: Number(cash) || 0, notes, fathomManualUrl: fathomUrl || null }, 'Call saved');
   const linkRec = () => pickRec && patch({ fathomId: pickRec }, 'Recording linked');
   const offers = $derived((page.data.offers || []).filter((o) => !o.archived || o.id === call.offerId));
@@ -93,11 +95,19 @@
 
     <section>
       <h3>Outcome</h3>
-      <OutcomePicker value={askCb ? 'callback' : outcome} onpick={setOutcome} disabled={saving} />
-      {#if askCb || (call.outcome === 'callback' && !call.callbackDate)}
-        <CallbackDate {call} {tz} onsaved={() => ((askCb = false), (outcome = 'callback'))} oncancel={() => (askCb = false)} />
-      {:else if call.outcome === 'callback'}
-        <p class="cbline">Call them back {new Date(call.callbackDate + 'T00:00:00Z').toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}{call.callbackTime ? `, ${hm12(call.callbackTime)}` : ''} <button class="btn small ghost" onclick={() => (askCb = true)}>Change</button></p>
+      <OutcomePicker value={ask || outcome} onpick={setOutcome} disabled={saving} />
+      {#if ask}
+        {#key ask}<OutcomeForm {call} {tz} outcome={ask} onsaved={() => ((outcome = ask), (ask = null))} oncancel={() => (ask = null)} />{/key}
+      {:else if call.outcome !== 'pending'}
+        <p class="cbline">
+          {#if call.subOutcome}
+            <span>{oLabel}: {call.subOutcome}{#if call.outcome === 'callback' && call.callbackDate}. Call them back {new Date(call.callbackDate + 'T00:00:00Z').toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}{call.callbackTime ? `, ${hm12(call.callbackTime)}` : ''}{/if}</span>
+            <button class="btn small ghost" onclick={() => (ask = call.outcome)}>Change</button>
+          {:else}
+            <span class="missing">{call.outcome === 'callback' && !call.callbackDate ? 'No reason or callback date yet' : 'No sub-outcome yet'}</span>
+            <button class="btn small" onclick={() => (ask = call.outcome)}>Add why</button>
+          {/if}
+        </p>
       {/if}
     </section>
 
@@ -176,6 +186,9 @@
 </div>
 
 <style>
+  .missing {
+    color: var(--red);
+  }
   .cbline {
     margin: 8px 0 0;
     display: flex;

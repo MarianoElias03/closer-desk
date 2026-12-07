@@ -12,8 +12,27 @@ export function load({ url, locals }) {
   const { first, last } = monthBounds(month);
   const prev = monthBounds(shiftMonth(month, -1));
 
+  // why calls this month ended the way they did: [{ outcome, n, subs: [{ sub, n }] }]
+  const monthCalls = callsRange(o, new Date(Date.parse(first) - 864e5).toISOString(), new Date(Date.parse(last) + 2 * 864e5).toISOString()).filter(
+    (c) => c.outcome !== 'pending' && dayKey(c.start, tz).slice(0, 7) === month
+  );
+  const why = {};
+  for (const c of monthCalls) {
+    const w = (why[c.outcome] ??= { outcome: c.outcome, n: 0, subs: {} });
+    w.n++;
+    w.subs[c.subOutcome] = (w.subs[c.subOutcome] || 0) + 1;
+  }
+  const reasonReport = Object.values(why).map((w) => ({
+    outcome: w.outcome,
+    n: w.n,
+    subs: Object.entries(w.subs)
+      .map(([sub, n]) => ({ sub, n }))
+      .sort((a, b) => !a.sub - !b.sub || b.n - a.n)
+  }));
+
   return {
     month,
+    reasonReport,
     days: closeRange(o, first, last),
     prevDays: closeRange(o, prev.first, prev.last),
     meta: monthMeta(o, month),

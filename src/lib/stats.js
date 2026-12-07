@@ -27,6 +27,20 @@ export const CLOSE_OUTCOMES = [
   { key: 'unqualified', label: 'Unqualified', short: 'Unqual.', tone: 'slate' }
 ];
 
+/** Suggested sub-outcomes (why) for each closing-call outcome. Ones you type yourself join these. */
+export const CLOSE_REASONS = {
+  no_show: ["Didn't turn up", 'Cancelled last minute', 'Asked to reschedule', 'Wrong time / mix-up', 'Tech issues'],
+  closed: ['Paid in full', 'Payment plan', 'Deposit'],
+  not_interested: ['Too expensive', 'Not the right time', "Doesn't see the value", 'Went with someone else', 'Partner said no', 'Wants to do it themselves'],
+  callback: ['Talk to partner', 'Check finances', 'Wants to think about it', 'Wants more info', 'Bad timing'],
+  unqualified: ["Can't afford it", 'Not the decision maker', 'Not a fit', 'Business too small']
+};
+export function closeReasonOptions(outcome, used = {}) {
+  const base = CLOSE_REASONS[outcome] || [];
+  const extra = (used[outcome] || []).filter((r) => !base.some((b) => b.toLowerCase() === r.toLowerCase()));
+  return [...base, ...extra];
+}
+
 // Call outcome -> closing tally column
 export const CALL_OUTCOMES = [
   { key: 'pending', label: 'Not logged', tone: 'none', column: null },

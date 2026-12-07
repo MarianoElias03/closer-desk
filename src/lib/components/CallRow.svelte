@@ -5,9 +5,9 @@
   import { time, relative, money, hm12 } from '$lib/fmt.js';
   import { invalidateAll } from '$app/navigation';
   import { toast } from '$lib/toast.svelte.js';
-  import CallbackDate from './CallbackDate.svelte';
+  import OutcomeForm from './OutcomeForm.svelte';
 
-  let askCb = $state(false);
+  let ask = $state(null); // the outcome waiting for its why (and a callback's date)
 
   let { call, tz, onopen, next = false } = $props();
   const o = $derived(CALL_OUTCOMES.find((x) => x.key === call.outcome) || CALL_OUTCOMES[0]);
@@ -15,19 +15,8 @@
   const cbLabel = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   const live = $derived(new Date(call.start) <= new Date() && new Date(call.end) >= new Date());
 
-  async function quick(outcome) {
-    // a callback needs its date first
-    if (outcome === 'callback') return (askCb = true);
-    const r = await fetch(`/api/calls/${encodeURIComponent(call.id)}`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ outcome })
-    });
-    if (r.ok) {
-      toast(`${call.prospect}: ${CALL_OUTCOMES.find((x) => x.key === outcome).label.toLowerCase()}`);
-      invalidateAll();
-    } else toast('Could not save the outcome', 'error');
-  }
+  // an outcome needs its why first (and a callback its date): ask, nothing saved until then
+  const quick = (outcome) => (ask = outcome === 'pending' ? null : outcome);
 </script>
 
 <div class="row t-{o.tone}" class:next class:live role="button" tabindex="0" onclick={() => onopen(call)} onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onopen(call))}>
@@ -46,19 +35,27 @@
   </div>
   <div class="right">
     {#if past && call.outcome === 'pending'}
-      <OutcomePicker value={call.outcome} onpick={quick} compact />
+      <OutcomePicker value={ask || call.outcome} onpick={quick} compact />
     {:else if call.outcome !== 'pending'}
-      <span class="chip"><span class="dot"></span>{o.label}</span>
+      <span class="chip" title={call.subOutcome ? `${o.label}: ${call.subOutcome}` : 'No sub-outcome yet'}><span class="dot"></span>{o.label}{#if call.subOutcome}<span class="sub">· {call.subOutcome}</span>{/if}</span>
     {:else if call.joinUrl}
       <a class="btn small" href={call.joinUrl} target="_blank" rel="noopener" onclick={(e) => e.stopPropagation()}><Icon name="video" size={15} />Join</a>
     {/if}
   </div>
-  {#if askCb}<div class="ask"><CallbackDate {call} {tz} onsaved={() => (askCb = false)} oncancel={() => (askCb = false)} /></div>{/if}
+  {#if ask}<div class="ask"><OutcomeForm {call} {tz} outcome={ask} onsaved={() => (ask = null)} oncancel={() => (ask = null)} /></div>{/if}
 </div>
 
 <style>
   .ask {
     grid-column: 1 / -1;
+  }
+  .sub {
+    font-weight: 500;
+    opacity: 0.8;
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .cb {
     color: var(--yellow-ink, #8a6400);

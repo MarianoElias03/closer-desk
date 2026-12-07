@@ -141,6 +141,7 @@ db.transaction(() => {
   // when to call them back, for a call whose outcome is Callback (date, and an optional HH:MM)
   if (!hasColumn('calls', 'callback_date')) db.exec('ALTER TABLE calls ADD COLUMN callback_date TEXT');
   if (!hasColumn('calls', 'callback_time')) db.exec('ALTER TABLE calls ADD COLUMN callback_time TEXT');
+  if (!hasColumn('calls', 'sub_outcome')) db.exec("ALTER TABLE calls ADD COLUMN sub_outcome TEXT NOT NULL DEFAULT ''");
   db.prepare('UPDATE calls SET offer_id = ? WHERE offer_id IS NULL').run(first);
   db.exec('CREATE INDEX IF NOT EXISTS calls_offer_start ON calls(offer_id, start)');
 })();
@@ -381,6 +382,7 @@ function shapeCall(r) {
     files: r.file_count || 0,
     callbackDate: r.callback_date || null,
     callbackTime: r.callback_time || null,
+    subOutcome: r.sub_outcome || '',
     fathom
   };
 }
@@ -413,6 +415,15 @@ export function updateCall(id, patch) {
     vals.callback_time = 'callbackDate' in patch ? cleanTime(patch.callbackTime) : before.callback_time;
   } else if (before && 'outcome' in vals && outcomeNow !== 'callback') {
     sets.push('callback_date = NULL', 'callback_time = NULL');
+  }
+  // every outcome needs its sub-outcome (why): "Not interested, too expensive"
+  if ('outcome' in vals || 'subOutcome' in patch) {
+    const was = db.prepare('SELECT outcome, sub_outcome FROM calls WHERE id = ?').get(id);
+    const out = 'outcome' in vals ? vals.outcome : was?.outcome;
+    const sub = 'subOutcome' in patch ? cleanReason(patch.subOutcome) : out === was?.outcome ? was?.sub_outcome || '' : '';
+    if (out && out !== 'pending' && !sub) throw new Error('Pick why (the sub-outcome) first');
+    sets.push('sub_outcome = @sub_outcome');
+    vals.sub_outcome = out === 'pending' ? '' : sub;
   }
   if (!sets.length) return getCall(id);
   db.prepare(`UPDATE calls SET ${sets.join(', ')}, updated_at = @now WHERE id = @id`).run({
@@ -1299,6 +1310,16 @@ export function reasonsUsed(offerId) {
     .prepare("SELECT outcome, reason, COUNT(*) n FROM lead_dials WHERE offer_id = ? AND reason != '' AND outcome IS NOT NULL GROUP BY outcome, reason ORDER BY n DESC")
     .all(offerId))
     (out[r.outcome] ??= []).push(r.reason);
+  return out;
+}
+
+/** Sub-outcomes already used on this offer's closing calls, per outcome, most used first. */
+export function closeReasonsUsed(offerId) {
+  const out = {};
+  for (const r of db
+    .prepare("SELECT outcome, sub_outcome, COUNT(*) n FROM calls WHERE offer_id = ? AND sub_outcome != '' GROUP BY outcome, sub_outcome ORDER BY n DESC")
+    .all(offerId))
+    (out[r.outcome] ??= []).push(r.sub_outcome);
   return out;
 }
 
