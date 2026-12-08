@@ -142,6 +142,9 @@ db.transaction(() => {
   if (!hasColumn('calls', 'callback_date')) db.exec('ALTER TABLE calls ADD COLUMN callback_date TEXT');
   if (!hasColumn('calls', 'callback_time')) db.exec('ALTER TABLE calls ADD COLUMN callback_time TEXT');
   if (!hasColumn('calls', 'sub_outcome')) db.exec("ALTER TABLE calls ADD COLUMN sub_outcome TEXT NOT NULL DEFAULT ''");
+  // who booked the call: 'me' (you set it, e.g. from dialling), 'direct' (they booked in themselves),
+  // or '' to let Closer Desk guess (a call matched to a lead you booked, or booked from Closer Desk, is yours)
+  if (!hasColumn('calls', 'booked_by')) db.exec("ALTER TABLE calls ADD COLUMN booked_by TEXT NOT NULL DEFAULT ''");
   db.prepare('UPDATE calls SET offer_id = ? WHERE offer_id IS NULL').run(first);
   db.exec('CREATE INDEX IF NOT EXISTS calls_offer_start ON calls(offer_id, start)');
 })();
@@ -383,10 +386,13 @@ function shapeCall(r) {
     callbackDate: r.callback_date || null,
     callbackTime: r.callback_time || null,
     subOutcome: r.sub_outcome || '',
+    bookedBy: r.booked_by || (r.lead_id || r.meeting_id ? 'me' : 'direct'),
+    bookedByGuess: !r.booked_by,
     fathom
   };
 }
 
+export const BOOKED_BY = ['', 'me', 'direct'];
 export const OUTCOMES = ['pending', 'no_show', 'closed', 'not_interested', 'callback', 'unqualified'];
 
 export function updateCall(id, patch) {
@@ -424,6 +430,12 @@ export function updateCall(id, patch) {
     if (out && out !== 'pending' && !sub) throw new Error('Pick why (the sub-outcome) first');
     sets.push('sub_outcome = @sub_outcome');
     vals.sub_outcome = out === 'pending' ? '' : sub;
+  }
+  // who booked it ('' goes back to Closer Desk's guess)
+  if ('bookedBy' in patch) {
+    if (!BOOKED_BY.includes(patch.bookedBy ?? '')) throw new Error('Booked by must be me or direct');
+    sets.push('booked_by = @booked_by');
+    vals.booked_by = patch.bookedBy ?? '';
   }
   if (!sets.length) return getCall(id);
   db.prepare(`UPDATE calls SET ${sets.join(', ')}, updated_at = @now WHERE id = @id`).run({

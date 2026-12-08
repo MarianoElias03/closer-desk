@@ -18,6 +18,7 @@
     { href: '/leads', label: 'Leads', icon: 'users' },
     { href: '/sdr', label: 'Dialling', icon: 'phone', role: 'sdr' },
     { href: '/closing', label: 'Closing', icon: 'handshake', role: 'closing' },
+    { href: '/bookings', label: 'Bookings', icon: 'split', role: 'closing' },
     { href: '/calendar', label: 'Calendar', icon: 'calendar' },
     { href: '/overall', label: 'Overall', icon: 'chart', all: true },
     { href: '/overall/calendar', label: 'Calendar', icon: 'calendar', all: true },

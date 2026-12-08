@@ -63,6 +63,12 @@
   }
   const unlink = () => patch({ fathomId: null, fathomManualUrl: null }, 'Recording unlinked');
 
+  const BOOKED = [
+    ['me', 'I booked it (SDR)'],
+    ['direct', 'They booked in directly']
+  ];
+  const setBookedBy = (k) => patch({ bookedBy: k }, k === 'me' ? 'Marked as booked by you' : k === 'direct' ? 'Marked as booked in directly' : 'Back to the guess');
+
   const isPast = $derived(new Date(call.end) < new Date());
   function onkey(e) {
     if (e.key === 'Escape') onclose();
@@ -109,6 +115,22 @@
           {/if}
         </p>
       {/if}
+    </section>
+
+    <section>
+      <h3>Who booked it</h3>
+      <div class="bb">
+        <div class="seg" role="group" aria-label="Who booked it">
+          {#each BOOKED as [k, l]}
+            <button class:on={call.bookedBy === k} onclick={() => setBookedBy(k)} disabled={saving} aria-pressed={call.bookedBy === k}>{l}</button>
+          {/each}
+        </div>
+        {#if call.bookedByGuess}
+          <span class="faint small">Guessed{call.bookedBy === 'me' ? ', it matches a lead you booked' : ''}. Pick one to set it.</span>
+        {:else}
+          <button class="btn small ghost" onclick={() => setBookedBy('')} disabled={saving}>Let Closer Desk guess</button>
+        {/if}
+      </div>
     </section>
 
     {#key call.id + call.start}<BookingPanel {call} {tz} />{/key}
@@ -186,6 +208,39 @@
 </div>
 
 <style>
+  .bb {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    align-items: center;
+  }
+  .seg {
+    display: inline-flex;
+    padding: 3px;
+    gap: 3px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--raised, #fff);
+  }
+  .seg button {
+    height: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 9px;
+    background: none;
+    color: var(--ink-2, var(--ink));
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .seg button.on {
+    background: var(--ink);
+    color: var(--chalk, #fff);
+  }
+  .small {
+    font-size: 12.5px;
+  }
   .missing {
     color: var(--red);
   }
