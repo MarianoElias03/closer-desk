@@ -1,4 +1,4 @@
-import { db, getSettings, addLeadEntry } from './db.js';
+import { db, getSettings, addLeadEntry, currentUser, asUser } from './db.js';
 import { accessToken, mailAccounts } from './mail.js';
 import { wallClock } from '../leads.js';
 import { offersUsing } from './calendars.js';
@@ -175,11 +175,12 @@ async function syncAccount(acct) {
   return filed;
 }
 
-let running = null;
-/** Check every account that can be read. Returns { [email]: emails filed } (or the error). */
+const running = new Map(); // user id -> the check in progress
+/** Check every account of the current user that can be read. Returns { [email]: emails filed } (or the error). */
 export function syncMail() {
-  if (running) return running;
-  running = (async () => {
+  const who = currentUser();
+  if (running.has(who)) return running.get(who);
+  const job = (async () => {
     const out = {};
     for (const a of mailAccounts().filter((x) => x.canRead)) {
       try {
@@ -191,14 +192,20 @@ export function syncMail() {
       }
     }
     return out;
-  })().finally(() => (running = null));
-  return running;
+  })().finally(() => running.delete(who));
+  running.set(who, job);
+  return job;
+}
+
+/** Every active account's mailboxes, one user after another. */
+export async function syncMailEveryone() {
+  for (const u of db.prepare('SELECT id FROM users WHERE disabled = 0 ORDER BY id').all()) await asUser(u.id, () => syncMail()).catch((e) => console.error('[mail] user', u.id, e));
 }
 
 let timer = null;
 export function startMailSync() {
   if (timer || process.env.NO_SYNC) return;
-  const tick = () => syncMail().catch((e) => console.error('[mail sync]', e));
+  const tick = () => syncMailEveryone().catch((e) => console.error('[mail sync]', e));
   setTimeout(tick, 8000);
   timer = setInterval(tick, 2 * 60 * 1000);
   process.once('sveltekit:shutdown', () => clearInterval(timer));

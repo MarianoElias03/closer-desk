@@ -1,7 +1,7 @@
 // Call reviews: each closing call scored phase by phase against your closer flow, with a note per
 // phase, what went well and what to fix. The flow itself (its steps and your toolbox) is kept in
 // settings so your training material stays in your database, not in the code.
-import { db, getSettings, setSetting } from './db.js';
+import { db, getSettings, setSetting, getCall } from './db.js';
 import { ALL, overall } from '$lib/closerFlow.js';
 
 const str = (v, max = 4000) => String(v ?? '').trim().slice(0, max);
@@ -42,7 +42,7 @@ function clean(r) {
 }
 
 export function saveReview(callId, r) {
-  if (!db.prepare('SELECT 1 FROM calls WHERE id = ?').get(callId)) throw new Error('Call not found');
+  if (!getCall(callId)) throw new Error('Call not found');
   const c = clean(r);
   if (!Object.keys(c.scores).length) throw new Error('A review needs at least one score');
   db.prepare(
@@ -52,7 +52,7 @@ export function saveReview(callId, r) {
   ).run(callId, JSON.stringify(c.scores), JSON.stringify(c.notes), c.summary, JSON.stringify(c.wins), JSON.stringify(c.fixes), c.reviewer, new Date().toISOString());
   return c;
 }
-export const removeReview = (callId) => db.prepare('DELETE FROM call_reviews WHERE call_id = ?').run(callId).changes;
+export const removeReview = (callId) => (getCall(callId) ? db.prepare('DELETE FROM call_reviews WHERE call_id = ?').run(callId).changes : 0);
 
 /** Reviewed calls of an offer, newest call first. */
 export function reviewsFor(offerId) {

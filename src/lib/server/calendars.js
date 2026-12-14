@@ -1,4 +1,4 @@
-import { db, getSettings, setSetting, listOffers } from './db.js';
+import { db, getSettings, setSetting, listOffers, isOwner } from './db.js';
 import { googleAccessToken } from './sync.js';
 import { accessToken as accountToken, calendarAccounts, mailAccounts } from './mail.js';
 
@@ -14,7 +14,9 @@ import { accessToken as accountToken, calendarAccounts, mailAccounts } from './m
 
 const env = process.env;
 const BASE = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
-export const personalOn = () => Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN);
+// the personal calendar is the one in the server's .env, so only the first account has it; everyone
+// else works from the Google accounts they connect in Settings
+export const personalOn = () => Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN) && isOwner();
 
 export const tokenFor = (acct) => (acct ? accountToken(acct) : googleAccessToken());
 

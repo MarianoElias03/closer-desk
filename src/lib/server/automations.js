@@ -1,4 +1,4 @@
-import { db, getSettings, getOffer, logActivity, actor } from './db.js';
+import { db, getSettings, getOffer, logActivity, actor, ownRows, ownOffers, ownsOffer, currentUser, asUser, ownerId } from './db.js';
 import { sendMail, signatureFor, signatureText } from './mail.js';
 import { offerAccount } from './calendars.js';
 
@@ -62,6 +62,12 @@ CREATE TABLE IF NOT EXISTS automation_runs (
 );
 CREATE INDEX IF NOT EXISTS automation_runs_due ON automation_runs(status, due_at);
 `);
+// whose automation it is (each user's run only on their own leads and calls)
+if (!db.prepare('PRAGMA table_info(automations)').all().some((c) => c.name === 'user_id')) {
+  db.exec('ALTER TABLE automations ADD COLUMN user_id INTEGER');
+  const first = ownerId();
+  if (first != null) db.prepare('UPDATE automations SET user_id = ? WHERE user_id IS NULL').run(first);
+}
 
 export const CHANNELS = [
   { key: 'email', label: 'Email', ready: true },
@@ -97,6 +103,7 @@ const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) |
 
 function shape(r) {
   if (!r) return null;
+  const userId = r.user_id;
   let conditions = {};
   try {
     conditions = JSON.parse(r.conditions || '{}');
@@ -115,16 +122,17 @@ function shape(r) {
     subject: r.subject,
     body: r.body,
     createdAt: r.created_at,
-    updatedAt: r.updated_at
+    updatedAt: r.updated_at,
+    userId
   };
 }
 
-export const getAutomation = (id) => shape(db.prepare('SELECT * FROM automations WHERE id = ?').get(Number(id)));
+export const getAutomation = (id) => shape(db.prepare(`SELECT * FROM automations WHERE id = ? AND ${ownRows()}`).get(Number(id)));
 
 const shapeRun = (r) => ({ id: r.id, leadId: r.lead_id, callId: r.call_id, dueAt: r.due_at, status: r.status, reason: r.reason, to: r.to_email, subject: r.subject, createdAt: r.created_at, doneAt: r.done_at, who: r.who || '' });
 
 export function listAutomations() {
-  const rows = db.prepare('SELECT * FROM automations ORDER BY id').all().map(shape);
+  const rows = db.prepare(`SELECT * FROM automations WHERE ${ownRows()} ORDER BY id`).all().map(shape);
   const runs = db.prepare(
     `SELECT r.*, COALESCE(NULLIF(l.contact, ''), NULLIF(l.business, ''), c.prospect, '') AS who
      FROM automation_runs r LEFT JOIN leads l ON l.id = r.lead_id LEFT JOIN calls c ON c.id = r.call_id
@@ -198,7 +206,7 @@ export function saveAutomation(o) {
   const now = nowIso();
   return db.transaction(() => {
     if (o.id) {
-      const cur = db.prepare('SELECT * FROM automations WHERE id = ?').get(Number(o.id));
+      const cur = db.prepare(`SELECT * FROM automations WHERE id = ? AND ${ownRows()}`).get(Number(o.id));
       if (!cur) throw new Error('That automation is gone');
       // a different trigger starts from now, so it never picks up older events
       const rearm = (wantOn && !cur.enabled) || (wantOn && (cur.trigger !== f.trigger || cur.trigger_value !== f.trigger_value || cur.offer_id !== f.offer_id)) ? armSql() : {};
@@ -208,7 +216,7 @@ export function saveAutomation(o) {
       else if (rearm.since_at && cur.enabled) skipQueued(cur.id, 'The trigger changed before it was due');
       return getAutomation(cur.id);
     }
-    const row = { ...f, ...armSql(), enabled: wantOn ? 1 : 0, created_at: now, updated_at: now };
+    const row = { ...f, ...armSql(), enabled: wantOn ? 1 : 0, created_at: now, updated_at: now, user_id: currentUser() };
     const id = db.prepare(`INSERT INTO automations(${Object.keys(row).join(', ')}) VALUES(${Object.keys(row).map((k) => '@' + k).join(', ')})`).run(row).lastInsertRowid;
     return getAutomation(id);
   })();
@@ -221,7 +229,7 @@ export function setEnabled(id, on) {
 }
 
 export function deleteAutomation(id) {
-  return db.prepare('DELETE FROM automations WHERE id = ?').run(Number(id)).changes;
+  return db.prepare(`DELETE FROM automations WHERE id = ? AND ${ownRows()}`).run(Number(id)).changes;
 }
 
 function skipQueued(automationId, reason) {
@@ -229,21 +237,26 @@ function skipQueued(automationId, reason) {
 }
 
 export function cancelRun(runId) {
-  return db.prepare("UPDATE automation_runs SET status = 'skipped', reason = 'Cancelled by you', done_at = ? WHERE id = ? AND status = 'queued'").run(nowIso(), Number(runId)).changes;
+  return db
+    .prepare(
+      `UPDATE automation_runs SET status = 'skipped', reason = 'Cancelled by you', done_at = ?
+       WHERE id = ? AND status = 'queued' AND automation_id IN (SELECT id FROM automations WHERE ${ownRows()})`
+    )
+    .run(nowIso(), Number(runId)).changes;
 }
 
 // ---------- the people it goes to ----------
 
 function leadRow(id) {
-  return id ? db.prepare('SELECT * FROM leads WHERE id = ?').get(Number(id)) : null;
+  return id ? db.prepare(`SELECT * FROM leads WHERE id = ? AND ${ownOffers()}`).get(Number(id)) : null;
 }
 function callRow(id) {
-  return id ? db.prepare('SELECT * FROM calls WHERE id = ?').get(String(id)) : null;
+  return id ? db.prepare(`SELECT * FROM calls WHERE id = ? AND ${ownOffers()}`).get(String(id)) : null;
 }
 const optedOut = (lead) => String(lead?.dnc || '').split(',').map((s) => s.trim()).includes('email');
 /** A call with no lead: if any lead with that email opted out of email, it counts for this person too. */
 const emailOptedOut = (email) =>
-  !!email && db.prepare("SELECT 1 FROM leads WHERE email = ? COLLATE NOCASE AND (',' || dnc || ',') LIKE '%,email,%' LIMIT 1").get(email);
+  !!email && db.prepare(`SELECT 1 FROM leads WHERE email = ? COLLATE NOCASE AND (',' || dnc || ',') LIKE '%,email,%' AND ${ownOffers()} LIMIT 1`).get(email);
 
 function callWhen(iso) {
   return new Intl.DateTimeFormat('en-AU', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', timeZone: getSettings().timezone }).format(new Date(iso));
@@ -255,7 +268,7 @@ function context(a, { lead, call }) {
   const liveCall = c && c.status !== 'cancelled' ? c : null;
   const contact = (lead?.contact || c?.prospect || '').trim();
   const business = (lead?.business || '').trim();
-  const acct = a.fromEmail ? db.prepare('SELECT name FROM mail_accounts WHERE email = ?').get(a.fromEmail) : null;
+  const acct = a.fromEmail ? db.prepare(`SELECT name FROM mail_accounts WHERE email = ? AND ${ownRows()}`).get(a.fromEmail) : null;
   const offerId = lead?.offer_id ?? c?.offer_id ?? a.offerId;
   return {
     to: (lead?.email || '').trim() || (c?.email || '').trim(),
@@ -344,7 +357,8 @@ function conditionSkip(a, { lead, dial }) {
   if (c.reason && dial && (dial.reason || '').toLowerCase() !== c.reason.toLowerCase()) return `Reason isn't "${c.reason}"`;
   return null;
 }
-const offerOk = (a, offerId) => a.offerId == null || a.offerId === offerId;
+// scan() runs as the automation's owner, so ownsOffer keeps it to their own offers
+const offerOk = (a, offerId) => (a.offerId == null || a.offerId === offerId) && ownsOffer(offerId);
 
 // ---------- finding what's happened (every tick) ----------
 
@@ -415,7 +429,7 @@ export function waitWords(m) {
 // ---------- sending what's due ----------
 
 /** The lead a call belongs to (linked from the lead, or the call's lead_id). */
-const leadForCall = (callId) => db.prepare('SELECT * FROM leads WHERE call_id = ? LIMIT 1').get(callId) || null;
+const leadForCall = (callId) => db.prepare(`SELECT * FROM leads WHERE call_id = ? AND ${ownOffers()} LIMIT 1`).get(callId) || null;
 
 /** Is the reason it was queued still true? Returns why not, or null. */
 function triggerSkip(a, run, { lead, call, dial }) {
@@ -495,15 +509,22 @@ export async function runAutomations() {
   running = (async () => {
     const out = { queued: 0, processed: 0 };
     for (const a of listEnabled()) {
+      if (a.userId == null) continue;
       try {
-        scan(a);
+        asUser(a.userId, () => scan(a));
       } catch (e) {
         console.error('[automations] scan', a.id, e);
       }
     }
-    const due = db.prepare("SELECT * FROM automation_runs WHERE status = 'queued' AND due_at <= ? ORDER BY due_at LIMIT ?").all(nowIso(), PER_TICK);
+    const due = db
+      .prepare(
+        `SELECT r.*, a.user_id AS owner FROM automation_runs r JOIN automations a ON a.id = r.automation_id
+         WHERE r.status = 'queued' AND r.due_at <= ? ORDER BY r.due_at LIMIT ?`
+      )
+      .all(nowIso(), PER_TICK);
     for (const r of due) {
-      await runOne(r);
+      if (r.owner == null) continue;
+      await asUser(r.owner, () => runOne(r));
       out.processed++;
     }
     out.queued = db.prepare("SELECT COUNT(*) n FROM automation_runs WHERE status = 'queued'").get().n;
@@ -557,7 +578,7 @@ export function draftsFor(leadId) {
   const live = lead.call_id ? callRow(lead.call_id) : null;
   const call = live && live.status !== 'cancelled' ? live : null;
   return db
-    .prepare("SELECT * FROM automations WHERE channel = 'email' ORDER BY enabled DESC, id")
+    .prepare(`SELECT * FROM automations WHERE channel = 'email' AND ${ownRows()} ORDER BY enabled DESC, id`)
     .all()
     .map(shape)
     .filter((a) => a.offerId == null || a.offerId === lead.offer_id)

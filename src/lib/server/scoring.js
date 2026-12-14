@@ -1,4 +1,4 @@
-import { db, getSettings, setSetting, logActivity } from './db.js';
+import { db, getSettings, setSetting, logActivity, asOwnerOf } from './db.js';
 
 /**
  * Prospect score out of 5, built from categories (Website, Google reviews, ...). Each category is
@@ -256,7 +256,7 @@ export function saveCategories(offerId, { categories }) {
 // ---- once at start-up: move the first flat version over, read sheet reasons, and score everyone
 // the new way once (the old score was a sum stopped at 5) so the lead list sorts fairly ----
 try {
-  for (const o of db.prepare('SELECT id FROM offers').all()) {
+  for (const o of db.prepare('SELECT id FROM offers').all()) asOwnerOf(o.id, () => {
     let sc = readSheetScores(o.id);
     // minus points arrived later: add the starter ones to an offer that scores, and tick them from
     // the sheet's columns on leads that were already read
@@ -285,7 +285,7 @@ try {
       rescore(o.id, sc, 'with the new scoring (each category out of 5, averaged)');
       setSetting(done, '1');
     }
-  }
+  });
 } catch (e) {
   console.error('[scoring]', e);
 }

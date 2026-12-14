@@ -170,7 +170,7 @@
 <section class="panel settings-card" id="forms">
   <h2>Pre-call forms</h2>
   {#if !forms.ready}
-    <p class="muted">Tally isn't connected. Add <code>TALLY_API_KEY</code> to the server .env file.</p>
+    <p class="muted">Tally isn't connected. Paste your Tally API key under Connections.</p>
   {:else}
     <p class="muted">Closer Desk reads new answers from Tally every 3 minutes and puts them on the person's call, matched by the phone, email and name in the booking link. Questions you add or change on the form show up here by themselves.</p>
 

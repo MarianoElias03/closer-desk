@@ -13,6 +13,39 @@ export const db = new Database(path.join(DATA_DIR, 'closer.db'));
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
+/**
+ * Whose data this request or background job works on. Every signed-in request runs inside
+ * asUser(user.id, ...) (hooks.server.js), background jobs loop over users the same way, and Alfred's MCP
+ * runs as the owner. Offers belong to one user, and everything else hangs off an offer (or has its own
+ * user_id), so the lookups below only ever see the current user's rows. Outside any user (start-up and
+ * migrations) nothing is filtered.
+ */
+export const tenant = new AsyncLocalStorage();
+export const currentUser = () => tenant.getStore()?.userId ?? null;
+export const asUser = (userId, fn) => tenant.run({ userId: Number(userId) }, fn);
+/** SQL condition: the offer id in `col` belongs to the current user ('1' outside a user). */
+export function ownOffers(col = 'offer_id') {
+  const u = currentUser();
+  return u == null ? '1' : `${col} IN (SELECT id FROM offers WHERE user_id = ${Number(u)})`;
+}
+/** SQL condition: a row with its own user id column belongs to the current user. */
+export function ownRows(col = 'user_id') {
+  const u = currentUser();
+  return u == null ? '1' : `${col} = ${Number(u)}`;
+}
+/** The first account: the one the server's own .env integrations (Google, Fathom, Tally) belong to. */
+export function ownerId() {
+  try {
+    return db.prepare('SELECT min(id) AS id FROM users').get()?.id ?? null;
+  } catch {
+    return null; // no users table yet
+  }
+}
+export function isOwner() {
+  const u = currentUser();
+  return u == null || u === ownerId();
+}
+
 db.exec(`
 CREATE TABLE IF NOT EXISTS offers (
   id INTEGER PRIMARY KEY,
@@ -131,6 +164,9 @@ db.transaction(() => {
   }
   // What you do on each offer. Offers from before this setting keep the two tabs they always had.
   if (!hasColumn('offers', 'roles')) db.exec("ALTER TABLE offers ADD COLUMN roles TEXT NOT NULL DEFAULT 'sdr,closing'");
+  // whose offer it is (filled in for the first account by adoptUnowned)
+  if (!hasColumn('offers', 'user_id')) db.exec('ALTER TABLE offers ADD COLUMN user_id INTEGER');
+  if (!hasColumn('fathom', 'user_id')) db.exec('ALTER TABLE fathom ADD COLUMN user_id INTEGER');
   if (!hasColumn('calls', 'offer_id')) db.exec('ALTER TABLE calls ADD COLUMN offer_id INTEGER REFERENCES offers(id)');
   // a Zoom meeting Closer Desk made for the booking, and the guest emails on the Google event
   if (!hasColumn('calls', 'meeting_id')) db.exec('ALTER TABLE calls ADD COLUMN meeting_id TEXT');
@@ -206,18 +242,62 @@ CREATE TABLE IF NOT EXISTS push_subs (
   created_at TEXT
 );`);
 
+// Settings are per user (stored as "u:<id>:<key>"), apart from a few that belong to the server itself.
+// (one-off migrations of the whole database are server-wide too, so they never run twice)
+export const GLOBAL_SETTINGS = new Set(['push.vapidKey', 'dm_leads_moved']);
+const userKey = (key) => {
+  const u = currentUser();
+  return u == null || GLOBAL_SETTINGS.has(key) ? key : `u:${u}:${key}`;
+};
 export function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all();
   const s = { ...DEFAULTS };
-  for (const r of rows) s[r.key] = r.value;
+  for (const r of db.prepare("SELECT key, value FROM settings WHERE key NOT LIKE 'u:%'").all()) if (GLOBAL_SETTINGS.has(r.key)) s[r.key] = r.value;
+  const u = currentUser();
+  if (u != null) {
+    const pre = `u:${u}:`;
+    for (const r of db.prepare('SELECT key, value FROM settings WHERE substr(key, 1, ?) = ?').all(pre.length, pre)) s[r.key.slice(pre.length)] = r.value;
+  }
   return s;
 }
 
 export function setSetting(key, value) {
   db.prepare('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(
-    key,
+    userKey(key),
     String(value)
   );
+}
+
+/** Give a user everything that belonged to "the one user" before accounts were separate. */
+export function adoptUnowned(userId) {
+  const u = Number(userId);
+  db.transaction(() => {
+    db.prepare('UPDATE offers SET user_id = ? WHERE user_id IS NULL').run(u);
+    db.prepare('UPDATE fathom SET user_id = ? WHERE user_id IS NULL').run(u);
+    // tables other modules add (they may not exist yet on a brand-new database)
+    for (const t of ['mail_accounts', 'forms', 'automations', 'push_subs']) {
+      try {
+        db.prepare(`UPDATE ${t} SET user_id = ? WHERE user_id IS NULL`).run(u);
+      } catch {}
+    }
+    const old = db.prepare("SELECT key, value FROM settings WHERE key NOT LIKE 'u:%'").all().filter((r) => !GLOBAL_SETTINGS.has(r.key));
+    for (const r of old) {
+      db.prepare('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO NOTHING').run(`u:${u}:${r.key}`, r.value);
+      db.prepare('DELETE FROM settings WHERE key = ?').run(r.key);
+    }
+  })();
+}
+
+// An existing database (it has accounts) gives anything from before separate users to the first account,
+// here at start-up before any other module reads settings.
+{
+  const first = ownerId();
+  if (first != null) adoptUnowned(first);
+}
+
+/** Run fn as the user who owns this offer (start-up and background work on one offer). */
+export function asOwnerOf(offerId, fn) {
+  const u = db.prepare('SELECT user_id FROM offers WHERE id = ?').get(Number(offerId))?.user_id;
+  return u == null ? fn() : asUser(u, fn);
 }
 
 // ---------- offers ----------
@@ -244,11 +324,13 @@ const shapeOffer = (r) =>
 
 export function listOffers({ includeArchived = true } = {}) {
   return db
-    .prepare(`SELECT * FROM offers ${includeArchived ? '' : 'WHERE archived = 0'} ORDER BY archived, opened_at DESC, id`)
+    .prepare(`SELECT * FROM offers WHERE ${ownOffers('id')} ${includeArchived ? '' : 'AND archived = 0'} ORDER BY archived, opened_at DESC, id`)
     .all()
     .map(shapeOffer);
 }
-export const getOffer = (id) => shapeOffer(db.prepare('SELECT * FROM offers WHERE id = ?').get(Number(id)));
+export const getOffer = (id) => shapeOffer(db.prepare(`SELECT * FROM offers WHERE id = ? AND ${ownOffers('id')}`).get(Number(id)));
+/** Whether the current user owns this offer (true outside a user). */
+export const ownsOffer = (id) => id != null && !!getOffer(id);
 
 const cleanKeywords = (k) =>
   String(k ?? '')
@@ -282,9 +364,9 @@ export function createOffer(o) {
   const now = new Date().toISOString();
   const id = db
     .prepare(
-      'INSERT INTO offers(name, industry, price, keywords, notes, roles, created_at, opened_at) VALUES(@name, @industry, @price, @keywords, @notes, @roles, @now, @now)'
+      'INSERT INTO offers(name, industry, price, keywords, notes, roles, created_at, opened_at, user_id) VALUES(@name, @industry, @price, @keywords, @notes, @roles, @now, @now, @user)'
     )
-    .run({ ...f, now }).lastInsertRowid;
+    .run({ ...f, now, user: currentUser() }).lastInsertRowid;
   return getOffer(id);
 }
 
@@ -292,6 +374,7 @@ export function updateOffer(id, patch) {
   const f = offerFields(patch);
   if ('name' in f && !f.name) throw new Error('Give the offer a name');
   const keys = Object.keys(f);
+  if (!getOffer(id)) throw new Error('Offer not found');
   if (keys.length) db.prepare(`UPDATE offers SET ${keys.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...f, id: Number(id) });
   return getOffer(id);
 }
@@ -300,9 +383,10 @@ export function updateOffer(id, patch) {
 export function resolveOffer(preferredId) {
   const pick = preferredId ? getOffer(preferredId) : null;
   if (pick && !pick.archived) return pick;
-  return shapeOffer(db.prepare('SELECT * FROM offers ORDER BY archived, opened_at DESC, id LIMIT 1').get());
+  return shapeOffer(db.prepare(`SELECT * FROM offers WHERE ${ownOffers('id')} ORDER BY archived, opened_at DESC, id LIMIT 1`).get());
 }
 export function openOffer(id) {
+  if (!getOffer(id)) return null;
   db.prepare('UPDATE offers SET opened_at = ? WHERE id = ?').run(new Date().toISOString(), Number(id));
   return getOffer(id);
 }
@@ -339,7 +423,7 @@ export const upsertClose = (offerId, date, v) => upsert('close_days', CLOSE_FIEL
 export const upsertDm = (offerId, date, v) => upsert('dm_days', DM_FIELDS, offerId, date, v);
 
 // offerId null = every offer (used by the Overall page)
-const offerWhere = (offerId) => (offerId == null ? '' : 'offer_id = @offerId AND ');
+const offerWhere = (offerId) => (offerId == null ? `${ownOffers()} AND ` : 'offer_id = @offerId AND ');
 
 export function sdrRange(offerId, from, to) {
   return db
@@ -396,13 +480,13 @@ const CALL_SELECT = `
 export function callsRange(offerId, fromIso, toIso) {
   return db
     .prepare(
-      `${CALL_SELECT} WHERE ${offerId == null ? '' : 'c.offer_id = @offerId AND '}c.start >= @fromIso AND c.start < @toIso AND c.status != 'cancelled' ORDER BY c.start`
+      `${CALL_SELECT} WHERE ${offerId == null ? '' : 'c.offer_id = @offerId AND '}${ownOffers('c.offer_id')} AND c.start >= @fromIso AND c.start < @toIso AND c.status != 'cancelled' ORDER BY c.start`
     )
     .all({ offerId, fromIso, toIso })
     .map(shapeCall);
 }
 export function getCall(id) {
-  const r = db.prepare(`${CALL_SELECT} WHERE c.id = ?`).get(id);
+  const r = db.prepare(`${CALL_SELECT} WHERE c.id = ? AND ${ownOffers('c.offer_id')}`).get(id);
   return r ? shapeCall(r) : null;
 }
 
@@ -471,6 +555,7 @@ export const BOOKED_BY = ['', 'me', 'direct'];
 export const OUTCOMES = ['pending', 'no_show', 'closed', 'not_interested', 'callback', 'unqualified'];
 
 export function updateCall(id, patch) {
+  if (!getCall(id)) throw new Error('Call not found');
   const allowed = { outcome: 'outcome', cash: 'cash', notes: 'notes', fathomManualUrl: 'fathom_manual_url', fathomId: 'fathom_id', offerId: 'offer_id' };
   const sets = [];
   const vals = {};
@@ -481,6 +566,7 @@ export function updateCall(id, patch) {
     if (k === 'cash') v = Math.max(0, Number(v) || 0);
     if (k === 'fathomManualUrl' || k === 'fathomId') v = v ? String(v).trim() : null;
     if (k === 'offerId' && !getOffer(v)) continue;
+    if (k === 'fathomId' && v && !db.prepare(`SELECT 1 FROM fathom WHERE recording_id = ? AND ${ownRows()}`).get(v)) continue;
     if (k === 'offerId') v = Number(v);
     sets.push(`${col} = @${col}`);
     vals[col] = v;
@@ -568,18 +654,16 @@ export function closeDayFromCalls(offerId, date) {
   return upsertClose(offerId, date, v);
 }
 
-// switched on the day this version first starts
-if (!getSettings().close_auto_from) setSetting('close_auto_from', dayKey(Date.now(), getSettings().timezone));
 
 export function deleteManualCall(id) {
-  db.prepare("DELETE FROM calls WHERE id = ? AND source = 'manual'").run(id);
+  db.prepare(`DELETE FROM calls WHERE id = ? AND source = 'manual' AND ${ownOffers()}`).run(id);
 }
 
 export function unlinkedRecordings(limit = 40) {
   return db
     .prepare(
       `SELECT recording_id AS id, title, url, start FROM fathom
-       WHERE recording_id NOT IN (SELECT fathom_id FROM calls WHERE fathom_id IS NOT NULL)
+       WHERE recording_id NOT IN (SELECT fathom_id FROM calls WHERE fathom_id IS NOT NULL) AND ${ownRows()}
        ORDER BY start DESC LIMIT ?`
     )
     .all(limit);
@@ -1027,7 +1111,7 @@ export function updateColdLead(offerId, id, patch, { log = true } = {}) {
   const f = leadFields(patch);
   if ('callId' in patch) {
     const cid = patch.callId ? String(patch.callId) : null;
-    if (cid && !db.prepare('SELECT 1 FROM calls WHERE id = ?').get(cid)) throw new Error('That call is gone');
+    if (cid && !getCall(cid)) throw new Error('That call is gone');
     f.call_id = cid;
     if (cid) {
       db.prepare('UPDATE calls SET offer_id = ? WHERE id = ?').run(offerId, cid);
@@ -1215,13 +1299,13 @@ function matchLeadCalls() {
        FROM leads l LEFT JOIN calls c ON c.id = l.call_id JOIN offers o ON o.id = l.offer_id
        WHERE (l.call_id IS NULL OR c.id IS NULL OR c.status = 'cancelled')
          -- only offers where you take the calls; a DM-setting lead must never pull in someone's call
-         AND (',' || o.roles || ',') LIKE '%,closing,%'`
+         AND (',' || o.roles || ',') LIKE '%,closing,%' AND ${ownOffers('l.offer_id')}`
     )
     .all()
     .filter((l) => l.booked_on);
   if (!leads.length) return 0;
   const taken = new Set(db.prepare('SELECT call_id FROM leads WHERE call_id IS NOT NULL').all().map((r) => r.call_id));
-  const calls = db.prepare("SELECT id, title, prospect, email, phone, start FROM calls WHERE status != 'cancelled' ORDER BY start").all();
+  const calls = db.prepare(`SELECT id, title, prospect, email, phone, start FROM calls WHERE status != 'cancelled' AND ${ownOffers()} ORDER BY start`).all();
   // the follow-up becomes the call's day straight away, so the next follow-up sync only logs real moves
   const set = db.prepare('UPDATE leads SET call_id = ?, follow_up = ?, updated_at = ? WHERE id = ?');
   const move = db.prepare('UPDATE calls SET offer_id = ? WHERE id = ?');
@@ -1250,7 +1334,7 @@ export function linkableCalls(offerId, fromIso) {
   return db
     .prepare(
       `SELECT id, title, prospect, start, offer_id FROM calls
-       WHERE status != 'cancelled' AND start >= ? AND id NOT IN (SELECT call_id FROM leads WHERE call_id IS NOT NULL)
+       WHERE status != 'cancelled' AND start >= ? AND id NOT IN (SELECT call_id FROM leads WHERE call_id IS NOT NULL) AND ${ownOffers()}
        ORDER BY (offer_id = ?) DESC, start LIMIT 60`
     )
     .all(fromIso, offerId);

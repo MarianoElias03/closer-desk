@@ -24,12 +24,21 @@
     { href: '/overall', label: 'Overall', icon: 'chart', all: true },
     { href: '/overall/calendar', label: 'Calendar', icon: 'calendar', all: true },
     { href: '/automations', label: 'Automations', short: 'Auto', icon: 'bolt' },
-    { href: '/settings', label: 'Settings', icon: 'settings' }
+    { href: '/settings', label: 'Settings', icon: 'settings' },
+    { href: '/admin', label: 'Admin', icon: 'shield', admin: true }
   ];
   // Inside an offer: only the tabs for the roles picked on it (no Overall). On "All offers" (the
   // Overall page): just Overall, since every other tab belongs to one offer.
   const allOffers = $derived(page.url.pathname.startsWith('/overall'));
-  const nav = $derived(allOffers ? NAV.filter((n) => n.all) : NAV.filter((n) => !n.all && (!n.role || data.offer.roles.includes(n.role))));
+  const isAdmin = $derived(!!data.user?.isAdmin);
+  const nav = $derived(
+    (allOffers ? NAV.filter((n) => n.all) : NAV.filter((n) => !n.all && (!n.role || data.offer?.roles.includes(n.role)))).filter((n) => !n.admin || isAdmin)
+  );
+  // an admin looking at someone else's account ("view as" from the admin console)
+  async function stopViewAs() {
+    await fetch('/api/admin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'stop-view-as' }) });
+    location.href = '/admin';
+  }
 
   const active = (href) => (href === '/' || href === '/overall' ? page.url.pathname === href : page.url.pathname.startsWith(href));
 
@@ -114,6 +123,12 @@
   </aside>
 
   <main class:loading={!!navigating.to}>
+    {#if data.user?.viewAs}
+      <div class="viewas" role="status">
+        <span>Viewing as <b>@{data.user.viewAs.username}</b>. What you change here changes their data.</span>
+        <button class="btn small" onclick={stopViewAs}>Stop</button>
+      </div>
+    {/if}
     <div class="offer-m"><OfferSwitcher offer={data.offer} offers={data.offers} compact /></div>
     {#if !allOffers}<div class="timer-m"><WorkTimer offerId={data.offer.id} compact /></div>{/if}
     {@render children()}
@@ -343,6 +358,22 @@
     main {
       padding: 20px 16px 96px;
     }
+  }
+  .viewas {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    margin: -10px 0 16px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: var(--yellow, #f5c542);
+    color: #1a1a1a;
+    font-size: 14px;
   }
   .nbadge {
     margin-left: auto;

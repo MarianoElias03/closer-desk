@@ -1,4 +1,4 @@
-import { db, getSettings, setSetting, listOffers, resolveOffer, linkLeadCalls } from './db.js';
+import { db, getSettings, setSetting, listOffers, resolveOffer, linkLeadCalls, isOwner, ownOffers, ownRows, currentUser, asUser } from './db.js';
 import { syncCallbackEvents } from './callbackCal.js';
 import { allCalendars, tokenFor, updateCopy, deleteCopy, offersOnCalendar } from './calendars.js';
 import { startMailSync } from './mailSync.js';
@@ -11,6 +11,7 @@ const env = process.env;
 let gToken = { value: null, exp: 0 };
 
 export async function googleAccessToken() {
+  if (!isOwner()) throw new Error('Connect a Google account under Settings > Email accounts to use its calendar.');
   if (gToken.value && Date.now() < gToken.exp - 60_000) return gToken.value;
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REFRESH_TOKEN) {
     throw new Error('Google Calendar is not connected. Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REFRESH_TOKEN to the server .env.');
@@ -89,7 +90,8 @@ export async function syncCalendar() {
     ON CONFLICT(id) DO UPDATE SET title=excluded.title, prospect=excluded.prospect,
       email=COALESCE(excluded.email, calls.email), phone=COALESCE(excluded.phone, calls.phone),
       start=excluded.start, end=excluded.end, join_url=excluded.join_url, description=excluded.description,
-      kind=excluded.kind, status=excluded.status, attendees=excluded.attendees, cal_account=excluded.cal_account`);
+      kind=excluded.kind, status=excluded.status, attendees=excluded.attendees, cal_account=excluded.cal_account
+    WHERE ${ownOffers('calls.offer_id')}`);
   const picked = new Map(); // event id -> { ev, acct }
   const failed = [];
   for (const { acct, label } of allCalendars()) {
@@ -117,7 +119,7 @@ export async function syncCalendar() {
       failed.push(`${label}: ${e.message}`);
     }
   }
-  const before = new Map(db.prepare("SELECT id, start, end, status, copy_id, cal_account FROM calls WHERE copy_id IS NOT NULL").all().map((r) => [r.id, r]));
+  const before = new Map(db.prepare(`SELECT id, start, end, status, copy_id, cal_account FROM calls WHERE copy_id IS NOT NULL AND ${ownOffers()}`).all().map((r) => [r.id, r]));
   const tx = db.transaction(() => {
     for (const { ev, acct } of picked.values()) {
       const title = ev.summary || '';
@@ -165,25 +167,30 @@ export async function syncCalendar() {
 
 // ---------- Fathom ----------
 
+// Each user's own Fathom key (Settings), or for the first account the server's FATHOM_API_KEY.
+export const fathomKey = () => getSettings()['fathom.apiKey'] || (isOwner() ? env.FATHOM_API_KEY || '' : '');
+
 export async function syncFathom() {
-  if (!env.FATHOM_API_KEY) throw new Error('Fathom is not connected. Add FATHOM_API_KEY to the server .env.');
+  const key = fathomKey();
+  if (!key) return null; // not connected: nothing to do
   const after = new Date(Date.now() - 120 * 864e5).toISOString();
   let cursor;
   let n = 0;
   const up = db.prepare(`
-    INSERT INTO fathom(recording_id, title, meeting_title, url, share_url, meeting_url, start, end, invitees, summary, action_items)
-    VALUES(@recording_id, @title, @meeting_title, @url, @share_url, @meeting_url, @start, @end, @invitees, @summary, @action_items)
+    INSERT INTO fathom(recording_id, title, meeting_title, url, share_url, meeting_url, start, end, invitees, summary, action_items, user_id)
+    VALUES(@recording_id, @title, @meeting_title, @url, @share_url, @meeting_url, @start, @end, @invitees, @summary, @action_items, @user_id)
     ON CONFLICT(recording_id) DO UPDATE SET title=excluded.title, meeting_title=excluded.meeting_title, url=excluded.url,
       share_url=excluded.share_url, meeting_url=excluded.meeting_url, start=excluded.start, end=excluded.end,
       invitees=excluded.invitees, summary=COALESCE(excluded.summary, fathom.summary),
-      action_items=COALESCE(excluded.action_items, fathom.action_items)`);
+      action_items=COALESCE(excluded.action_items, fathom.action_items)
+    WHERE ${ownRows('fathom.user_id')}`);
   for (let page = 0; page < 20; page++) {
     const u = new URL('https://api.fathom.ai/external/v1/meetings');
     u.searchParams.set('created_after', after);
     u.searchParams.set('include_summary', 'true');
     u.searchParams.set('include_action_items', 'true');
     if (cursor) u.searchParams.set('cursor', cursor);
-    const res = await fetch(u, { headers: { 'X-Api-Key': env.FATHOM_API_KEY } });
+    const res = await fetch(u, { headers: { 'X-Api-Key': key } });
     if (res.status === 429) break;
     if (!res.ok) throw new Error(`Fathom API ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const j = await res.json();
@@ -192,6 +199,7 @@ export async function syncFathom() {
         n++;
         up.run({
           recording_id: String(m.recording_id),
+          user_id: currentUser(),
           title: m.title || m.meeting_title || 'Recording',
           meeting_title: m.meeting_title || null,
           url: m.url || null,
@@ -225,9 +233,9 @@ function normUrl(u) {
 }
 
 export function linkRecordings() {
-  const calls = db.prepare("SELECT id, title, start, email, join_url FROM calls WHERE fathom_id IS NULL AND status != 'cancelled'").all();
+  const calls = db.prepare(`SELECT id, title, start, email, join_url FROM calls WHERE fathom_id IS NULL AND status != 'cancelled' AND ${ownOffers()}`).all();
   const recs = db
-    .prepare('SELECT recording_id, title, meeting_title, meeting_url, start, invitees FROM fathom WHERE recording_id NOT IN (SELECT fathom_id FROM calls WHERE fathom_id IS NOT NULL)')
+    .prepare(`SELECT recording_id, title, meeting_title, meeting_url, start, invitees FROM fathom WHERE recording_id NOT IN (SELECT fathom_id FROM calls WHERE fathom_id IS NOT NULL) AND ${ownRows()}`)
     .all();
   const set = db.prepare('UPDATE calls SET fathom_id = ? WHERE id = ?');
   const used = new Set();
@@ -257,11 +265,13 @@ export function linkRecordings() {
   return linked;
 }
 
-let running = null;
+const running = new Map(); // user id -> the sync in progress
 
+/** Sync the current user's calendars, recordings and links. */
 export async function syncAll() {
-  if (running) return running;
-  running = (async () => {
+  const who = currentUser();
+  if (running.has(who)) return running.get(who);
+  const job = (async () => {
     const out = { at: new Date().toISOString(), calendar: null, fathom: null, linked: 0, errors: [] };
     try {
       out.calendar = await syncCalendar();
@@ -288,8 +298,15 @@ export async function syncAll() {
     }
     setSetting('last_sync', JSON.stringify(out));
     return out;
-  })().finally(() => (running = null));
-  return running;
+  })().finally(() => running.delete(who));
+  running.set(who, job);
+  return job;
+}
+
+/** Every active account, one after another (the 10-minute timer). */
+export async function syncEveryone() {
+  const users = db.prepare('SELECT id FROM users WHERE disabled = 0 ORDER BY id').all();
+  for (const u of users) await asUser(u.id, () => syncAll()).catch((e) => console.error('[sync] user', u.id, e));
 }
 
 export function lastSync() {
@@ -299,8 +316,8 @@ export function lastSync() {
 
 export function connections() {
   return {
-    calendar: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN),
-    fathom: Boolean(env.FATHOM_API_KEY)
+    calendar: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN) && isOwner(),
+    fathom: Boolean(fathomKey())
   };
 }
 
@@ -308,7 +325,7 @@ let timer = null;
 export function startScheduler() {
   if (timer || process.env.NO_SYNC) return;
   startMailSync();
-  const tick = () => syncAll().catch((e) => console.error('[sync]', e));
+  const tick = () => syncEveryone().catch((e) => console.error('[sync]', e));
   setTimeout(tick, 3000);
   timer = setInterval(tick, 10 * 60 * 1000);
   // let systemd restarts finish straight away instead of waiting out the stop timeout

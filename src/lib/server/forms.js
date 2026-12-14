@@ -4,19 +4,29 @@
 //
 // The questions are never copied in by hand: Tally sends them with the answers, so a question added
 // or reworded on the form shows up here by itself. Each answer keeps the wording it was given under.
-import { db, getSettings, setSetting, phoneKey, niceWhen, getOffer } from './db.js';
+import { db, getSettings, setSetting, phoneKey, niceWhen, getOffer, ownRows, ownOffers, currentUser, asUser, isOwner, ownerId } from './db.js';
 import { pushAll } from './push.js';
 import { sendMail, mailAccounts } from './mail.js';
 
 const env = process.env;
 const API = 'https://api.tally.so';
-export const tallyReady = () => Boolean(env.TALLY_API_KEY);
+// each user's own Tally key (Settings), or for the first account the server's TALLY_API_KEY
+const tallyKey = () => getSettings()['tally.apiKey'] || (isOwner() ? env.TALLY_API_KEY || '' : '');
+export const tallyReady = () => Boolean(tallyKey());
+// whose form it is (forms from before separate users belong to the first user)
+if (!db.prepare('PRAGMA table_info(forms)').all().some((c) => c.name === 'user_id')) {
+  db.exec('ALTER TABLE forms ADD COLUMN user_id INTEGER');
+  const first = ownerId();
+  if (first != null) db.prepare('UPDATE forms SET user_id = ? WHERE user_id IS NULL').run(first);
+}
+// answers belong to whoever owns their form
+const myAnswers = () => `form_id IN (SELECT id FROM forms WHERE ${ownRows()})`;
 const appUrl = () => (env.APP_URL || env.ORIGIN || '').replace(/\/$/, '');
 
 async function tally(path) {
-  if (!tallyReady()) throw new Error('Tally is not connected. Add TALLY_API_KEY to the server .env file.');
-  const r = await fetch(API + path, { headers: { authorization: `Bearer ${env.TALLY_API_KEY}` }, signal: AbortSignal.timeout(20000) });
-  if (r.status === 401 || r.status === 403) throw new Error('Tally turned the API key down. Make a new one in Tally and update the server .env file.');
+  if (!tallyReady()) throw new Error('Tally is not connected. Add your Tally API key in Settings.');
+  const r = await fetch(API + path, { headers: { authorization: `Bearer ${tallyKey()}` }, signal: AbortSignal.timeout(20000) });
+  if (r.status === 401 || r.status === 403) throw new Error('Tally turned the API key down. Make a new one in Tally and update it in Settings.');
   if (!r.ok) throw new Error(`Tally answered ${r.status}`);
   return r.json();
 }
@@ -33,9 +43,9 @@ const shapeForm = (r) =>
     error: r.error || null,
     url: `https://tally.so/r/${r.id}`
   };
-export const listForms = () => db.prepare('SELECT * FROM forms ORDER BY added_at').all().map(shapeForm);
-export const getForm = (id) => shapeForm(db.prepare('SELECT * FROM forms WHERE id = ?').get(String(id)));
-export const formForOffer = (offerId) => shapeForm(db.prepare('SELECT * FROM forms WHERE offer_id = ? ORDER BY added_at DESC LIMIT 1').get(offerId));
+export const listForms = () => db.prepare(`SELECT * FROM forms WHERE ${ownRows()} ORDER BY added_at`).all().map(shapeForm);
+export const getForm = (id) => shapeForm(db.prepare(`SELECT * FROM forms WHERE id = ? AND ${ownRows()}`).get(String(id)));
+export const formForOffer = (offerId) => shapeForm(db.prepare(`SELECT * FROM forms WHERE offer_id = ? AND ${ownRows()} ORDER BY added_at DESC LIMIT 1`).get(offerId));
 
 /** The forms in your Tally account, for picking one in Settings. */
 export async function tallyForms() {
@@ -47,12 +57,15 @@ export async function addForm(id, offerId) {
   id = String(id || '').trim();
   if (!/^[A-Za-z0-9]{4,20}$/.test(id)) throw new Error('That is not a Tally form id');
   if (offerId != null && !getOffer(offerId)) throw new Error('Pick the offer it is for');
+  const other = db.prepare('SELECT user_id FROM forms WHERE id = ?').get(id);
+  if (other && currentUser() != null && other.user_id !== currentUser()) throw new Error('That form is already added to another Closer Desk account.');
   const f = await tally(`/forms/${id}`);
-  db.prepare('INSERT INTO forms(id, offer_id, name, added_at) VALUES(?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET offer_id = excluded.offer_id, name = excluded.name').run(
+  db.prepare('INSERT INTO forms(id, offer_id, name, added_at, user_id) VALUES(?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET offer_id = excluded.offer_id, name = excluded.name').run(
     id,
     offerId ?? null,
     f.name || 'Untitled',
-    new Date().toISOString()
+    new Date().toISOString(),
+    currentUser()
   );
   // what's already in comes in quietly: no notification or email for old answers
   await checkForm(id, { quiet: true });
@@ -60,10 +73,12 @@ export async function addForm(id, offerId) {
 }
 export function setFormOffer(id, offerId) {
   if (offerId != null && !getOffer(offerId)) throw new Error('Pick the offer it is for');
+  if (!getForm(id)) throw new Error('Form not found');
   db.prepare('UPDATE forms SET offer_id = ? WHERE id = ?').run(offerId ?? null, String(id));
   return getForm(id);
 }
 export function removeForm(id) {
+  if (!getForm(id)) return;
   db.transaction(() => {
     db.prepare('DELETE FROM form_rules WHERE form_id = ?').run(String(id));
     db.prepare('DELETE FROM form_answers WHERE form_id = ?').run(String(id));
@@ -132,7 +147,7 @@ function findCall(row) {
   const calls = db
     .prepare(
       `SELECT id, prospect, title, email, phone, start FROM calls
-       WHERE status != 'cancelled' ${row.offer_id ? 'AND offer_id = @offer' : ''} AND start >= @from ORDER BY start`
+       WHERE status != 'cancelled' ${row.offer_id ? 'AND offer_id = @offer' : ''} AND ${ownOffers()} AND start >= @from ORDER BY start`
     )
     .all({ offer: row.offer_id, from: new Date(Date.parse(row.submitted_at) - 21 * 864e5).toISOString() });
   const pk = phoneKey(row.phone);
@@ -157,7 +172,7 @@ function findCall(row) {
 
 /** Try again for answers with no call yet (the booking may reach the calendar after the form). */
 export function rematchForms() {
-  const rows = db.prepare('SELECT * FROM form_answers WHERE call_id IS NULL').all();
+  const rows = db.prepare(`SELECT * FROM form_answers WHERE call_id IS NULL AND ${myAnswers()}`).all();
   const set = db.prepare('UPDATE form_answers SET call_id = ?, matched_by = ? WHERE id = ?');
   let n = 0;
   for (const r of rows) {
@@ -213,7 +228,7 @@ function retag(formId) {
 
 // ---------- fetching answers ----------
 export async function checkForm(formId, { quiet = false } = {}) {
-  const form = db.prepare('SELECT * FROM forms WHERE id = ?').get(String(formId));
+  const form = db.prepare(`SELECT * FROM forms WHERE id = ? AND ${ownRows()}`).get(String(formId));
   if (!form) throw new Error('Form not found');
   const added = [];
   try {
@@ -263,13 +278,15 @@ export async function checkForm(formId, { quiet = false } = {}) {
   return added.length;
 }
 
-let running = null;
+const running = new Map(); // user id -> the check in progress
+/** Check the current user's forms. */
 export function checkAllForms() {
-  if (running) return running;
-  running = (async () => {
+  const who = currentUser();
+  if (running.has(who)) return running.get(who);
+  const job = (async () => {
     let added = 0;
     const errors = [];
-    for (const f of db.prepare('SELECT id FROM forms').all()) {
+    for (const f of db.prepare(`SELECT id FROM forms WHERE ${ownRows()}`).all()) {
       try {
         added += await checkForm(f.id);
       } catch (e) {
@@ -277,14 +294,20 @@ export function checkAllForms() {
       }
     }
     return { added, errors };
-  })().finally(() => (running = null));
-  return running;
+  })().finally(() => running.delete(who));
+  running.set(who, job);
+  return job;
+}
+/** Every account's forms, each as its owner (the timer). */
+async function checkEveryone() {
+  for (const u of db.prepare('SELECT DISTINCT f.user_id AS id FROM forms f JOIN users u ON u.id = f.user_id WHERE u.disabled = 0').all())
+    await asUser(u.id, () => checkAllForms()).catch((e) => console.error('[forms] user', u.id, e));
 }
 
 let timer = null;
 export function startForms() {
   if (timer || env.NO_SYNC) return;
-  const tick = () => checkAllForms().catch((e) => console.error('[forms]', e));
+  const tick = () => checkEveryone().catch((e) => console.error('[forms]', e));
   setTimeout(tick, 15000);
   timer = setInterval(tick, 3 * 60 * 1000);
   process.once('sveltekit:shutdown', () => clearInterval(timer));
@@ -293,7 +316,7 @@ export function startForms() {
 // ---------- the answers ----------
 export function shapeAnswer(r) {
   if (!r) return null;
-  const call = r.call_id ? db.prepare("SELECT id, prospect, start, status, offer_id FROM calls WHERE id = ?").get(r.call_id) : null;
+  const call = r.call_id ? db.prepare(`SELECT id, prospect, start, status, offer_id FROM calls WHERE id = ? AND ${ownOffers()}`).get(r.call_id) : null;
   return {
     id: r.id,
     formId: r.form_id,
@@ -310,19 +333,19 @@ export function shapeAnswer(r) {
     call: call && { id: call.id, prospect: call.prospect, start: call.start, cancelled: call.status === 'cancelled' }
   };
 }
-export const getAnswer = (id) => shapeAnswer(db.prepare('SELECT * FROM form_answers WHERE id = ?').get(String(id)));
+export const getAnswer = (id) => shapeAnswer(db.prepare(`SELECT * FROM form_answers WHERE id = ? AND ${myAnswers()}`).get(String(id)));
 
 /** To review (new) and not matched to a call, for one offer (or all). */
 export function answersInbox(offerId) {
   const w = offerId == null ? '' : 'AND (offer_id = @o OR offer_id IS NULL)';
-  const rows = db.prepare(`SELECT * FROM form_answers WHERE (status = 'new' OR call_id IS NULL) ${w} ORDER BY submitted_at DESC LIMIT 200`).all({ o: offerId });
+  const rows = db.prepare(`SELECT * FROM form_answers WHERE (status = 'new' OR call_id IS NULL) ${w} AND ${myAnswers()} ORDER BY submitted_at DESC LIMIT 200`).all({ o: offerId });
   return rows.map(shapeAnswer);
 }
 export const newAnswerCount = (offerId) =>
-  db.prepare(`SELECT count(*) n FROM form_answers WHERE status = 'new' ${offerId == null ? '' : 'AND (offer_id = ? OR offer_id IS NULL)'}`).get(...(offerId == null ? [] : [offerId])).n;
+  db.prepare(`SELECT count(*) n FROM form_answers WHERE status = 'new' AND ${myAnswers()} ${offerId == null ? '' : 'AND (offer_id = ? OR offer_id IS NULL)'}`).get(...(offerId == null ? [] : [offerId])).n;
 
 export function updateAnswer(id, patch) {
-  const cur = db.prepare('SELECT * FROM form_answers WHERE id = ?').get(String(id));
+  const cur = db.prepare(`SELECT * FROM form_answers WHERE id = ? AND ${myAnswers()}`).get(String(id));
   if (!cur) throw new Error('Form answer not found');
   if ('status' in patch) {
     if (!['new', 'reviewed'].includes(patch.status)) throw new Error('Status must be new or reviewed');
@@ -331,7 +354,7 @@ export function updateAnswer(id, patch) {
   if ('callId' in patch) {
     if (patch.callId == null) db.prepare("UPDATE form_answers SET call_id = NULL, matched_by = 'none' WHERE id = ?").run(cur.id);
     else {
-      const c = db.prepare('SELECT id FROM calls WHERE id = ?').get(String(patch.callId));
+      const c = db.prepare(`SELECT id FROM calls WHERE id = ? AND ${ownOffers()}`).get(String(patch.callId));
       if (!c) throw new Error('Call not found');
       db.prepare("UPDATE form_answers SET call_id = ?, matched_by = 'manual' WHERE id = ?").run(c.id, cur.id);
     }
@@ -378,7 +401,7 @@ ${appUrl() ? `<p style="margin-top:16px"><a href="${esc(linkFor(a))}">Open it in
 }
 
 async function notifyNew() {
-  const rows = db.prepare('SELECT * FROM form_answers WHERE notified = 0 ORDER BY submitted_at').all();
+  const rows = db.prepare(`SELECT * FROM form_answers WHERE notified = 0 AND ${myAnswers()} ORDER BY submitted_at`).all();
   const to = alertEmail();
   for (const r of rows) {
     db.prepare('UPDATE form_answers SET notified = 1 WHERE id = ?').run(r.id); // once only, even if sending fails

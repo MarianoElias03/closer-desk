@@ -80,6 +80,8 @@
   }
   .devs li > span {
     flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .small {
     font-size: 12.5px;

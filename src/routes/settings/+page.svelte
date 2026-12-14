@@ -19,6 +19,25 @@
     invalidateAll();
   }
   const ls = $derived(data.lastSync);
+
+  // your own Fathom / Tally keys
+  let keyInput = $state({ fathom: '', tally: '' });
+  let keyBusy = $state('');
+  async function saveKey(service, clear = false) {
+    keyBusy = service;
+    try {
+      const r = await fetch('/api/settings/keys', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ service, key: clear ? '' : keyInput[service] }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.message || 'Could not save it');
+      keyInput[service] = '';
+      toast(clear ? 'Key removed' : 'Saved. It is used from the next sync.');
+      invalidateAll();
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      keyBusy = '';
+    }
+  }
 </script>
 
 <svelte:head><title>Settings · Closer Desk</title></svelte:head>
@@ -41,14 +60,45 @@
         <span class="st" class:ok={data.connections.calendar}></span>
         <div>
           <strong>Google Calendar</strong>
-          <p class="muted">{data.connections.calendar ? 'Connected to your primary calendar, read only. Checked every 10 minutes.' : 'Not connected. Add the Google credentials to the server .env file.'}</p>
+          <p class="muted">
+            {data.connections.calendar
+              ? 'Connected to your primary calendar, read only. Checked every 10 minutes.'
+              : data.keys.personalCalendar
+                ? 'Not connected. Add the Google credentials to the server .env file.'
+                : 'Connect your Google account under Email accounts and tick calendar access. Its calendar is checked every 10 minutes.'}
+          </p>
         </div>
       </li>
       <li>
         <span class="st" class:ok={data.connections.fathom}></span>
         <div>
           <strong>Fathom</strong>
-          <p class="muted">{data.connections.fathom ? 'Connected with your API key. Recordings are linked to calls by meeting link, title or guest email.' : 'Not connected. Add FATHOM_API_KEY to the server .env file.'}</p>
+          <p class="muted">
+            {data.connections.fathom
+              ? `Connected with ${data.keys.fathom ? 'your' : "the server's"} API key. Recordings are linked to calls by meeting link, title or guest email.`
+              : 'Not connected. In Fathom go to Settings > API access, make a key and paste it here.'}
+          </p>
+          <form class="keyrow" onsubmit={(e) => (e.preventDefault(), saveKey('fathom'))}>
+            <input type="password" autocomplete="off" placeholder={data.keys.fathom ? 'Paste a new key to replace yours' : 'Fathom API key'} bind:value={keyInput.fathom} />
+            <button class="btn small" disabled={!keyInput.fathom || keyBusy === 'fathom'}>Save</button>
+            {#if data.keys.fathom}<button type="button" class="btn small ghost" disabled={keyBusy === 'fathom'} onclick={() => saveKey('fathom', true)}>Remove</button>{/if}
+          </form>
+        </div>
+      </li>
+      <li>
+        <span class="st" class:ok={data.forms.ready}></span>
+        <div>
+          <strong>Tally</strong>
+          <p class="muted">
+            {data.forms.ready
+              ? `Connected with ${data.keys.tally ? 'your' : "the server's"} API key. Add your pre-call forms below.`
+              : 'Not connected. In Tally go to Settings > API keys, make a key and paste it here.'}
+          </p>
+          <form class="keyrow" onsubmit={(e) => (e.preventDefault(), saveKey('tally'))}>
+            <input type="password" autocomplete="off" placeholder={data.keys.tally ? 'Paste a new key to replace yours' : 'Tally API key'} bind:value={keyInput.tally} />
+            <button class="btn small" disabled={!keyInput.tally || keyBusy === 'tally'}>Save</button>
+            {#if data.keys.tally}<button type="button" class="btn small ghost" disabled={keyBusy === 'tally'} onclick={() => saveKey('tally', true)}>Remove</button>{/if}
+          </form>
         </div>
       </li>
     </ul>
@@ -88,6 +138,7 @@
   }
   .grid {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 18px;
     max-width: 820px;
   }
@@ -100,6 +151,22 @@
   }
   h2 {
     margin-bottom: 12px;
+  }
+  .keyrow {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+    flex-wrap: wrap;
+  }
+  .keyrow input {
+    flex: 1 1 200px;
+    min-width: 0;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font: inherit;
+    background: var(--raised, #fff);
   }
   .conn {
     list-style: none;

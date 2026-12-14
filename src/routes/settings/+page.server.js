@@ -1,14 +1,15 @@
-import { db } from '$lib/server/db.js';
+import { db, ownOffers, ownRows, getSettings, isOwner } from '$lib/server/db.js';
 import { listForms, listRules, alertEmail, tallyReady } from '$lib/server/forms.js';
 import { mailAccounts } from '$lib/server/mail.js';
 import { subCount } from '$lib/server/push.js';
 export function load() {
+  const n = (sql) => db.prepare(sql).get().n;
   const counts = {
-    calls: db.prepare("SELECT COUNT(*) n FROM calls WHERE status != 'cancelled'").get().n,
-    recordings: db.prepare('SELECT COUNT(*) n FROM fathom').get().n,
-    linked: db.prepare('SELECT COUNT(*) n FROM calls WHERE fathom_id IS NOT NULL').get().n,
-    sdrDays: db.prepare('SELECT COUNT(*) n FROM sdr_days').get().n,
-    closeDays: db.prepare('SELECT COUNT(*) n FROM close_days').get().n
+    calls: n(`SELECT COUNT(*) n FROM calls WHERE status != 'cancelled' AND ${ownOffers()}`),
+    recordings: n(`SELECT COUNT(*) n FROM fathom WHERE ${ownRows()}`),
+    linked: n(`SELECT COUNT(*) n FROM calls WHERE fathom_id IS NOT NULL AND ${ownOffers()}`),
+    sdrDays: n(`SELECT COUNT(*) n FROM sdr_days WHERE ${ownOffers()}`),
+    closeDays: n(`SELECT COUNT(*) n FROM close_days WHERE ${ownOffers()}`)
   };
   // pre-call forms and how you hear about them
   const forms = {
@@ -18,5 +19,15 @@ export function load() {
     accounts: mailAccounts().map((a) => a.email),
     browsers: subCount()
   };
-  return { counts, forms };
+  // your own Fathom and Tally keys (only whether they're set; the keys never go to the browser)
+  const s = getSettings();
+  const keys = {
+    fathom: !!s['fathom.apiKey'],
+    tally: !!s['tally.apiKey'],
+    // the first account can fall back on the server's own .env keys
+    serverFathom: isOwner() && !!process.env.FATHOM_API_KEY,
+    serverTally: isOwner() && !!process.env.TALLY_API_KEY,
+    personalCalendar: isOwner()
+  };
+  return { counts, forms, keys };
 }

@@ -2,7 +2,7 @@
 // aes128gcm (RFC 8291) to encrypt the message so only that browser can read it. Only outgoing
 // requests to the browser's push service (Google's for Chrome); nothing has to reach Closer Desk.
 import crypto from 'node:crypto';
-import { db, getSettings, setSetting } from './db.js';
+import { db, getSettings, setSetting, ownRows } from './db.js';
 
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
 const unb64u = (s) => Buffer.from(String(s), 'base64url');
@@ -63,12 +63,12 @@ export function saveSub(sub, userId, device = '') {
   ).run(endpoint, p256dh, auth, userId ?? null, String(device).slice(0, 120), new Date().toISOString());
 }
 export const removeSub = (endpoint) => db.prepare('DELETE FROM push_subs WHERE endpoint = ?').run(String(endpoint)).changes;
-export const hasSub = (endpoint) => !!db.prepare('SELECT 1 FROM push_subs WHERE endpoint = ?').get(String(endpoint));
-export const subCount = () => db.prepare('SELECT count(*) n FROM push_subs').get().n;
+export const hasSub = (endpoint) => !!db.prepare(`SELECT 1 FROM push_subs WHERE endpoint = ? AND ${ownRows()}`).get(String(endpoint));
+export const subCount = () => db.prepare(`SELECT count(*) n FROM push_subs WHERE ${ownRows()}`).get().n;
 
-/** Send { title, body, url, tag } to every subscribed browser. Returns how many took it. */
+/** Send { title, body, url, tag } to the current user's subscribed browsers. Returns how many took it. */
 export async function pushAll(msg) {
-  const subs = db.prepare('SELECT * FROM push_subs').all();
+  const subs = db.prepare(`SELECT * FROM push_subs WHERE ${ownRows()}`).all();
   let sent = 0;
   for (const s of subs) {
     try {

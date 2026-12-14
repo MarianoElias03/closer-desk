@@ -1,0 +1,57 @@
+import { db, ownOffers, ownRows, getCall, getOffer } from './db.js';
+
+/**
+ * Every route with an id in its path names here how to check that id belongs to the signed-in user.
+ * hooks.server.js runs this before the route, inside the user's context, so a guessed id from someone
+ * else's account gets a 404. A new route with an id param that isn't listed is refused outright, so
+ * nothing can leak by being forgotten.
+ */
+const has = (sql, ...args) => !!db.prepare(sql).get(...args);
+
+const lead = (id) => has(`SELECT 1 FROM leads WHERE id = ? AND ${ownOffers()}`, Number(id));
+const dmLead = (id) => has(`SELECT 1 FROM dm_leads WHERE id = ? AND ${ownOffers()}`, Number(id));
+const call = (id) => !!getCall(id);
+const form = (id) => has(`SELECT 1 FROM forms WHERE id = ? AND ${ownRows()}`, String(id));
+const answer = (id) =>
+  has(`SELECT 1 FROM form_answers a JOIN forms f ON f.id = a.form_id WHERE a.id = ? AND ${ownRows('f.user_id')}`, String(id));
+
+export const CHECKS = {
+  '/api/calls/[id]': (p) => call(p.id),
+  '/api/calls/[id]/booking': (p) => call(p.id),
+  '/api/calls/[id]/files': (p) => call(p.id),
+  '/api/calls/[id]/files/[fileId]': (p) => call(p.id) && has('SELECT 1 FROM call_files WHERE id = ? AND call_id = ?', Number(p.fileId), p.id),
+  '/api/calls/[id]/review': (p) => call(p.id),
+  '/api/dm/leads/[id]': (p) => dmLead(p.id),
+  '/api/form-answers/[id]': (p) => answer(p.id),
+  '/api/forms/[id]': (p) => form(p.id),
+  '/api/leads/[id]': (p) => lead(p.id),
+  '/api/leads/[id]/consent': (p) => lead(p.id),
+  '/api/leads/[id]/dials': (p) => lead(p.id),
+  '/api/leads/[id]/dials/[dialId]': (p) => lead(p.id) && has('SELECT 1 FROM lead_dials WHERE id = ? AND lead_id = ?', Number(p.dialId), Number(p.id)),
+  '/api/leads/[id]/email': (p) => lead(p.id),
+  '/api/leads/[id]/history': (p) => lead(p.id),
+  '/api/leads/[id]/precall.pdf': (p) => lead(p.id),
+  '/api/leads/[id]/precall/send': (p) => lead(p.id),
+  '/api/leads/[id]/precall': (p) => lead(p.id),
+  '/api/leads/[id]/score': (p) => lead(p.id),
+  '/api/offers/[id]': (p) => !!getOffer(p.id),
+  '/api/offers/[id]/open': (p) => !!getOffer(p.id),
+  '/leads/[id]': (p) => lead(p.id),
+  // admin pages check the admin flag themselves
+  '/admin/users/[id]': () => true,
+  '/api/admin/users/[id]': () => true,
+  // random 24-hex ids, open so email previews can load them
+  '/api/mail-images/[id]': () => true
+};
+
+/** true when the route has no id params, or its ids belong to the current user. */
+export function allowed(routeId, params) {
+  if (!routeId || !Object.keys(params || {}).length) return true;
+  const check = CHECKS[routeId];
+  if (!check) return false;
+  try {
+    return !!check(params);
+  } catch {
+    return false;
+  }
+}

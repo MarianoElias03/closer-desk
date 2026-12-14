@@ -1,5 +1,5 @@
 import { removeFilesFor } from './callFiles.js';
-import { db, getSettings, atFrom, getColdLead, updateColdLead, logActivity, niceWhen, niceDay } from './db.js';
+import { db, getSettings, atFrom, getColdLead, updateColdLead, logActivity, niceWhen, niceDay, ownOffers, isOwner } from './db.js';
 import { googleAccessToken } from './sync.js';
 import { zoomConnected, createZoomMeeting, deleteZoomMeeting } from './zoom.js';
 import { bookingTarget, gapi, makeCopy, deleteCopy, conflicts, clashNote, personalOn } from './calendars.js';
@@ -17,7 +17,8 @@ import { dayKey, addDays } from '../time.js';
  */
 
 const env = process.env;
-const connected = () => Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN);
+// callback reminders go on the personal calendar from the server's .env, which is the first account's
+const connected = () => Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN) && isOwner();
 const API = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 
 function wanted(today) {
@@ -25,7 +26,7 @@ function wanted(today) {
     .prepare(
       `SELECT l.id, l.offer_id, l.business, l.contact, l.phone, l.email, l.follow_up, o.name AS offer
        FROM leads l JOIN offers o ON o.id = l.offer_id LEFT JOIN calls c ON c.id = l.call_id
-       WHERE l.follow_up >= ? AND (l.call_id IS NULL OR c.id IS NULL OR c.status = 'cancelled')`
+       WHERE l.follow_up >= ? AND (l.call_id IS NULL OR c.id IS NULL OR c.status = 'cancelled') AND ${ownOffers('l.offer_id')}`
     )
     .all(today);
   // the latest outcome you logged (sheet history and plain notes don't change what's next)
@@ -93,7 +94,7 @@ async function run() {
   const tz = getSettings().timezone;
   const today = dayKey(Date.now(), tz);
   const want = wanted(today);
-  const have = new Map(db.prepare('SELECT * FROM lead_cal').all().map((r) => [r.lead_id, r]));
+  const have = new Map(db.prepare(`SELECT * FROM lead_cal WHERE ${ownOffers()}`).all().map((r) => [r.lead_id, r]));
   const todo = [];
   for (const [id, w] of want) if (have.get(id)?.sig !== sigOf(w)) todo.push(['put', id, w]);
   for (const [id, r] of have) if (!want.has(id)) todo.push(['drop', id, r]);

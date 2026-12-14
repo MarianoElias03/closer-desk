@@ -1,5 +1,5 @@
 import { scryptSync, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
-import { db } from './db.js';
+import { db, adoptUnowned, ownerId } from './db.js';
 
 /**
  * Accounts and sign-in. One or more users with a username and password (scrypt hash, never stored in
@@ -26,6 +26,44 @@ CREATE TABLE IF NOT EXISTS sessions (
   last_seen TEXT NOT NULL
 );
 `);
+
+// More than one closer: the first account is the admin (and owns everything from before accounts were
+// separate). Others join with a single-use invite link the admin makes. An admin can disable an account
+// and, for support, open the app as another user ("view as"), which is written to the admin log.
+const col = (t, c) => db.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c);
+if (!col('users', 'is_admin')) db.exec('ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0');
+if (!col('users', 'disabled')) db.exec('ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0');
+if (!col('users', 'name')) db.exec("ALTER TABLE users ADD COLUMN name TEXT NOT NULL DEFAULT ''");
+if (!col('sessions', 'view_as')) db.exec('ALTER TABLE sessions ADD COLUMN view_as INTEGER');
+db.exec(`
+CREATE TABLE IF NOT EXISTS invites (
+  id TEXT PRIMARY KEY,          -- sha256 of the token
+  note TEXT NOT NULL DEFAULT '',
+  created_by INTEGER,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_by INTEGER,
+  used_at TEXT
+);
+CREATE TABLE IF NOT EXISTS admin_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  admin_id INTEGER,
+  action TEXT NOT NULL,
+  target INTEGER,
+  detail TEXT NOT NULL DEFAULT ''
+);`);
+{
+  const first = ownerId();
+  if (first != null) {
+    db.prepare('UPDATE users SET is_admin = 1 WHERE id = ? AND is_admin = 0').run(first);
+    adoptUnowned(first);
+  }
+}
+
+export function adminLog(adminId, action, target = null, detail = '') {
+  db.prepare('INSERT INTO admin_log(at, admin_id, action, target, detail) VALUES(?, ?, ?, ?, ?)').run(new Date().toISOString(), adminId, action, target, String(detail).slice(0, 500));
+}
 
 export const COOKIE = 'cd_session';
 const sha = (t) => createHash('sha256').update(t).digest('hex');
@@ -62,8 +100,53 @@ export function createFirstUser(username, password) {
   return db.transaction(() => {
     if (hasUsers()) throw new Error('An account already exists. Sign in instead.');
     const id = db
-      .prepare('INSERT INTO users(username, pw_hash, created_at) VALUES(?, ?, ?)')
+      .prepare('INSERT INTO users(username, pw_hash, created_at, is_admin) VALUES(?, ?, ?, 1)')
       .run(cleanName(username), hashPassword(cleanPassword(password)), new Date().toISOString()).lastInsertRowid;
+    adoptUnowned(id);
+    return id;
+  })();
+}
+
+const INVITE_DAYS = 7;
+/** A single-use invite link token (only its hash is kept). */
+export function createInvite(adminId, note = '') {
+  const token = randomBytes(24).toString('base64url');
+  const now = Date.now();
+  db.prepare('INSERT INTO invites(id, note, created_by, created_at, expires_at) VALUES(?, ?, ?, ?, ?)').run(
+    sha(token),
+    String(note).trim().slice(0, 80),
+    adminId,
+    new Date(now).toISOString(),
+    new Date(now + INVITE_DAYS * 864e5).toISOString()
+  );
+  adminLog(adminId, 'invite', null, note);
+  return token;
+}
+const openInvite = (token) =>
+  token && token.length >= 20
+    ? db.prepare('SELECT * FROM invites WHERE id = ? AND used_by IS NULL AND expires_at > ?').get(sha(token), new Date().toISOString())
+    : null;
+export const inviteValid = (token) => !!openInvite(token);
+export function listInvites() {
+  return db
+    .prepare('SELECT i.*, u.username AS used_name FROM invites i LEFT JOIN users u ON u.id = i.used_by ORDER BY i.created_at DESC LIMIT 50')
+    .all()
+    .map((i) => ({ id: i.id.slice(0, 16), note: i.note, createdAt: i.created_at, expiresAt: i.expires_at, usedBy: i.used_name || null, usedAt: i.used_at }));
+}
+export const revokeInvite = (shortId) =>
+  /^[0-9a-f]{16}$/.test(shortId || '') ? db.prepare('DELETE FROM invites WHERE substr(id, 1, 16) = ? AND used_by IS NULL').run(shortId).changes : 0;
+
+/** Join with an invite: makes the account and uses up the invite. */
+export function createInvitedUser(token, username, password, name = '') {
+  return db.transaction(() => {
+    const inv = openInvite(token);
+    if (!inv) throw new Error('That invite link has expired or was already used. Ask for a new one.');
+    const n = cleanName(username);
+    if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(n)) throw new Error('That username is taken. Pick another.');
+    const id = db
+      .prepare('INSERT INTO users(username, pw_hash, created_at, name) VALUES(?, ?, ?, ?)')
+      .run(n, hashPassword(cleanPassword(password)), new Date().toISOString(), String(name).trim().slice(0, 60)).lastInsertRowid;
+    db.prepare('UPDATE invites SET used_by = ?, used_at = ? WHERE id = ?').run(id, new Date().toISOString(), inv.id);
     return id;
   })();
 }
@@ -79,7 +162,7 @@ export function checkLogin(username, password) {
   if (f && f.n >= LOCK_AFTER && Date.now() - f.at < LOCK_MS) throw new Error('Too many tries. Wait 10 minutes and try again.');
   const u = db.prepare('SELECT * FROM users WHERE username = ?').get(String(username || '').trim());
   // always run scrypt so a wrong username takes as long as a wrong password
-  const ok = checkPassword(String(password || ''), u?.pw_hash || 'scrypt$AAAAAAAAAAAAAAAAAAAAAA==$' + 'A'.repeat(86) + '==') && !!u;
+  const ok = checkPassword(String(password || ''), u?.pw_hash || 'scrypt$AAAAAAAAAAAAAAAAAAAAAA==$' + 'A'.repeat(86) + '==') && !!u && !u.disabled;
   if (!ok) {
     const n = f && Date.now() - f.at < LOCK_MS ? f.n + 1 : 1;
     fails.set(key, { n, at: Date.now() });
@@ -105,10 +188,26 @@ export function startSession(userId, device) {
 /** The signed-in user for a token, or null. Touches last_seen at most once a minute. */
 export function sessionUser(token) {
   if (!token || token.length < 20) return null;
-  const s = db.prepare('SELECT s.id, s.last_seen, s.device, u.id AS user_id, u.username FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?').get(sha(token));
-  if (!s) return null;
+  const s = db
+    .prepare(
+      `SELECT s.id, s.last_seen, s.device, s.view_as, u.id AS user_id, u.username, u.name, u.is_admin, u.disabled,
+              v.username AS view_name
+       FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN users v ON v.id = s.view_as WHERE s.id = ?`
+    )
+    .get(sha(token));
+  if (!s || s.disabled) return null;
   if (Date.now() - Date.parse(s.last_seen) > 60_000) db.prepare('UPDATE sessions SET last_seen = ? WHERE id = ?').run(new Date().toISOString(), s.id);
-  return { id: s.user_id, username: s.username, sessionId: s.id, device: s.device };
+  const admin = !!s.is_admin;
+  return {
+    id: s.user_id,
+    username: s.username,
+    name: s.name || '',
+    isAdmin: admin,
+    sessionId: s.id,
+    device: s.device,
+    // an admin looking at someone else's account: whose data the app shows
+    viewAs: admin && s.view_as && s.view_name ? { id: s.view_as, username: s.view_name } : null
+  };
 }
 
 export const endSession = (token) => token && db.prepare('DELETE FROM sessions WHERE id = ?').run(sha(token));
@@ -123,6 +222,17 @@ export function listSessions(userId) {
 export function revokeSession(userId, shortId) {
   if (!/^[0-9a-f]{16}$/.test(shortId || '')) return 0;
   return db.prepare("DELETE FROM sessions WHERE user_id = ? AND substr(id, 1, 16) = ?").run(userId, shortId).changes;
+}
+
+/** Admin reset: a new random password for the account, shown once; all its devices are signed out. */
+export function resetPassword(adminId, userId) {
+  const u = db.prepare('SELECT id FROM users WHERE id = ?').get(Number(userId));
+  if (!u) throw new Error('No such account');
+  const pw = randomBytes(9).toString('base64url');
+  db.prepare('UPDATE users SET pw_hash = ? WHERE id = ?').run(hashPassword(pw), u.id);
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+  adminLog(adminId, 'reset-password', u.id);
+  return pw;
 }
 
 /** New password; every other device is signed out. */

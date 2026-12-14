@@ -5,23 +5,27 @@
   let username = $state('');
   let password = $state('');
   let confirm = $state('');
+  let name = $state('');
+  // making a new account: the very first one, or joining from an invite link
+  const joining = $derived(!!data.invite?.valid);
+  const making = $derived(data.setup || joining);
   let busy = $state(false);
   let err = $state('');
 
   async function submit(e) {
     e.preventDefault();
     err = '';
-    if (data.setup && password !== confirm) return (err = "The two passwords don't match");
+    if (making && password !== confirm) return (err = "The two passwords don't match");
     busy = true;
     try {
-      const r = await fetch(data.setup ? '/api/auth/setup' : '/api/auth/login', {
+      const r = await fetch(joining ? '/api/auth/join' : data.setup ? '/api/auth/setup' : '/api/auth/login', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ username, password, device: browserName() })
+        body: JSON.stringify({ username, password, name, invite: data.invite?.token, device: browserName() })
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.message || 'Could not sign in');
-      const next = data.next.startsWith('/') && !data.next.startsWith('//') ? data.next : '/';
+      const next = joining ? '/settings' : data.next.startsWith('/') && !data.next.startsWith('//') ? data.next : '/';
       location.href = next; // full load so every page starts signed in
     } catch (e) {
       err = e.message;
@@ -44,19 +48,25 @@
       <span class="mark" aria-hidden="true"><i class="t-red"></i><i class="t-blue"></i><i class="t-yellow"></i><i class="t-green"></i></span>
       <span class="name">Closer Desk<small>Sales tracker</small></span>
     </div>
-    <h1>{data.setup ? 'Create your account' : 'Sign in'}</h1>
+    <h1>{joining ? 'Join Closer Desk' : data.setup ? 'Create your account' : 'Sign in'}</h1>
     <p class="muted">
-      {data.setup
-        ? 'Closer Desk now needs a sign-in. Pick the username and password you will use here and in the Android app.'
-        : 'Use your Closer Desk username and password.'}
+      {joining
+        ? "You've been invited. Pick a username and password. Your offers, leads and calls are yours alone."
+        : data.setup
+          ? 'Closer Desk now needs a sign-in. Pick the username and password you will use here and in the Android app.'
+          : 'Use your Closer Desk username and password.'}
     </p>
+    {#if data.invite && !data.invite.valid}
+      <p class="err" role="alert"><Icon name="x" size={14} />That invite link has expired or was already used. Ask for a new one, or sign in below.</p>
+    {/if}
+    {#if joining}<label class="field">Your name<input bind:value={name} autocomplete="name" maxlength="60" /></label>{/if}
     <label class="field">Username<input bind:value={username} autocomplete="username" autocapitalize="none" required /></label>
-    <label class="field">Password<input type="password" bind:value={password} autocomplete={data.setup ? 'new-password' : 'current-password'} required minlength={data.setup ? 8 : undefined} /></label>
-    {#if data.setup}
+    <label class="field">Password<input type="password" bind:value={password} autocomplete={making ? 'new-password' : 'current-password'} required minlength={making ? 8 : undefined} /></label>
+    {#if making}
       <label class="field">Password again<input type="password" bind:value={confirm} autocomplete="new-password" required /></label>
     {/if}
     {#if err}<p class="err" role="alert"><Icon name="x" size={14} />{err}</p>{/if}
-    <button class="btn primary" disabled={busy}>{busy ? 'One moment' : data.setup ? 'Create account' : 'Sign in'}</button>
+    <button class="btn primary" disabled={busy}>{busy ? 'One moment' : joining ? 'Join' : data.setup ? 'Create account' : 'Sign in'}</button>
   </form>
 </div>
 

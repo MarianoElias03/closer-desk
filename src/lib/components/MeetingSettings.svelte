@@ -322,6 +322,15 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .gl li > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .gl .row {
+    flex-wrap: wrap;
   }
   .gf {
     display: flex;

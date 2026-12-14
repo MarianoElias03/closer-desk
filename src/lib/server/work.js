@@ -1,4 +1,4 @@
-import { db, getSettings, setSetting, sdrDay, dmDay, getOffer } from './db.js';
+import { db, getSettings, setSetting, sdrDay, dmDay, getOffer, ownOffers } from './db.js';
 import { sdrTotal } from '../stats.js';
 import { dayKey, dayStartIso, addDays } from '../time.js';
 
@@ -64,7 +64,8 @@ export function setTarget(offerId, t) {
 
 // ---- sessions ----
 
-const running = () => db.prepare('SELECT * FROM work_sessions WHERE ended_at IS NULL ORDER BY id DESC LIMIT 1').get();
+// the current user's running session (each closer has their own clock)
+const running = () => db.prepare(`SELECT * FROM work_sessions WHERE ended_at IS NULL AND ${ownOffers()} ORDER BY id DESC LIMIT 1`).get();
 
 /** Start on an offer. A session already running (on any offer) is ended first, so only one clock runs. */
 export function startWork(offerId) {

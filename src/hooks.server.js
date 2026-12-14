@@ -1,28 +1,52 @@
-import { redirect, json } from '@sveltejs/kit';
+import { redirect, json, error } from '@sveltejs/kit';
 import { startScheduler } from '$lib/server/sync.js';
 import { startAutomations } from '$lib/server/automations.js';
 import { startTranscripts } from '$lib/server/transcribe.js';
 import { startForms } from '$lib/server/forms.js';
-import { resolveOffer } from '$lib/server/db.js';
+import { resolveOffer, asUser, createOffer } from '$lib/server/db.js';
 import { sessionUser, tokenFrom } from '$lib/server/auth.js';
+import { allowed } from '$lib/server/guard.js';
+import { logError } from '$lib/server/admin.js';
 startScheduler();
 startAutomations();
 startTranscripts();
 startForms();
 
-// open without signing in: the sign-in page and its API, and the MCP endpoint (Alfred has its own token)
-// and signature images (random ids), so email previews can load them
-const OPEN = [/^\/login\/?$/, /^\/api\/auth\/(login|setup|status)$/, /^\/mcp\/?$/, /^\/api\/mail-images\/[a-f0-9]{24}$/];
+// open without signing in: the sign-in page and its API, the invite page, the MCP endpoint (Alfred has
+// its own token) and signature images (random ids), so email previews can load them
+const OPEN = [/^\/login\/?$/, /^\/join\/?$/, /^\/api\/auth\/(login|setup|status|join)$/, /^\/mcp\/?$/, /^\/api\/mail-images\/[a-f0-9]{24}$/];
 
 export async function handle({ event, resolve }) {
   const path = event.url.pathname;
-  event.locals.user = sessionUser(tokenFrom(event.request, event.cookies));
-  if (!event.locals.user && !OPEN.some((r) => r.test(path))) {
-    if (path.startsWith('/api/')) return json({ message: 'Sign in first' }, { status: 401 });
-    redirect(303, `/login?next=${encodeURIComponent(path + event.url.search)}`);
+  const user = sessionUser(tokenFrom(event.request, event.cookies));
+  event.locals.user = user;
+  if (!user) {
+    if (!OPEN.some((r) => r.test(path))) {
+      if (path.startsWith('/api/')) return json({ message: 'Sign in first' }, { status: 401 });
+      redirect(303, `/login?next=${encodeURIComponent(path + event.url.search)}`);
+    }
+    return resolve(event);
   }
-  // the Android app says which offer a call is about with X-Offer; browsers use the offer cookie
-  const pick = Number(event.request.headers.get('x-offer')) || Number(event.cookies.get('offer')) || null;
-  event.locals.offer = resolveOffer(pick);
-  return resolve(event);
+  // Whose data this request sees: your own, or (an admin using "view as") the account you opened.
+  // The admin pages always run as you.
+  const adminPath = /^\/(api\/)?admin(\/|$)/.test(path);
+  const dataUser = !adminPath && user.viewAs ? user.viewAs.id : user.id;
+  event.locals.dataUserId = dataUser;
+  return asUser(dataUser, () => {
+    if (!allowed(event.route.id, event.params)) {
+      if (path.startsWith('/api/')) return json({ message: 'Not found' }, { status: 404 });
+      error(404, 'Not found');
+    }
+    // the Android app says which offer a call is about with X-Offer; browsers use the offer cookie
+    const pick = Number(event.request.headers.get('x-offer')) || Number(event.cookies.get('offer')) || null;
+    // a new account starts with one offer, so every page has something to show
+    event.locals.offer = resolveOffer(pick) || createOffer({ name: 'My offer', roles: ['sdr', 'closing'] });
+    return resolve(event);
+  });
+}
+
+// Anything that throws ends up in the admin console's error list, with who hit it and where.
+export function handleError({ error: e, event, status }) {
+  if (status !== 404) logError(e, { userId: event.locals?.user?.id ?? null, path: event.url?.pathname || '' });
+  return { message: status === 404 ? 'Not found' : 'Something went wrong. It has been logged.' };
 }

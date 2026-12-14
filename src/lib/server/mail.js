@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { db } from './db.js';
+import { db, ownRows, currentUser, ownerId } from './db.js';
 
 /**
  * Email accounts Closer Desk can send from (e.g. a work address separate from your calendar account).
@@ -29,16 +29,24 @@ const READ_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 for (const [col, def] of [['history_id', "''"], ['synced_at', "''"], ['sync_error', "''"]])
   if (!db.prepare('PRAGMA table_info(mail_accounts)').all().some((c) => c.name === col)) db.exec(`ALTER TABLE mail_accounts ADD COLUMN ${col} TEXT NOT NULL DEFAULT ${def}`);
 if (!db.prepare('PRAGMA table_info(mail_accounts)').all().some((c) => c.name === 'signature')) db.exec("ALTER TABLE mail_accounts ADD COLUMN signature TEXT NOT NULL DEFAULT ''");
+// whose account it is (accounts from before separate users belong to the first user)
+if (!db.prepare('PRAGMA table_info(mail_accounts)').all().some((c) => c.name === 'user_id')) db.exec('ALTER TABLE mail_accounts ADD COLUMN user_id INTEGER');
+{
+  const first = ownerId();
+  if (first != null) db.prepare('UPDATE mail_accounts SET user_id = ? WHERE user_id IS NULL').run(first);
+}
+/** This account is the current user's (always true outside a user). */
+const mine = (email) => !!db.prepare(`SELECT 1 FROM mail_accounts WHERE email = ? AND ${ownRows()}`).get(String(email || ''));
 
 const env = process.env;
 const redirect = () => env.GOOGLE_REDIRECT_URI || '';
 export const mailReady = () => Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && redirect());
 
 export const mailAccounts = () =>
-  db.prepare('SELECT email, name, added_at, scopes, signature, synced_at, sync_error FROM mail_accounts ORDER BY added_at').all().map((r) => ({ email: r.email, name: r.name, addedAt: r.added_at, calendar: r.scopes.includes(CAL_SCOPE), signature: r.signature, canReadSignature: r.scopes.includes(SIG_SCOPE) || r.scopes.includes(READ_SCOPE), canRead: r.scopes.includes(READ_SCOPE), syncedAt: r.synced_at, syncError: r.sync_error }));
+  db.prepare(`SELECT email, name, added_at, scopes, signature, synced_at, sync_error FROM mail_accounts WHERE ${ownRows()} ORDER BY added_at`).all().map((r) => ({ email: r.email, name: r.name, addedAt: r.added_at, calendar: r.scopes.includes(CAL_SCOPE), signature: r.signature, canReadSignature: r.scopes.includes(SIG_SCOPE) || r.scopes.includes(READ_SCOPE), canRead: r.scopes.includes(READ_SCOPE), syncedAt: r.synced_at, syncError: r.sync_error }));
 /** Accounts that also let Closer Desk put events on their calendar. */
 export const calendarAccounts = () => mailAccounts().filter((a) => a.calendar);
-export const removeMailAccount = (email) => db.prepare('DELETE FROM mail_accounts WHERE email = ?').run(String(email)).changes;
+export const removeMailAccount = (email) => db.prepare(`DELETE FROM mail_accounts WHERE email = ? AND ${ownRows()}`).run(String(email)).changes;
 
 // one-time "state" values so a pasted code is one we asked for (kept in memory for 15 minutes)
 const states = new Map();
@@ -89,10 +97,12 @@ export async function finishConnect(pasted) {
   if (!String(j.scope || '').includes('gmail.send')) throw new Error('Tick the "Send email on your behalf" box on the Google screen, then try again');
   const claims = JSON.parse(Buffer.from(String(j.id_token || '').split('.')[1] || '', 'base64url').toString() || '{}');
   if (!claims.email) throw new Error("Couldn't tell which account that was. Start again.");
+  const owner = db.prepare('SELECT user_id FROM mail_accounts WHERE email = ?').get(claims.email);
+  if (owner && currentUser() != null && owner.user_id !== currentUser()) throw new Error(`${claims.email} is already connected to another Closer Desk account.`);
   db.prepare(
-    `INSERT INTO mail_accounts(email, name, refresh_token, added_at, scopes) VALUES(?, ?, ?, ?, ?)
+    `INSERT INTO mail_accounts(email, name, refresh_token, added_at, scopes, user_id) VALUES(?, ?, ?, ?, ?, ?)
      ON CONFLICT(email) DO UPDATE SET name = excluded.name, refresh_token = excluded.refresh_token, scopes = excluded.scopes`
-  ).run(claims.email, claims.name || '', j.refresh_token, new Date().toISOString(), String(j.scope || ''));
+  ).run(claims.email, claims.name || '', j.refresh_token, new Date().toISOString(), String(j.scope || ''), currentUser());
   tokens.delete(claims.email.toLowerCase());
   if (String(j.scope || '').includes(SIG_SCOPE)) await refreshSignature(claims.email).catch((e) => console.error('[mail] signature', e.message));
   return { email: claims.email, name: claims.name || '', calendar: String(j.scope || '').includes(CAL_SCOPE) };
@@ -103,7 +113,7 @@ export async function accessToken(email) {
   const key = String(email).toLowerCase();
   const t = tokens.get(key);
   if (t && Date.now() < t.exp - 60_000) return t.value;
-  const row = db.prepare('SELECT refresh_token FROM mail_accounts WHERE email = ?').get(email);
+  const row = db.prepare(`SELECT refresh_token FROM mail_accounts WHERE email = ? AND ${ownRows()}`).get(email);
   if (!row) throw new Error(`${email} isn't connected. Connect it in Settings > Email accounts.`);
   const r = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
@@ -118,7 +128,7 @@ export async function accessToken(email) {
 
 /** Copy the account's Gmail signature (HTML) into Closer Desk. Emails sent through the API don't get it otherwise. */
 export async function refreshSignature(email) {
-  const row = db.prepare('SELECT email, scopes FROM mail_accounts WHERE email = ?').get(email);
+  const row = db.prepare(`SELECT email, scopes FROM mail_accounts WHERE email = ? AND ${ownRows()}`).get(email);
   if (!row) throw new Error(`${email} isn't connected`);
   if (!row.scopes.includes(SIG_SCOPE) && !row.scopes.includes(READ_SCOPE)) throw new Error(`Reconnect ${row.email} and allow it to see your Gmail settings, so the signature can be copied`);
   const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs/${encodeURIComponent(row.email)}`, { headers: { authorization: `Bearer ${await accessToken(row.email)}` } });
@@ -179,12 +189,12 @@ export const signatureText = (html) =>
     .trim();
 export function setSignature(email, html) {
   const sig = cleanSignature(html);
-  const r = db.prepare('UPDATE mail_accounts SET signature = ? WHERE email = ?').run(sig, String(email));
+  const r = db.prepare(`UPDATE mail_accounts SET signature = ? WHERE email = ? AND ${ownRows()}`).run(sig, String(email));
   if (!r.changes) throw new Error(`${email} isn't connected`);
   return sig;
 }
 
-export const signatureFor = (email) => db.prepare('SELECT signature FROM mail_accounts WHERE email = ?').get(String(email || ''))?.signature || '';
+export const signatureFor = (email) => db.prepare(`SELECT signature FROM mail_accounts WHERE email = ? AND ${ownRows()}`).get(String(email || ''))?.signature || '';
 
 // ---- building the message (MIME) ----
 
@@ -199,7 +209,7 @@ const addr = (a) => (typeof a === 'string' ? a : a.name ? `${word(`"${a.name.rep
  * attachments: [{ filename, type, data: Buffer }]. Returns Gmail's message id.
  */
 export async function sendMail({ from, to, cc = [], subject, html, text, attachments = [] }) {
-  const acct = db.prepare('SELECT email, name FROM mail_accounts WHERE email = ?').get(from);
+  const acct = db.prepare(`SELECT email, name FROM mail_accounts WHERE email = ? AND ${ownRows()}`).get(from);
   if (!acct) throw new Error(`${from} isn't connected. Connect it in Settings > Email accounts.`);
   const toList = [].concat(to).filter(Boolean);
   if (!toList.length) throw new Error('Add who it goes to');
