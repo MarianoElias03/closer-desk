@@ -3,6 +3,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import AccountCard from '$lib/components/AccountCard.svelte';
   import MeetingSettings from '$lib/components/MeetingSettings.svelte';
+  import FormSettings from '$lib/components/FormSettings.svelte';
   import { toast } from '$lib/toast.svelte.js';
   import { relative } from '$lib/fmt.js';
 
@@ -30,6 +31,8 @@
   <AccountCard username={data.user?.username} />
 
   <MeetingSettings />
+
+  <FormSettings forms={data.forms} />
 
   <section class="panel">
     <h2>Connections</h2>

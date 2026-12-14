@@ -7,6 +7,7 @@
   import { toast } from '$lib/toast.svelte.js';
   import OutcomeForm from './OutcomeForm.svelte';
 
+  const FORM_TAGS = { not: ['Not qualified', 'red'], check: ['Check on call', 'yellow'], ok: ['Qualified', 'green'] };
   let ask = $state(null); // the outcome waiting for its why (and a callback's date)
 
   let { call, tz, onopen, next = false } = $props();
@@ -30,6 +31,7 @@
       <span>{call.kind}</span>
       {#if call.fathom}<span class="rec" title="Fathom recording linked"><Icon name="record" size={13} />Recording</span>{:else if call.files}<span class="rec" title="{call.files} attached recording{call.files === 1 ? '' : 's'}"><Icon name="record" size={13} />Recording</span>{/if}
       {#if call.cash > 0}<span class="cash num">{money(call.cash)}</span>{/if}
+      {#if call.form}{@const ft = FORM_TAGS[call.form.tag]}<span class="form t-{ft?.[1] || 'blue'}" class:fnew={call.form.status === 'new'} title={call.form.tagWhy ? `Form: ${ft?.[0]} (${call.form.tagWhy})` : 'Pre-call form in'}><span class="fdot"></span>{ft ? ft[0] : 'Form in'}{#if call.form.status === 'new'}<b>New</b>{/if}</span>{/if}
       {#if call.outcome === 'callback'}<span class="cb" class:missing={!call.callbackDate}>{call.callbackDate ? `Call back ${cbLabel(call.callbackDate)}${call.callbackTime ? `, ${hm12(call.callbackTime)}` : ''}` : 'No callback date'}</span>{/if}
     </span>
   </div>
@@ -158,5 +160,24 @@
       grid-column: 1 / -1;
       justify-content: flex-start;
     }
+  }
+  .form {
+    display: inline-flex;
+    gap: 5px;
+    align-items: center;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .fdot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--tone);
+  }
+  .form b {
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--blue);
   }
 </style>

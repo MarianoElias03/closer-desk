@@ -2,6 +2,9 @@
   import { invalidateAll } from '$app/navigation';
   import MonthSwitch from '$lib/components/MonthSwitch.svelte';
   import CallDrawer from '$lib/components/CallDrawer.svelte';
+  import FormAnswers from '$lib/components/FormAnswers.svelte';
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import { CALL_OUTCOMES } from '$lib/stats.js';
   import { pct, money, time, dayLabel } from '$lib/fmt.js';
   import { dayKey } from '$lib/time.js';
@@ -29,7 +32,8 @@
       closed,
       closeRate: showed ? closed / showed : null,
       unqualified: logged.filter((c) => c.outcome === 'unqualified').length,
-      cash: list.reduce((s, c) => s + (Number(c.cash) || 0), 0)
+      cash: list.reduce((s, c) => s + (Number(c.cash) || 0), 0),
+      forms: list.filter((c) => c.form).length
     };
   }
   const by = $derived({ me: data.calls.filter((c) => c.bookedBy === 'me'), direct: data.calls.filter((c) => c.bookedBy === 'direct') });
@@ -39,6 +43,7 @@
 
   const ROWS = [
     ['Calls booked', (s) => s.n],
+    ['Filled in the pre-call form', (s) => s.forms],
     ['Still to happen or not logged', (s) => s.upcoming],
     ['Showed up', (s) => s.showed],
     ['Show rate', (s) => pct(s.showRate, 0)],
@@ -51,6 +56,27 @@
   let view = $state('direct');
   const shown = $derived(view === 'guessed' ? guessed : by[view]);
   let openId = $state(null);
+  // a form notification links here with ?call=: open it, then drop it from the address
+  $effect(() => {
+    if (!data.openCall) return;
+    openId = data.openCall;
+    const u = new URL(page.url);
+    u.searchParams.delete('call');
+    u.searchParams.set('m', data.month);
+    goto(u, { replaceState: true, noScroll: true, keepFocus: true });
+  });
+  const toReview = $derived(data.inbox.filter((a) => a.call && a.status === 'new'));
+  const unmatched = $derived(data.inbox.filter((a) => !a.call));
+  const FORM_TAGS = { not: ['Not qualified', 'red'], check: ['Check on call', 'yellow'], ok: ['Qualified', 'green'] };
+  const withForm = $derived({ me: by.me.filter((c) => c.form).length, direct: by.direct.filter((c) => c.form).length });
+  async function attach(a, callId) {
+    if (!callId) return;
+    const r = await fetch(`/api/form-answers/${encodeURIComponent(a.id)}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ callId }) });
+    if (!r.ok) return toast('Could not attach it', 'error');
+    toast('Attached to the call');
+    await invalidateAll();
+  }
+  const when = (iso) => `${dayLabel(dayKey(iso, tz), { weekday: 'short', day: 'numeric', month: 'short' })}, ${time(iso, tz)}`;
   const openCall = $derived(data.calls.find((c) => c.id === openId));
 
   // what they wrote on the booking form, before the contact details the calendar adds
@@ -88,6 +114,47 @@
   <MonthSwitch month={data.month} base="/bookings" />
 </header>
 
+{#if toReview.length || unmatched.length}
+  <section class="panel" id="forms">
+    <div class="head">
+      <h2>Pre-call forms to look at</h2>
+      <p class="faint">New answers in, and any that couldn't be matched to a call.</p>
+    </div>
+    {#if toReview.length}
+      <ul class="inbox">
+        {#each toReview as a (a.id)}
+          <li>
+            <div class="ih">
+              <strong>{a.call.prospect}</strong>
+              <span class="faint small">Call {when(a.call.start)}</span>
+              <a class="btn small" href="/bookings?call={encodeURIComponent(a.call.id)}">Open call</a>
+            </div>
+            <FormAnswers form={a} open={false} />
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if unmatched.length}
+      <h3 class="sub">Not matched to a call</h3>
+      <ul class="inbox">
+        {#each unmatched as a (a.id)}
+          <li>
+            <div class="ih">
+              <strong>{a.name || a.email || a.phone || 'No name given'}</strong>
+              <span class="faint small">{[a.email, a.phone].filter(Boolean).join(' · ')}</span>
+              <select onchange={(e) => attach(a, e.currentTarget.value)} aria-label="Attach to a call">
+                <option value="">Attach to a call…</option>
+                {#each data.pickCalls as c}<option value={c.id}>{c.prospect} · {when(c.start)}</option>{/each}
+              </select>
+            </div>
+            <FormAnswers form={a} open={false} />
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+{/if}
+
 <section class="panel split">
   <div class="cards">
     {#each SOURCES as s}
@@ -95,6 +162,7 @@
         <span class="lbl"><i></i>{s.label}</span>
         <strong class="num big">{st[s.key].n}</strong>
         <span class="faint small">{total ? pct(st[s.key].n / total, 0) : '0%'} of {total} call{total === 1 ? '' : 's'} · {s.hint}</span>
+        {#if st[s.key].n}<span class="faint small">{withForm[s.key]} of {st[s.key].n} filled in the pre-call form</span>{/if}
       </div>
     {/each}
   </div>
@@ -158,7 +226,11 @@
             <span class="when faint small">{dayLabel(dayKey(c.start, tz), { weekday: 'short', day: 'numeric', month: 'short' })}, {time(c.start, tz)}</span>
             <strong>{c.prospect}</strong>
             {#if note}<span class="formnote small">“{note.length > 160 ? note.slice(0, 157) + '…' : note}”</span>{/if}
-            <span class="chip small"><span class="dot"></span>{o.label}{#if c.subOutcome} · {c.subOutcome}{/if}</span>
+            <span class="badges">
+              <span class="chip small"><span class="dot"></span>{o.label}{#if c.subOutcome} · {c.subOutcome}{/if}</span>
+              {#if c.form}{@const ft = FORM_TAGS[c.form.tag]}<span class="chip small t-{ft?.[1] || 'blue'}" title={c.form.tagWhy || ''}><span class="dot"></span>Form: {ft ? ft[0] : 'in'}{#if c.form.tagWhy} · {c.form.tagWhy}{/if}</span>
+              {:else if page.data.preForm && c.bookedBy === 'direct'}<span class="chip small faint">No form yet</span>{/if}
+            </span>
           </button>
           <div class="who">
             <div class="seg" role="group" aria-label="Who booked {c.prospect}">
@@ -430,5 +502,41 @@
       padding: 0 6px;
       font-size: 12.5px;
     }
+  }
+  .inbox {
+    list-style: none;
+    margin: 0 0 8px;
+    padding: 0;
+    display: grid;
+    gap: 10px;
+  }
+  .inbox li {
+    display: grid;
+    gap: 8px;
+  }
+  .ih {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    align-items: center;
+  }
+  .ih select {
+    height: 32px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    padding: 0 8px;
+    font: inherit;
+    font-size: 13px;
+    max-width: 100%;
+    background: var(--raised, #fff);
+  }
+  h3.sub {
+    margin: 16px 0 10px;
+    font-size: 15px;
+  }
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
   }
 </style>

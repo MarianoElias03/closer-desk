@@ -18,7 +18,8 @@
     { href: '/leads', label: 'Leads', icon: 'users' },
     { href: '/sdr', label: 'Dialling', icon: 'phone', role: 'sdr' },
     { href: '/closing', label: 'Closing', icon: 'handshake', role: 'closing' },
-    { href: '/bookings', label: 'Bookings', icon: 'split', role: 'closing' },
+    { href: '/bookings', label: 'Bookings', short: 'Booked', icon: 'split', role: 'closing' },
+    { href: '/flow', label: 'Closer flow', short: 'Flow', icon: 'layers', role: 'closing' },
     { href: '/calendar', label: 'Calendar', icon: 'calendar' },
     { href: '/overall', label: 'Overall', icon: 'chart', all: true },
     { href: '/overall/calendar', label: 'Calendar', icon: 'calendar', all: true },
@@ -98,6 +99,7 @@
         <a href={hrefFor(n)} class:active={active(n.href)} aria-current={active(n.href) ? 'page' : undefined}>
           <Icon name={n.icon} size={19} />
           <span class="lbl">{n.label}</span>{#if n.short}<span class="lbl-s">{n.short}</span>{/if}
+          {#if n.href === '/bookings' && data.formsNew}<span class="nbadge" title="{data.formsNew} pre-call form{data.formsNew === 1 ? '' : 's'} to review">{data.formsNew}</span>{/if}
         </a>
       {/each}
     </nav>
@@ -309,6 +311,15 @@
     nav a:has(.lbl-s) .lbl {
       display: none;
     }
+    nav a .nbadge {
+      position: absolute;
+      top: 2px;
+      left: calc(50% + 6px);
+      margin: 0;
+      height: 16px;
+      min-width: 16px;
+      font-size: 10px;
+    }
     .lbl-s {
       display: inline;
     }
@@ -332,5 +343,18 @@
     main {
       padding: 20px 16px 96px;
     }
+  }
+  .nbadge {
+    margin-left: auto;
+    min-width: 19px;
+    height: 19px;
+    padding: 0 5px;
+    border-radius: 99px;
+    background: var(--blue);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 800;
+    display: inline-grid;
+    place-items: center;
   }
 </style>

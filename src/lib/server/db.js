@@ -149,6 +149,63 @@ db.transaction(() => {
   db.exec('CREATE INDEX IF NOT EXISTS calls_offer_start ON calls(offer_id, start)');
 })();
 
+// Pre-call forms (Tally): the forms Closer Desk reads, each answer someone sent (matched to their
+// call), the rules that tag answers as qualified or not, and the browsers that get a notification.
+db.exec(`
+CREATE TABLE IF NOT EXISTS forms (
+  id TEXT PRIMARY KEY,
+  offer_id INTEGER REFERENCES offers(id) ON DELETE SET NULL,
+  name TEXT NOT NULL DEFAULT '',
+  questions TEXT NOT NULL DEFAULT '[]',
+  added_at TEXT,
+  checked_at TEXT,
+  error TEXT
+);
+CREATE TABLE IF NOT EXISTS form_answers (
+  id TEXT PRIMARY KEY,
+  form_id TEXT NOT NULL,
+  offer_id INTEGER,
+  submitted_at TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  answers TEXT NOT NULL DEFAULT '[]',
+  call_id TEXT,
+  matched_by TEXT NOT NULL DEFAULT '',
+  tag TEXT NOT NULL DEFAULT '',
+  tag_why TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'new',
+  notified INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS form_answers_call ON form_answers(call_id);
+CREATE TABLE IF NOT EXISTS form_rules (
+  form_id TEXT NOT NULL,
+  question_id TEXT NOT NULL,
+  question TEXT NOT NULL DEFAULT '',
+  answer TEXT NOT NULL,
+  tag TEXT NOT NULL,
+  PRIMARY KEY (form_id, question_id, answer)
+);
+CREATE TABLE IF NOT EXISTS call_reviews (
+  call_id TEXT PRIMARY KEY,
+  scores TEXT NOT NULL DEFAULT '{}',
+  notes TEXT NOT NULL DEFAULT '{}',
+  summary TEXT NOT NULL DEFAULT '',
+  wins TEXT NOT NULL DEFAULT '[]',
+  fixes TEXT NOT NULL DEFAULT '[]',
+  reviewer TEXT NOT NULL DEFAULT '',
+  reviewed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS push_subs (
+  endpoint TEXT PRIMARY KEY,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  user_id INTEGER,
+  device TEXT NOT NULL DEFAULT '',
+  created_at TEXT
+);`);
+
 export function getSettings() {
   const rows = db.prepare('SELECT key, value FROM settings').all();
   const s = { ...DEFAULTS };
@@ -329,7 +386,11 @@ const CALL_SELECT = `
   SELECT c.*, f.title AS f_title, f.url AS f_url, f.share_url AS f_share_url, f.summary AS f_summary,
          f.action_items AS f_action_items, f.start AS f_start,
          (SELECT l.id FROM leads l WHERE l.call_id = c.id LIMIT 1) AS lead_id,
-         (SELECT count(*) FROM call_files cf WHERE cf.call_id = c.id) AS file_count
+         (SELECT count(*) FROM call_files cf WHERE cf.call_id = c.id) AS file_count,
+         (SELECT json_object('id', fa.id, 'submittedAt', fa.submitted_at, 'tag', fa.tag, 'tagWhy', fa.tag_why, 'status', fa.status, 'matchedBy', fa.matched_by, 'answers', json(fa.answers))
+            FROM form_answers fa WHERE fa.call_id = c.id ORDER BY fa.submitted_at DESC LIMIT 1) AS form_j,
+         (SELECT json_object('scores', json(cr.scores), 'notes', json(cr.notes), 'summary', cr.summary, 'wins', json(cr.wins), 'fixes', json(cr.fixes), 'reviewer', cr.reviewer, 'reviewedAt', cr.reviewed_at)
+            FROM call_reviews cr WHERE cr.call_id = c.id) AS review_j
   FROM calls c LEFT JOIN fathom f ON f.recording_id = c.fathom_id`;
 
 export function callsRange(offerId, fromIso, toIso) {
@@ -388,6 +449,20 @@ function shapeCall(r) {
     subOutcome: r.sub_outcome || '',
     bookedBy: r.booked_by || (r.lead_id || r.meeting_id ? 'me' : 'direct'),
     bookedByGuess: !r.booked_by,
+    form: (() => {
+      try {
+        return r.form_j ? JSON.parse(r.form_j) : null;
+      } catch {
+        return null;
+      }
+    })(),
+    review: (() => {
+      try {
+        return r.review_j ? JSON.parse(r.review_j) : null;
+      } catch {
+        return null;
+      }
+    })(),
     fathom
   };
 }

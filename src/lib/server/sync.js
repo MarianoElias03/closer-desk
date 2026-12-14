@@ -2,6 +2,7 @@ import { db, getSettings, setSetting, listOffers, resolveOffer, linkLeadCalls } 
 import { syncCallbackEvents } from './callbackCal.js';
 import { allCalendars, tokenFor, updateCopy, deleteCopy, offersOnCalendar } from './calendars.js';
 import { startMailSync } from './mailSync.js';
+import { rematchForms } from './forms.js';
 
 const env = process.env;
 
@@ -275,6 +276,8 @@ export async function syncAll() {
     out.linked = linkRecordings();
     try {
       out.leadsLinked = linkLeadCalls();
+      // a pre-call form that came in before its booking reached the calendar
+      out.formsLinked = rematchForms();
     } catch (e) {
       out.errors.push(String(e.message || e));
     }

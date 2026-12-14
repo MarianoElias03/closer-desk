@@ -7,6 +7,8 @@
   import BookingPanel from './BookingPanel.svelte';
   import CallFiles from './CallFiles.svelte';
   import OutcomeForm from './OutcomeForm.svelte';
+  import FormAnswers from './FormAnswers.svelte';
+  import CallReview from './CallReview.svelte';
   import { CALL_OUTCOMES } from '$lib/stats.js';
   import { time, dayLabel, duration, money, hm12 } from '$lib/fmt.js';
   import { dayKey } from '$lib/time.js';
@@ -63,6 +65,20 @@
   }
   const unlink = () => patch({ fathomId: null, fathomManualUrl: null }, 'Recording unlinked');
 
+  // their own link: their details go in the form's hidden fields, so the answer lands on this call
+  async function copyFormLink() {
+    const u = new URL(page.data.preForm.url);
+    if (call.email) u.searchParams.set('email', call.email);
+    if (call.phone) u.searchParams.set('phone', call.phone);
+    if (call.prospect) u.searchParams.set('name', call.prospect.trim());
+    try {
+      await navigator.clipboard.writeText(u.toString());
+      toast(`Form link for ${call.prospect} copied`);
+    } catch {
+      toast('Could not copy it', 'error');
+    }
+  }
+
   const BOOKED = [
     ['me', 'I booked it (SDR)'],
     ['direct', 'They booked in directly']
@@ -98,6 +114,18 @@
       {#if call.leadId && !isPast}<a class="btn small" href="/leads/{call.leadId}?precall=1#precall"><Icon name="mail" size={15} />Send pre-call info</a>{/if}
       {#if call.joinUrl && !isPast}<a class="btn small primary" href={call.joinUrl} target="_blank" rel="noopener"><Icon name="video" size={15} />Join call</a>{/if}
     </div>
+
+    {#if call.form || page.data.preForm}
+      <section>
+        <h3>Pre-call form</h3>
+        {#if call.form}
+          {#key call.form.id}<FormAnswers form={call.form} />{/key}
+        {:else}
+          <p class="cbline"><span class="faint">No form from them yet.</span>
+            <button class="btn small" onclick={copyFormLink}><Icon name="link" size={15} />Copy their form link</button></p>
+        {/if}
+      </section>
+    {/if}
 
     <section>
       <h3>Outcome</h3>
@@ -156,6 +184,13 @@
         <textarea bind:value={notes} placeholder="Objections, budget, next step"></textarea>
       </label>
     </section>
+
+    {#if call.review}
+      <section>
+        <h3>Call review</h3>
+        {#key call.id}<CallReview review={call.review} />{/key}
+      </section>
+    {/if}
 
     <CallFiles {call} />
 
