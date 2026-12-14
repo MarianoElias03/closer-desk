@@ -68,6 +68,9 @@ Production build: `npm run build`, then `node build`. Set `PORT`, `HOST` and `DA
 | `FATHOM_API_KEY` | Pull recordings, summaries and action items |
 | `OWNER_NAME` | Name used in the greeting on the Today page |
 | `DATA_DIR` | Where the SQLite database lives (default `./data`) |
+| `WHISPER_URL`, `WHISPER_MODEL` | Transcribe call recordings with any OpenAI-compatible API: your own Whisper server, Groq (`https://api.groq.com/openai/v1`, `whisper-large-v3`) or OpenAI (`https://api.openai.com/v1`, `whisper-1`). Leave empty to switch transcripts off. Needs `ffmpeg`. |
+| `WHISPER_API_KEY` | Key for a hosted transcription service (not needed for your own server) |
+| `WHISPER_LANGUAGE` | Spoken language of the calls (default `en`) |
 | `NO_SYNC` | Set to turn off the 10-minute background sync |
 | `CLOSER_MCP_TOKEN` | Turns on the MCP endpoint for AI assistants (at least 24 characters) |
 

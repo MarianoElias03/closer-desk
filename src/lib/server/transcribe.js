@@ -8,9 +8,10 @@ import { db } from './db.js';
 import { getFile, fixUnknownFiles } from './callFiles.js';
 
 /**
- * Transcripts of attached recordings, made by your own Whisper server (an OpenAI-compatible
- * /v1/audio/transcriptions endpoint, set as WHISPER_URL, model WHISPER_MODEL). Nothing goes to an
- * outside service. One recording at a time; a new upload is queued straight away, and anything left
+ * Transcripts of attached recordings, made by any OpenAI-compatible /v1/audio/transcriptions endpoint:
+ * your own Whisper server, or a hosted one such as Groq or OpenAI. Set WHISPER_URL to its base
+ * (e.g. http://whisper:8000, https://api.groq.com/openai/v1 or https://api.openai.com/v1), the model as
+ * WHISPER_MODEL, and WHISPER_API_KEY when the service needs one. One recording at a time; a new upload is queued straight away, and anything left
  * half done by a restart is picked up again.
  *
  * Whisper given a whole long call tends to get stuck repeating one word ("Yeah. Yeah. Yeah.") for the
@@ -21,6 +22,13 @@ import { getFile, fixUnknownFiles } from './callFiles.js';
 const env = process.env;
 export const transcribeOn = () => Boolean(env.WHISPER_URL);
 const MODEL = () => env.WHISPER_MODEL || 'Systran/faster-whisper-large-v3';
+// The base may stop at the host (".../v1" is added) or already end in "/v1" (as hosted services give it).
+function endpoint() {
+  const u = new URL(env.WHISPER_URL);
+  const base = u.pathname.replace(/\/+$/, '');
+  u.pathname = (/\/v1$/.test(base) ? base : `${base}/v1`) + '/audio/transcriptions';
+  return u;
+}
 
 const TMP = path.join(process.env.DATA_DIR || path.resolve('data'), 'tr-tmp');
 const CHUNK = 120; // seconds per piece
@@ -118,7 +126,7 @@ function dropRepeats(segs) {
 /** POST a file (path, streamed) or a Buffer as multipart, with a long timeout. */
 function whisper(file, name) {
   return new Promise((resolve, reject) => {
-    const u = new URL('/v1/audio/transcriptions', env.WHISPER_URL);
+    const u = endpoint();
     const b = `----closerdesk${crypto.randomBytes(8).toString('hex')}`;
     const field = (k, v) => `--${b}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`;
     const head = Buffer.from(
@@ -131,7 +139,11 @@ function whisper(file, name) {
     const size = Buffer.isBuffer(file) ? file.length : fs.statSync(file).size;
     const req = (u.protocol === 'https:' ? https : http).request(u, {
       method: 'POST',
-      headers: { 'content-type': `multipart/form-data; boundary=${b}`, 'content-length': head.length + size + tail.length },
+      headers: {
+        'content-type': `multipart/form-data; boundary=${b}`,
+        'content-length': head.length + size + tail.length,
+        ...(env.WHISPER_API_KEY ? { authorization: `Bearer ${env.WHISPER_API_KEY}` } : {})
+      },
       timeout: 2 * 60 * 60 * 1000
     });
     req.on('timeout', () => req.destroy(new Error('The transcript took too long')));
@@ -145,6 +157,8 @@ function whisper(file, name) {
         try {
           j = JSON.parse(body);
         } catch {}
+        if (res.statusCode === 401 || res.statusCode === 403) return reject(new Error('The transcription service turned down the key. Check WHISPER_API_KEY.'));
+        if (res.statusCode === 429) return reject(new Error('The transcription service is rate limiting. Try again in a few minutes.'));
         if (res.statusCode >= 300 || !j) return reject(new Error(j?.detail || j?.error?.message || `The transcription server said ${res.statusCode}`));
         resolve(j);
       });
