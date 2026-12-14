@@ -41,3 +41,14 @@ export function hm12(t) {
   const h = Number(m[1]);
   return `${h % 12 || 12}:${m[2]} ${h < 12 ? 'am' : 'pm'}`;
 }
+
+/** An offer's services in a few words: one price, or a range ("3 services, $300 to $2,950"). */
+export function priceSummary(o) {
+  const list = o?.services || [];
+  const prices = list.map((x) => x.price).filter((x) => x != null);
+  if (!list.length) return o?.price != null ? money(o.price) : '';
+  if (list.length === 1) return prices.length ? money(prices[0]) : '';
+  const lo = Math.min(...prices), hi = Math.max(...prices);
+  const range = !prices.length ? '' : lo === hi ? `, ${money(lo)}` : `, ${money(lo)} to ${money(hi)}`;
+  return `${list.length} services${range}`;
+}

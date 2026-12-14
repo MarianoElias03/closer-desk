@@ -19,6 +19,10 @@
 
   let outcome = $state(call.outcome);
   let cash = $state(call.cash || '');
+  // logging a close sets the cash too: show the saved amount
+  $effect(() => {
+    cash = call.cash || '';
+  });
   let notes = $state(call.notes || '');
   let fathomUrl = $state(call.fathom && !call.fathom.id ? call.fathom.url : '');
   let pickRec = $state('');
@@ -117,7 +121,7 @@
       {:else if call.outcome !== 'pending'}
         <p class="cbline">
           {#if call.subOutcome}
-            <span>{oLabel}: {call.subOutcome}{#if call.outcome === 'callback' && call.callbackDate}. Call them back {new Date(call.callbackDate + 'T00:00:00Z').toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}{call.callbackTime ? `, ${hm12(call.callbackTime)}` : ''}{/if}</span>
+            <span>{oLabel}: {call.subOutcome}{#if call.outcome === 'callback' && call.callbackDate}. Call them back {new Date(call.callbackDate + 'T00:00:00Z').toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}{call.callbackTime ? `, ${hm12(call.callbackTime)}` : ''}{/if}{#if call.outcome === 'closed'}. {call.service ? `${call.service}, ` : ''}{money(call.cash || 0)} collected{/if}</span>
             <button class="btn small ghost" onclick={() => (ask = call.outcome)}>Change</button>
           {:else}
             <span class="missing">{call.outcome === 'callback' && !call.callbackDate ? 'No reason or callback date yet' : 'No sub-outcome yet'}</span>

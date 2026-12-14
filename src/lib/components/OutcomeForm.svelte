@@ -5,7 +5,7 @@
   import { page } from '$app/state';
   import { addDays, dayKey } from '$lib/time.js';
   import { toast } from '$lib/toast.svelte.js';
-  import { hm12 } from '$lib/fmt.js';
+  import { hm12, money } from '$lib/fmt.js';
   import { CALL_OUTCOMES, closeReasonOptions } from '$lib/stats.js';
 
   // call: the call; outcome: the one being logged; onsaved / oncancel: after saving or backing out
@@ -14,6 +14,16 @@
   const label = $derived(CALL_OUTCOMES.find((o) => o.key === outcome)?.label || outcome);
   const options = $derived(closeReasonOptions(outcome, page.data.closeReasons || {}).slice(0, 12));
   const isCb = $derived(outcome === 'callback');
+  // a close also needs the package they bought (from the offer's services) and the cash collected
+  const isClose = $derived(outcome === 'closed');
+  const services = $derived(((page.data.offers || []).find((o) => o.id === call.offerId) || page.data.offer)?.services || []);
+  let service = $state(call.outcome === 'closed' ? call.service || '' : '');
+  let cash = $state(call.outcome === 'closed' && call.cash ? String(call.cash) : '');
+  function pickService(sv) {
+    service = sv.name;
+    if (sv.price != null) cash = String(sv.price); // paid in full unless you change it
+  }
+  const closeReady = $derived(!isClose || ((!services.length || service) && cash !== '' && Number(cash) >= 0));
   // keep what's already there when changing the same outcome (e.g. a new callback date)
   const had = call.outcome === outcome ? call.subOutcome || '' : '';
   const listed = closeReasonOptions(outcome, page.data.closeReasons || {}).includes(had);
@@ -38,17 +48,20 @@
   async function save(reason = why) {
     if (!reason) return toast('Pick why first', 'error');
     if (isCb && !date) return toast('Pick the date to call them back', 'error');
+    if (isClose && services.length && !service) return toast('Pick the package they bought', 'error');
+    if (isClose && (cash === '' || !(Number(cash) >= 0))) return toast('Put in the cash collected', 'error');
     busy = true;
     try {
       const r = await fetch(`/api/calls/${encodeURIComponent(call.id)}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ outcome, subOutcome: reason, ...(isCb ? { callbackDate: date, callbackTime: time || null } : {}) })
+        body: JSON.stringify({ outcome, subOutcome: reason, ...(isCb ? { callbackDate: date, callbackTime: time || null } : {}), ...(isClose ? { service, cash: Number(cash) } : {}) })
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.message || 'Could not save it');
+      const sold = isClose ? `, ${service ? `${service}, ` : ''}${money(Number(cash))} collected` : '';
       const when = isCb ? `, call back ${new Date(date + 'T00:00:00Z').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}${time ? ` ${hm12(time)}` : ''}` : '';
-      toast(`${call.prospect}: ${label.toLowerCase()}, ${reason[0].toLowerCase()}${reason.slice(1)}${when}`);
+      toast(`${call.prospect}: ${label.toLowerCase()}, ${reason[0].toLowerCase()}${reason.slice(1)}${when}${sold}`);
       onsaved();
       await invalidateAll();
     } catch (err) {
@@ -57,11 +70,11 @@
       busy = false;
     }
   }
-  // a reason chip saves straight away, unless a callback still needs its date
+  // a reason chip saves straight away, unless a callback still needs its date or a close its package and cash
   function pick(r) {
     sub = r;
     other = '';
-    if (!isCb || date) save(r);
+    if ((!isCb || date) && !isClose) save(r);
   }
   function keys(e) {
     e.stopPropagation();
@@ -76,17 +89,35 @@
 <div class="of" onclick={(e) => e.stopPropagation()} onkeydown={keys} bind:this={box} tabindex="-1" role="group" aria-label="{label}: why">
   <div class="top">
     <span class="k">{label}: why?</span>
-    <span class="faint hint">{isCb ? 'Pick why and when' : 'Pick one to log it'}. Keys 1 to {Math.min(9, options.length)}, Esc to cancel</span>
+    <span class="faint hint">{isCb ? 'Pick why and when' : isClose ? 'Pick why, the package and the cash' : 'Pick one to log it'}. Keys 1 to {Math.min(9, options.length)}, Esc to cancel</span>
   </div>
   <div class="chips">
     {#each options as r, i}
       <button type="button" class="rc" class:on={sub === r} onclick={() => pick(r)} disabled={busy}>{#if i < 9}<span class="n">{i + 1}</span>{/if}{r}</button>
     {/each}
   </div>
-  <form class="own" onsubmit={(e) => (e.preventDefault(), other.trim() && (!isCb || date) && save(other.trim()))}>
+  <form class="own" onsubmit={(e) => (e.preventDefault(), other.trim() && (!isCb || date) && closeReady && save(other.trim()))}>
     <input bind:value={other} oninput={() => (sub = '')} placeholder="Other reason" aria-label="Other reason" maxlength="80" />
-    {#if !isCb}<button class="btn small primary" disabled={busy || !other.trim()}>Log with this</button>{/if}
+    {#if !isCb && !isClose}<button class="btn small primary" disabled={busy || !other.trim()}>Log with this</button>{/if}
   </form>
+
+  {#if isClose}
+    {#if services.length}
+      <span class="k">Package sold</span>
+      <div class="chips">
+        {#each services as sv}
+          <button type="button" class="rc" class:on={service === sv.name} onclick={() => pickService(sv)} disabled={busy}>{sv.name}{#if sv.price != null}<span class="faint">&nbsp;{money(sv.price)}</span>{/if}</button>
+        {/each}
+      </div>
+    {:else}
+      <p class="faint small">Add the packages you sell to this offer in Offers, and you can pick which one they bought here.</p>
+    {/if}
+    <label class="cash">
+      <span class="k">Cash collected</span>
+      <span class="row"><span class="faint">$</span><input type="number" min="0" step="1" inputmode="decimal" bind:value={cash} placeholder="0" aria-label="Cash collected (AUD)" /></span>
+      <span class="faint small">What they paid today. Change it for a deposit or payment plan.</span>
+    </label>
+  {/if}
 
   {#if isCb}
     <span class="k">Call them back on</span>
@@ -105,6 +136,7 @@
   <div class="row end">
     <button type="button" class="btn small ghost" onclick={oncancel} disabled={busy}>Cancel</button>
     {#if isCb}<button type="button" class="btn small primary" onclick={() => save()} disabled={busy || !why || !date}>{busy ? 'Saving' : 'Save callback'}</button>{/if}
+    {#if isClose}<button type="button" class="btn small primary" onclick={() => save()} disabled={busy || !why || !closeReady}>{busy ? 'Saving' : 'Save close'}</button>{/if}
   </div>
 </div>
 
@@ -128,6 +160,17 @@
   .k {
     font-size: 13px;
     font-weight: 700;
+  }
+  .rc.on .faint {
+    color: inherit;
+    opacity: 0.75;
+  }
+  .cash {
+    display: grid;
+    gap: 4px;
+  }
+  .cash input {
+    width: 140px;
   }
   .hint {
     font-size: 11.5px;

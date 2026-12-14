@@ -3,7 +3,7 @@
   import { page } from '$app/state';
   import Icon from './Icon.svelte';
   import { toast } from '$lib/toast.svelte.js';
-  import { money } from '$lib/fmt.js';
+  import { priceSummary } from '$lib/fmt.js';
 
   let { offer, offers, compact = false } = $props();
   let open = $state(false);
@@ -13,7 +13,7 @@
   const active = $derived(offers.filter((o) => !o.archived));
   // "All offers" is the Overall page: every offer's numbers, a brief of each, and one calendar
   const overall = $derived(page.url.pathname.startsWith('/overall'));
-  const sub = (o) => [o.industry, o.price != null ? money(o.price) : null].filter(Boolean).join(' · ');
+  const sub = (o) => [o.industry, priceSummary(o)].filter(Boolean).join(' · ');
 
   function pickAll() {
     open = false;

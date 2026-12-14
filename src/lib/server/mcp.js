@@ -268,6 +268,7 @@ export const TOOLS = [
             name: o.name,
             industry: o.industry,
             price: o.price,
+            services: o.services,
             roles: o.roles,
             leads: leads.length,
             pipeline: leads.length ? Object.fromEntries(FILTERS.filter((f) => f.key !== 'all').map((f) => [f.label, leads.filter((l) => f.test(l, t)).length])) : null,

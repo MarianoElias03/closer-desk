@@ -166,6 +166,12 @@ db.transaction(() => {
   if (!hasColumn('offers', 'roles')) db.exec("ALTER TABLE offers ADD COLUMN roles TEXT NOT NULL DEFAULT 'sdr,closing'");
   // whose offer it is (filled in for the first account by adoptUnowned)
   if (!hasColumn('offers', 'user_id')) db.exec('ALTER TABLE offers ADD COLUMN user_id INTEGER');
+  // the services an offer sells, each with its own price ([{ name, price }]); an offer's old single price
+  // becomes its first service. offers.price is kept as the lowest price, for anything still reading it.
+  if (!hasColumn('offers', 'services')) {
+    db.exec("ALTER TABLE offers ADD COLUMN services TEXT NOT NULL DEFAULT '[]'");
+    db.exec(`UPDATE offers SET services = json_array(json_object('name', 'Main service', 'price', price)) WHERE price IS NOT NULL`);
+  }
   if (!hasColumn('fathom', 'user_id')) db.exec('ALTER TABLE fathom ADD COLUMN user_id INTEGER');
   if (!hasColumn('calls', 'offer_id')) db.exec('ALTER TABLE calls ADD COLUMN offer_id INTEGER REFERENCES offers(id)');
   // a Zoom meeting Closer Desk made for the booking, and the guest emails on the Google event
@@ -181,6 +187,8 @@ db.transaction(() => {
   // who booked the call: 'me' (you set it, e.g. from dialling), 'direct' (they booked in themselves),
   // or '' to let Closer Desk guess (a call matched to a lead you booked, or booked from Closer Desk, is yours)
   if (!hasColumn('calls', 'booked_by')) db.exec("ALTER TABLE calls ADD COLUMN booked_by TEXT NOT NULL DEFAULT ''");
+  // on a closed call: which of the offer's services (packages) they bought
+  if (!hasColumn('calls', 'service')) db.exec("ALTER TABLE calls ADD COLUMN service TEXT NOT NULL DEFAULT ''");
   db.prepare('UPDATE calls SET offer_id = ? WHERE offer_id IS NULL').run(first);
   db.exec('CREATE INDEX IF NOT EXISTS calls_offer_start ON calls(offer_id, start)');
 })();
@@ -308,12 +316,37 @@ const parseRoles = (v) => {
   return ROLES.filter((r) => list.map((x) => String(x).trim()).includes(r));
 };
 
+function parseServices(v) {
+  try {
+    const list = JSON.parse(v || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+/** A clean list of services: each needs a name; the price is optional (null when not set). */
+function cleanServices(list) {
+  if (!Array.isArray(list)) throw new Error('Services should be a list');
+  const out = [];
+  for (const x of list.slice(0, 30)) {
+    const name = String(x?.name ?? '').trim().slice(0, 80);
+    const raw = x?.price;
+    const n = Number(raw);
+    const price = raw === '' || raw == null || !Number.isFinite(n) || n < 0 ? null : Math.round(n * 100) / 100;
+    if (!name && price == null) continue; // an empty row
+    if (!name) throw new Error('Give each service a name');
+    out.push({ name, price });
+  }
+  return out;
+}
+
 const shapeOffer = (r) =>
   r && {
     id: r.id,
     name: r.name,
     industry: r.industry,
     price: r.price,
+    services: parseServices(r.services),
     keywords: r.keywords,
     notes: r.notes,
     roles: parseRoles(r.roles),
@@ -347,6 +380,12 @@ function offerFields(o) {
     const n = Number(o.price);
     out.price = o.price === '' || o.price == null || !Number.isFinite(n) || n < 0 ? null : Math.round(n * 100) / 100;
   }
+  if ('services' in o) {
+    const list = cleanServices(o.services);
+    out.services = JSON.stringify(list);
+    const prices = list.map((x) => x.price).filter((x) => x != null);
+    out.price = prices.length ? Math.min(...prices) : null;
+  }
   if ('keywords' in o) out.keywords = cleanKeywords(o.keywords);
   if ('notes' in o) out.notes = String(o.notes ?? '').slice(0, 4000);
   if ('archived' in o) out.archived = o.archived ? 1 : 0;
@@ -359,12 +398,12 @@ function offerFields(o) {
 }
 
 export function createOffer(o) {
-  const f = { name: '', industry: '', price: null, keywords: '', notes: '', roles: 'sdr,closing', ...offerFields(o) };
+  const f = { name: '', industry: '', price: null, services: '[]', keywords: '', notes: '', roles: 'sdr,closing', ...offerFields(o) };
   if (!f.name) throw new Error('Give the offer a name');
   const now = new Date().toISOString();
   const id = db
     .prepare(
-      'INSERT INTO offers(name, industry, price, keywords, notes, roles, created_at, opened_at, user_id) VALUES(@name, @industry, @price, @keywords, @notes, @roles, @now, @now, @user)'
+      'INSERT INTO offers(name, industry, price, services, keywords, notes, roles, created_at, opened_at, user_id) VALUES(@name, @industry, @price, @services, @keywords, @notes, @roles, @now, @now, @user)'
     )
     .run({ ...f, now, user: currentUser() }).lastInsertRowid;
   return getOffer(id);
@@ -554,6 +593,7 @@ function shapeCall(r) {
     callbackDate: r.callback_date || null,
     callbackTime: r.callback_time || null,
     subOutcome: r.sub_outcome || '',
+    service: r.service || '',
     bookedBy: r.booked_by || (r.lead_id || r.meeting_id ? 'me' : 'direct'),
     bookedByGuess: !r.booked_by,
     form: (() => {
@@ -614,6 +654,16 @@ export function updateCall(id, patch) {
     if (out && out !== 'pending' && !sub) throw new Error('Pick why (the sub-outcome) first');
     sets.push('sub_outcome = @sub_outcome');
     vals.sub_outcome = out === 'pending' ? '' : sub;
+  }
+  // the package sold (only kept on a closed call)
+  if ('service' in patch || 'outcome' in vals) {
+    const out = 'outcome' in vals ? vals.outcome : db.prepare('SELECT outcome FROM calls WHERE id = ?').get(id)?.outcome;
+    if (out !== 'closed') {
+      sets.push("service = ''");
+    } else if ('service' in patch) {
+      sets.push('service = @service');
+      vals.service = String(patch.service ?? '').trim().slice(0, 80);
+    }
   }
   // who booked it ('' goes back to Closer Desk's guess)
   if ('bookedBy' in patch) {

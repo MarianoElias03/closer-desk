@@ -3,7 +3,7 @@
   import { page } from '$app/state';
   import Icon from '$lib/components/Icon.svelte';
   import { toast } from '$lib/toast.svelte.js';
-  import { money } from '$lib/fmt.js';
+  import { money, priceSummary } from '$lib/fmt.js';
 
   let { data } = $props();
 
@@ -17,7 +17,10 @@
     f.roles = f.roles.includes(key) ? f.roles.filter((r) => r !== key) : ROLE_OPTS.map((r) => r.key).filter((r) => r === key || f.roles.includes(r));
   }
 
-  const blank = () => ({ name: '', industry: data.offer.industry, price: '', keywords: data.offer.keywords, notes: '', roles: ['sdr', 'closing'] });
+  const blank = () => ({ name: '', industry: data.offer.industry, services: [{ name: '', price: '' }], keywords: data.offer.keywords, notes: '', roles: ['sdr', 'closing'] });
+  // a service row: name and price (price can be left blank)
+  const addService = (f) => (f.services = [...f.services, { name: '', price: '' }]);
+  const dropService = (f, i) => (f.services = f.services.filter((_, j) => j !== i));
   let creating = $state(page.url.searchParams.has('new'));
   let draft = $state(blank());
   let editing = $state(null); // offer id
@@ -59,7 +62,7 @@
 
   function startEdit(o) {
     editing = o.id;
-    form = { name: o.name, industry: o.industry, price: o.price ?? '', keywords: o.keywords, notes: o.notes, roles: [...o.roles] };
+    form = { name: o.name, industry: o.industry, services: o.services.length ? o.services.map((x) => ({ name: x.name, price: x.price ?? '' })) : [{ name: '', price: '' }], keywords: o.keywords, notes: o.notes, roles: [...o.roles] };
   }
   async function save(e, o) {
     e.preventDefault();
@@ -104,12 +107,21 @@
     </div>
     <p class="faint hint">Pick one or more. Each one adds its own tab for this offer.</p>
   </fieldset>
-  <div class="row2">
-    <label class="field">Price (AUD)<input type="number" min="0" step="1" inputmode="decimal" bind:value={f.price} placeholder="Optional" /></label>
-    <label class="field">Calendar keywords
-      <input bind:value={f.keywords} placeholder="GamePlan Call, Discovery Call" />
-    </label>
-  </div>
+  <fieldset class="services">
+    <legend>Services and prices</legend>
+    {#each f.services as s, i}
+      <div class="svc">
+        <input bind:value={s.name} maxlength="80" placeholder={i === 0 ? 'e.g. ADHD assessment' : 'Another service'} aria-label="Service name" />
+        <span class="cur"><span class="faint">$</span><input type="number" min="0" step="1" inputmode="decimal" bind:value={s.price} placeholder="Price" aria-label="Price (AUD)" /></span>
+        <button type="button" class="btn small ghost del" onclick={() => dropService(f, i)} title="Remove this service" aria-label="Remove this service"><Icon name="trash" size={15} /></button>
+      </div>
+    {/each}
+    <button type="button" class="btn small ghost" onclick={() => addService(f)}><Icon name="plus" size={15} />Add a service</button>
+    <p class="faint hint">Each package or service you sell on this offer, with its price in AUD. Leave a price blank if it varies.</p>
+  </fieldset>
+  <label class="field">Calendar keywords
+    <input bind:value={f.keywords} placeholder="GamePlan Call, Discovery Call" />
+  </label>
   <p class="faint hint">Calendar events whose title contains one of the keywords become this offer's calls. Separate them with commas. If two offers share a keyword, new calls go to the offer you have open.</p>
   <label class="field">Notes<textarea bind:value={f.notes} rows="3" placeholder="Pitch, payment plans, who you're dialling for…"></textarea></label>
 {/snippet}
@@ -151,7 +163,7 @@
           <div>
             <h2>{o.name}{#if o.id === data.offer.id}<span class="chip t-blue now">Open now</span>{/if}</h2>
             <p class="muted meta">
-              {[o.roles.map(roleLabel).join(' + '), o.industry || 'No industry set', o.price != null ? money(o.price) : null].filter(Boolean).join(' · ')}
+              {[o.roles.map(roleLabel).join(' + '), o.industry || 'No industry set', priceSummary(o)].filter(Boolean).join(' · ')}
             </p>
           </div>
           <div class="acts">
@@ -164,6 +176,9 @@
           <div><dt>Calls</dt><dd class="num">{c(o.id).calls}</dd></div>
           <div><dt>Dialling days</dt><dd class="num">{c(o.id).sdrDays}</dd></div>
           <div><dt>Closing days</dt><dd class="num">{c(o.id).closeDays}</dd></div>
+          {#if o.services.length}
+            <div class="wide"><dt>Services</dt><dd><ul class="svc-list">{#each o.services as s}<li><span>{s.name}</span><b class="num">{s.price != null ? money(s.price) : 'Price varies'}</b></li>{/each}</ul></dd></div>
+          {/if}
           <div class="wide"><dt>Calendar keywords</dt><dd>{o.keywords || 'None, so only calls you add by hand'}</dd></div>
         </dl>
         {#if o.notes}<p class="notes">{o.notes}</p>{/if}
@@ -192,6 +207,66 @@
 {/if}
 
 <style>
+  .services {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .services legend {
+    padding: 0;
+    margin-bottom: 6px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .svc {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 130px auto;
+    gap: 8px;
+    align-items: center;
+  }
+  .svc input {
+    width: 100%;
+    min-width: 0;
+    font: inherit;
+    font-size: 15px;
+    color: var(--ink);
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: var(--r-ctl);
+    padding: 9px 11px;
+  }
+  .svc input:focus {
+    outline: none;
+    border-color: var(--focus);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent);
+  }
+  .cur {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+  }
+  .del {
+    color: var(--red);
+  }
+  .services > .btn {
+    justify-self: start;
+  }
+  .svc-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 2px;
+  }
+  .svc-list li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    max-width: 420px;
+  }
   .top {
     display: flex;
     flex-wrap: wrap;
