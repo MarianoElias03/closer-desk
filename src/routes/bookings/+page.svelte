@@ -54,10 +54,6 @@
 
   let view = $state('direct');
   const shown = $derived(view === 'guessed' ? guessed : by[view]);
-  // a form notification links here with ?call=: open that call's page
-  $effect(() => {
-    if (data.openCall) goto(`/calls/${encodeURIComponent(data.openCall)}`, { replaceState: true });
-  });
   const toReview = $derived(data.inbox.filter((a) => a.call && a.status === 'new'));
   const unmatched = $derived(data.inbox.filter((a) => !a.call));
   const FORM_TAGS = { not: ['Not qualified', 'red'], check: ['Check on call', 'yellow'], ok: ['Qualified', 'green'] };
@@ -119,7 +115,7 @@
             <div class="ih">
               <strong>{a.call.prospect}</strong>
               <span class="faint small">Call {when(a.call.start)}</span>
-              <a class="btn small" href="/bookings?call={encodeURIComponent(a.call.id)}">Open call</a>
+              <a class="btn small" href="/calls/{encodeURIComponent(a.call.id)}">Open call</a>
             </div>
             <FormAnswers form={a} open={false} />
           </li>

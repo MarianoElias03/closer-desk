@@ -77,7 +77,10 @@ export function renameTeam(userId, teamId, name) {
 
 export function deleteTeam(userId, teamId) {
   if (memberRow(teamId, userId)?.role !== 'owner') throw new Error('Only the team owner can delete it');
-  db.prepare('DELETE FROM teams WHERE id = ?').run(Number(teamId));
+  db.transaction(() => {
+    db.prepare('DELETE FROM call_notes WHERE team_id = ?').run(Number(teamId)); // no foreign key on notes
+    db.prepare('DELETE FROM teams WHERE id = ?').run(Number(teamId));
+  })();
 }
 
 /** A new invite link for the team (the old one stops working). Returns the token. */

@@ -371,7 +371,7 @@ export function setAlertEmail(email) {
 }
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const linkFor = (a) => `${appUrl()}/bookings${a.call ? `?call=${encodeURIComponent(a.call.id)}` : '#forms'}`;
+const linkFor = (a) => (a.call ? `${appUrl()}/calls/${encodeURIComponent(a.call.id)}` : `${appUrl()}/bookings#forms`);
 
 function message(a) {
   const who = a.name || a.call?.prospect || a.email || 'Someone';

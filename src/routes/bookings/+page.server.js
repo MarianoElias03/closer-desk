@@ -10,9 +10,10 @@ export function load({ url, locals }) {
   const o = locals.offer.id;
   const tz = getSettings().timezone;
   const today = dayKey(Date.now(), tz);
-  // ?call= (from a form notification): open that call, in its month
+  // ?call= (older form notifications): that call's page
   const linked = url.searchParams.get('call') ? getCall(url.searchParams.get('call')) : null;
-  const month = /^\d{4}-\d{2}$/.test(url.searchParams.get('m') || '') ? url.searchParams.get('m') : linked ? dayKey(linked.start, tz).slice(0, 7) : today.slice(0, 7);
+  if (linked) redirect(303, `/calls/${encodeURIComponent(linked.id)}`);
+  const month = /^\d{4}-\d{2}$/.test(url.searchParams.get('m') || '') ? url.searchParams.get('m') : today.slice(0, 7);
   const { first, last } = monthBounds(month);
   const calls = callsRange(o, new Date(Date.parse(first) - 864e5).toISOString(), new Date(Date.parse(last) + 2 * 864e5).toISOString()).filter(
     (c) => dayKey(c.start, tz).slice(0, 7) === month
@@ -21,5 +22,5 @@ export function load({ url, locals }) {
   const sdrBooked = locals.offer.roles.includes('sdr') ? sdrRange(o, first, last).reduce((n, d) => n + (d.booked || 0), 0) : null;
   // calls a form with no match could belong to: the last month and the next two
   const pickCalls = callsRange(o, new Date(Date.now() - 30 * 864e5).toISOString(), new Date(Date.now() + 60 * 864e5).toISOString()).map((c) => ({ id: c.id, prospect: c.prospect, start: c.start }));
-  return { month, calls, sdrBooked, recordings: unlinkedRecordings(), inbox: answersInbox(o), pickCalls, openCall: linked && linked.offerId === o ? linked.id : null };
+  return { month, calls, sdrBooked, recordings: unlinkedRecordings(), inbox: answersInbox(o), pickCalls };
 }

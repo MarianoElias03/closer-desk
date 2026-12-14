@@ -111,10 +111,6 @@
     return [...m].sort((a, b) => (a[0] === '-') - (b[0] === '-') || b[1] - a[1]);
   });
 
-  // /closing?open=<id> (from a lead's booked call) opens that call's drawer
-  // old links (?open=<id>) go to the call's page
-  const openParam = page.url.searchParams.get('open');
-  if (openParam) goto(`/calls/${encodeURIComponent(openParam)}`, { replaceState: true });
 
   // add a call that is not on the calendar
   let adding = $state(false);

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { db, asUser, getCall } from './db.js';
+import { db, asUser, getCall, getSettings } from './db.js';
 import { listFiles, getFile } from './callFiles.js';
 import { pushAll } from './push.js';
 
@@ -51,6 +51,17 @@ const isMember = (teamId, userId) => !!db.prepare('SELECT 1 FROM team_members WH
 const base = (origin) => (process.env.APP_URL || process.env.ORIGIN || origin || '').replace(/\/$/, '');
 const firstName = (p) => String(p || '').trim().split(/\s+/)[0] || 'Prospect';
 
+/** Outsiders see "Recording 2.m4a", not the file's own name (it often has the prospect's full name). */
+const safeName = (f, i, n) => `Recording${n > 1 ? ` ${i + 1}` : ''}${(String(f.name).match(/\.[a-z0-9]{1,5}$/i) || [''])[0]}`;
+/** The file to send, named as the viewer is allowed to see it. */
+function viewerFile(callId, fileId) {
+  const f = getFile(callId, fileId);
+  if (!f) return f;
+  const all = listFiles(callId).filter((x) => x.kind !== 'file');
+  const i = all.findIndex((x) => x.id === f.id);
+  return { ...f, name: safeName(f, Math.max(0, i), all.length) };
+}
+
 /** What someone outside the account may see of a call. Runs as the call's owner. */
 function viewerCall(callId, ownerUser, { showName, fileUrl }) {
   return asUser(ownerUser, () => {
@@ -58,9 +69,9 @@ function viewerCall(callId, ownerUser, { showName, fileUrl }) {
     if (!c) return null;
     const files = listFiles(callId)
       .filter((f) => f.kind !== 'file')
-      .map((f) => ({
+      .map((f, i, all) => ({
         id: f.id,
-        name: f.name,
+        name: safeName(f, i, all.length),
         kind: f.kind,
         mime: f.mime,
         size: f.size,
@@ -77,6 +88,7 @@ function viewerCall(callId, ownerUser, { showName, fileUrl }) {
       outcome: c.outcome,
       subOutcome: c.subOutcome,
       review: c.review,
+      tz: getSettings().timezone,
       closer: owner?.name || owner?.username || '',
       files
     };
@@ -156,7 +168,7 @@ export function sharedCall(token) {
 /** A recording of a shared call (only that call's). */
 export function sharedFile(token, fileId) {
   const s = liveShare(token);
-  return s ? asUser(s.user_id, () => getFile(s.call_id, fileId)) : null;
+  return s ? asUser(s.user_id, () => viewerFile(s.call_id, fileId)) : null;
 }
 
 // ---------- team review ----------
@@ -237,7 +249,7 @@ export function teamCall(teamId, callId) {
 }
 export function teamFile(teamId, callId, fileId) {
   const r = teamCallRow(teamId, callId);
-  return r ? asUser(r.user_id, () => getFile(callId, fileId)) : null;
+  return r ? asUser(r.user_id, () => viewerFile(callId, fileId)) : null;
 }
 
 /** A member's note on a call up for review in the team. The call's owner gets a notification. */

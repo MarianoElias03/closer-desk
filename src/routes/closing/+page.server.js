@@ -4,6 +4,8 @@ import { dayKey, monthBounds, shiftMonth } from '$lib/time.js';
 
 export function load({ url, locals }) {
   // Closing is only for offers where you take the calls
+  // old links (?open=<id>) go to the call's page
+  if (url.searchParams.get('open')) redirect(303, `/calls/${encodeURIComponent(url.searchParams.get('open'))}`);
   if (!locals.offer.roles.includes('closing')) redirect(303, '/leads');
   const o = locals.offer.id;
   const tz = getSettings().timezone;

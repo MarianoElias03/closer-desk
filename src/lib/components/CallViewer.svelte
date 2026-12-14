@@ -9,8 +9,8 @@
   // call: { prospect, kind, start, end, outcome, subOutcome, review, closer, files }; notes: [{ fileId, at, ... }]
   let { call, notes = [], onaddnote = null, candelete = () => false, ondeletenote = () => {} } = $props();
   const outcome = $derived(CALL_OUTCOMES.find((o) => o.key === call.outcome));
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const when = $derived(new Date(call.start).toLocaleString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', timeZone: tz }));
+  // in the closer's timezone (the page is drawn on the server, so the viewer's own isn't known yet)
+  const when = $derived(new Date(call.start).toLocaleString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', timeZone: call.tz || 'UTC', timeZoneName: 'short' }));
   const mins = $derived(Math.max(1, Math.round((Date.parse(call.end) - Date.parse(call.start)) / 60000)));
   const loose = $derived(notes.filter((n) => n.fileId == null));
 </script>
