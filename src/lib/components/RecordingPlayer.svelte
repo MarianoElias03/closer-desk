@@ -84,7 +84,12 @@
     el.play().catch(() => {});
   }
   function seek(e) {
-    if (el) el.currentTime = Number(e.currentTarget.value);
+    if (!el) return;
+    const v = Number(e.currentTarget.value);
+    el.currentTime = v;
+    // landing on a dot picks that note
+    const near = dur ? timed.reduce((b, n) => (Math.abs(n.at - v) <= Math.max(2, dur * 0.008) && (!b || Math.abs(n.at - v) < Math.abs(b.at - v)) ? n : b), null) : null;
+    activeId = near ? near.id : null;
   }
   function keys(e) {
     if (e.target.closest('input, textarea, select')) return;
@@ -105,7 +110,21 @@
   let noteText = $state('');
   let noteBusy = $state(false);
   const timed = $derived(notes.filter((n) => n.at != null).sort((a, b) => a.at - b.at));
-  const loose = $derived(notes.filter((n) => n.at == null));
+  // the list: newest first, the one you picked (a dot or a note) on top, three until you ask for all
+  const SHOW = 3;
+  let activeId = $state(null);
+  let showAll = $state(false);
+  const ordered = $derived.by(() => {
+    const byNew = [...notes].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || b.id - a.id);
+    const i = byNew.findIndex((n) => n.id === activeId);
+    if (i > 0) byNew.unshift(...byNew.splice(i, 1));
+    return byNew;
+  });
+  const shown = $derived(showAll ? ordered : ordered.slice(0, SHOW));
+  function pick(n) {
+    activeId = n.id;
+    if (n.at != null) jump(n.at);
+  }
   function startNote() {
     noteAt = Math.round((t || 0) * 10) / 10;
     el?.pause();
@@ -163,7 +182,7 @@
       <input class="bar" type="range" min="0" max={dur || 0} step="0.1" value={t} oninput={seek} aria-label="Position" style:--p="{dur ? (t / dur) * 100 : 0}%" />
       {#if dur}
         {#each timed as n (n.id)}
-          <button class="tick" style:left="{Math.min(100, (n.at / dur) * 100)}%" onclick={() => jump(n.at)} title="{clock(n.at)} {n.author}: {n.text}" aria-label="Note at {clock(n.at)}"></button>
+          <button class="tick" class:on={n.id === activeId} style:left="{Math.min(100, (n.at / dur) * 100)}%" onclick={() => pick(n)} title="{clock(n.at)} {n.author}: {n.text}" aria-label="Note at {clock(n.at)}"></button>
         {/each}
       {/if}
     </span>
@@ -187,21 +206,6 @@
         <button type="button" class="btn small ghost" onclick={() => ((noteAt = null), (noteText = ''))}>Cancel</button>
       </span>
     </form>
-  {/if}
-
-  {#if notes.length}
-    <ul class="notes">
-      {#each [...timed, ...loose] as n (n.id)}
-        <li>
-          {#if n.at != null}<button class="ts num jump" onclick={() => jump(n.at)} title="Play from here">{clock(n.at)}</button>{:else}<span class="ts"></span>{/if}
-          <div class="nb">
-            <span class="who">{n.author}{#if n.team}<span class="faint">&nbsp;· {n.team}</span>{/if}</span>
-            <p>{n.text}</p>
-          </div>
-          {#if candelete(n)}<button class="btn small ghost del" onclick={() => ondeletenote(n)} title="Remove note" aria-label="Remove note"><Icon name="x" size={13} /></button>{/if}
-        </li>
-      {/each}
-    </ul>
   {/if}
 
   {#if tr.status === 'done'}
@@ -229,6 +233,28 @@
     <p class="small"><span class="err">Transcript failed: {tr.error}</span> <button class="btn small" onclick={ontranscribe}>Try again</button></p>
   {:else if transcripts}
     <p class="small"><button class="btn small" onclick={ontranscribe}>Get transcript</button></p>
+  {/if}
+
+  {#if notes.length}
+    <div class="tr-head">
+      <span class="k">Notes <span class="faint num">{notes.length}</span></span>
+    </div>
+    <ul class="notes">
+      {#each shown as n (n.id)}
+        <li class:on={n.id === activeId}>
+          {#if n.at != null}<button class="ts num jump" onclick={() => pick(n)} title="Play from here">{clock(n.at)}</button>{:else}<span class="ts"></span>{/if}
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+          <div class="nb" class:go={n.at != null} onclick={() => n.at != null && pick(n)}>
+            <span class="who">{n.author}{#if n.team}<span class="faint">&nbsp;· {n.team}</span>{/if}</span>
+            <p>{n.text}</p>
+          </div>
+          {#if candelete(n)}<button class="btn small ghost del" onclick={() => ondeletenote(n)} title="Remove note" aria-label="Remove note"><Icon name="x" size={13} /></button>{/if}
+        </li>
+      {/each}
+    </ul>
+    {#if notes.length > SHOW}
+      <button class="btn small ghost more" onclick={() => (showAll = !showAll)}>{showAll ? 'Show fewer' : `Show ${notes.length - SHOW} more`}</button>
+    {/if}
   {/if}
 </div>
 
@@ -329,6 +355,28 @@
   }
   .tick:hover {
     transform: scale(1.3);
+  }
+  .tick.on {
+    z-index: 1;
+    width: 13px;
+    height: 13px;
+    top: -9px;
+    margin-left: -6.5px;
+    background: var(--blue);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 30%, transparent);
+  }
+  .notes li {
+    transition: background 0.2s, box-shadow 0.2s;
+  }
+  .notes li.on {
+    background: color-mix(in srgb, var(--yellow) 45%, var(--yellow-soft));
+    box-shadow: inset 3px 0 0 var(--blue);
+  }
+  .nb.go {
+    cursor: pointer;
+  }
+  .more {
+    justify-self: start;
   }
   .addnote {
     display: inline-flex;

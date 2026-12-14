@@ -74,7 +74,7 @@
     });
   }
   async function add(list) {
-    const picked = [...(list || [])];
+    const picked = [...(list || [])].slice(0, 1);
     if (!picked.length) return;
     const big = picked.find((f) => f.size > 2 * 1024 ** 3);
     if (big) return toast(`${big.name} is over 2 GB. Export it smaller (audio only is plenty).`, 'error');
@@ -144,6 +144,8 @@
         <span class="faint meta num">{u.pct}%</span>
       </div>
     {/each}
+    <!-- a call page is one call, one recording: the drop box only shows until it has one -->
+    {#if !files.length && !uploads.length}
     <button
       class="drop"
       class:over
@@ -156,7 +158,8 @@
       <span><strong>Attach a recording</strong> or drop it here</span>
       <span class="faint small">MP3, M4A, WAV, MP4, MOV and more, up to 2 GB</span>
     </button>
-    <input type="file" multiple accept="audio/*,video/*,.m4a,.mp3,.wav,.mp4,.mov,.txt,.vtt,.pdf" bind:this={picker} onchange={(e) => (add(e.currentTarget.files), (e.currentTarget.value = ''))} hidden />
+    {/if}
+    <input type="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.mp4,.mov,.txt,.vtt,.pdf" bind:this={picker} onchange={(e) => (add(e.currentTarget.files), (e.currentTarget.value = ''))} hidden />
   {/if}
 </section>
 
