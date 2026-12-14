@@ -121,4 +121,27 @@
     font-size: 14px;
     line-height: 1.4;
   }
+  .card :global(.or) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--ink-3);
+    font-size: 13px;
+  }
+  .card :global(.or)::before,
+  .card :global(.or)::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--line-2);
+  }
+  .card :global(.btn.google) {
+    gap: 10px;
+    text-decoration: none;
+    background: var(--raised, #fff);
+    border: 1px solid var(--line);
+  }
+  .card :global(.small) {
+    font-size: 12.5px;
+  }
 </style>

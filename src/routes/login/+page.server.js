@@ -2,6 +2,7 @@ import { redirect } from '@sveltejs/kit';
 import { hasUsers, inviteValid, signupMode } from '$lib/server/auth.js';
 import { turnstileSiteKey } from '$lib/server/authFlow.js';
 import { teamForInvite } from '$lib/server/teams.js';
+import { googleLoginOn } from '$lib/server/googleLogin.js';
 export function load({ locals, url }) {
   const next = url.searchParams.get('next') || '/';
   if (locals.user) redirect(303, next.startsWith('/') && !next.startsWith('//') ? next : '/');
@@ -19,6 +20,8 @@ export function load({ locals, url }) {
     signup: signupMode() === 'open' || !!team,
     team: team ? { name: team.name, token: new URL(next, url.origin).searchParams.get('t') } : null,
     start: url.searchParams.get('mode') === 'signup' || team ? 'signup' : 'signin',
-    turnstile: turnstileSiteKey()
+    turnstile: turnstileSiteKey(),
+    google: googleLoginOn(),
+    googleError: url.searchParams.get('google_error') || ''
   };
 }

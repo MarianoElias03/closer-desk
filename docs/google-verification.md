@@ -41,6 +41,13 @@ GOOGLE_MAIL_SYNC=0
 - `GOOGLE_MAIL_SYNC=0` leaves out reading the inbox. Leave it unset on a private server where only you connect, so you keep email sync.
 - Don't set `GOOGLE_REFRESH_TOKEN` on a public server. That's the server owner's personal calendar.
 
+## Sign in with Google
+
+The same client powers **Continue with Google** on the sign-in and sign-up pages. That only asks for `openid email profile`, which needs no review. While the app is unverified, people may still see Google's warning screen, because the client also lists the send and calendar scopes. The button only shows once the redirect URI ends in `/api/google/callback`.
+
+- If someone signs in with Google and an account already has that confirmed email, the Google sign-in is linked to that account.
+- Otherwise a new account is made, but only when sign-up is open or they came from an invite or team link.
+
 ## 3. Verification (when the domain and home page are final)
 
 Google checks that the domain is yours and that the home page and privacy policy match the app. Do this once the app has its permanent domain and a public home page that explains Closer Desk and links to the privacy policy.

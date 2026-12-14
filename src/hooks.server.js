@@ -16,7 +16,8 @@ startForms();
 // its own token) and signature images (random ids), so email previews can load them
 const OPEN = [
   /^\/(login|join|reset|terms|privacy)\/?$/,
-  /^\/api\/auth\/(login|setup|status|join|signup|forgot|reset)$/,
+  /^\/api\/auth\/(login|setup|status|join|signup|forgot|reset|google)$/,
+  /^\/api\/google\/callback$/,
   /^\/mcp\/?$/,
   /^\/api\/mail-images\/[a-f0-9]{24}$/
 ];
