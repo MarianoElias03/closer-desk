@@ -7,7 +7,7 @@
   import { CALL_OUTCOMES } from '$lib/stats.js';
 
   // call: { prospect, kind, start, end, outcome, subOutcome, review, closer, files }; notes: [{ fileId, at, ... }]
-  let { call, notes = [], onaddnote = null, candelete = () => false, ondeletenote = () => {} } = $props();
+  let { call, notes = [], onaddnote = null, candelete = () => false, ondeletenote = () => {}, askName = false } = $props();
   const outcome = $derived(CALL_OUTCOMES.find((o) => o.key === call.outcome));
   // in the closer's timezone (the page is drawn on the server, so the viewer's own isn't known yet)
   const when = $derived(new Date(call.start).toLocaleString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', timeZone: call.tz || 'UTC', timeZoneName: 'short' }));
@@ -28,7 +28,7 @@
   {#each call.files as f (f.id)}
     <section class="panel">
       {#if call.files.length > 1}<h2 class="fname">{f.name}</h2>{/if}
-      <RecordingPlayer {f} notes={notes.filter((n) => n.fileId === f.id)} onaddnote={onaddnote && ((at, text) => onaddnote(f.id, at, text))} {candelete} {ondeletenote} />
+      <RecordingPlayer {f} notes={notes.filter((n) => n.fileId === f.id)} onaddnote={onaddnote && ((at, text, name) => onaddnote(f.id, at, text, name))} {candelete} {ondeletenote} {askName} />
     </section>
   {/each}
 {:else}

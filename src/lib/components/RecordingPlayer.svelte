@@ -9,7 +9,17 @@
   // notes: [{ id, at, text, author, team }] on this recording, shown on the bar and listed underneath
   // onaddnote(at, text): lets you add a note at the moment you're on (returns true when saved)
   // candelete(note) / ondeletenote(note): who may remove which note
-  let { f, transcripts = false, ontranscribe = () => {}, notes = [], onaddnote = null, candelete = () => false, ondeletenote = () => {} } = $props();
+  // askName: a guest with no screen name yet; the note box asks for one, and onaddnote gets it as a third argument
+  let { f, transcripts = false, ontranscribe = () => {}, notes = [], onaddnote = null, candelete = () => false, ondeletenote = () => {}, askName = false } = $props();
+
+  // each person's notes get their own colour: light enough for black text, with a stronger dot on the bar
+  const HUES = [48, 205, 140, 280, 18, 330, 175, 95, 235, 0];
+  function hueOf(n) {
+    const k = n.guest ? `g:${String(n.author).toLowerCase()}` : `u:${n.userId}`;
+    let h = 0;
+    for (const ch of k) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return HUES[h % HUES.length];
+  }
 
   const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5];
   const KEY = 'closerDesk.playbackSpeed';
@@ -109,6 +119,7 @@
   let noteAt = $state(null);
   let noteText = $state('');
   let noteBusy = $state(false);
+  let guestName = $state('');
   const timed = $derived(notes.filter((n) => n.at != null).sort((a, b) => a.at - b.at));
   // the list: newest first, the one you picked (a dot or a note) on top, three until you ask for all
   const SHOW = 3;
@@ -131,9 +142,9 @@
   }
   async function saveNote(e) {
     e.preventDefault();
-    if (!noteText.trim() || noteBusy) return;
+    if (!noteText.trim() || noteBusy || (askName && !guestName.trim())) return;
     noteBusy = true;
-    const ok = await onaddnote(noteAt, noteText.trim());
+    const ok = await onaddnote(noteAt, noteText.trim(), askName ? guestName.trim() : undefined);
     noteBusy = false;
     if (ok) (noteText = ''), (noteAt = null);
   }
@@ -182,7 +193,7 @@
       <input class="bar" type="range" min="0" max={dur || 0} step="0.1" value={t} oninput={seek} aria-label="Position" style:--p="{dur ? (t / dur) * 100 : 0}%" />
       {#if dur}
         {#each timed as n (n.id)}
-          <button class="tick" class:on={n.id === activeId} style:left="{Math.min(100, (n.at / dur) * 100)}%" onclick={() => pick(n)} title="{clock(n.at)} {n.author}: {n.text}" aria-label="Note at {clock(n.at)}"></button>
+          <button class="tick" class:on={n.id === activeId} style:--h={hueOf(n)} style:left="{Math.min(100, (n.at / dur) * 100)}%" onclick={() => pick(n)} title="{clock(n.at)} {n.author}: {n.text}" aria-label="Note at {clock(n.at)}"></button>
         {/each}
       {/if}
     </span>
@@ -197,12 +208,19 @@
 
   {#if noteAt != null}
     <form class="composer" onsubmit={saveNote}>
+      {#if askName}
+        <label class="gname">
+          <span>Your screen name <span class="faint">(shown next to your notes)</span></span>
+          <!-- svelte-ignore a11y_autofocus -->
+          <input bind:value={guestName} maxlength="40" placeholder="e.g. Jay" required autofocus autocomplete="nickname" />
+        </label>
+      {/if}
       <span class="ts num">{clock(noteAt)}</span>
       <!-- svelte-ignore a11y_autofocus -->
-      <textarea bind:value={noteText} rows="2" maxlength="2000" placeholder="What happened here? What should they say instead?" autofocus
+      <textarea bind:value={noteText} rows="2" maxlength="2000" placeholder="What happened here? What should they say instead?" autofocus={!askName}
         onkeydown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && saveNote(e)}></textarea>
       <span class="cacts">
-        <button class="btn small primary" disabled={noteBusy || !noteText.trim()}>Save note</button>
+        <button class="btn small primary" disabled={noteBusy || !noteText.trim() || (askName && !guestName.trim())}>Save note</button>
         <button type="button" class="btn small ghost" onclick={() => ((noteAt = null), (noteText = ''))}>Cancel</button>
       </span>
     </form>
@@ -241,7 +259,7 @@
     </div>
     <ul class="notes">
       {#each shown as n (n.id)}
-        <li class:on={n.id === activeId}>
+        <li class:on={n.id === activeId} style:--h={hueOf(n)}>
           {#if n.at != null}<button class="ts num jump" onclick={() => pick(n)} title="Play from here">{clock(n.at)}</button>{:else}<span class="ts"></span>{/if}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <div class="nb" class:go={n.at != null} onclick={() => n.at != null && pick(n)}>
@@ -350,7 +368,7 @@
     padding: 0;
     border: 2px solid var(--raised, #fff);
     border-radius: 50%;
-    background: var(--yellow);
+    background: hsl(var(--h, 48) 80% 48%);
     cursor: pointer;
   }
   .tick:hover {
@@ -358,19 +376,19 @@
   }
   .tick.on {
     z-index: 1;
-    width: 13px;
-    height: 13px;
-    top: -9px;
-    margin-left: -6.5px;
-    background: var(--blue);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 30%, transparent);
+    width: 14px;
+    height: 14px;
+    top: -10px;
+    margin-left: -7px;
+    border-color: var(--ink);
+    box-shadow: 0 0 0 3px hsl(var(--h, 48) 80% 48% / 0.35);
   }
   .notes li {
     transition: background 0.2s, box-shadow 0.2s;
   }
   .notes li.on {
-    background: color-mix(in srgb, var(--yellow) 45%, var(--yellow-soft));
-    box-shadow: inset 3px 0 0 var(--blue);
+    background: hsl(var(--h, 48) 90% 84%);
+    box-shadow: inset 4px 0 0 hsl(var(--h, 48) 80% 40%), 0 0 0 1.5px hsl(var(--h, 48) 80% 40%);
   }
   .nb.go {
     cursor: pointer;
@@ -390,6 +408,18 @@
     padding: 10px;
     border: 1px solid var(--blue);
     border-radius: 10px;
+  }
+  .gname {
+    grid-column: 1 / -1;
+    display: grid;
+    gap: 4px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .gname input {
+    font: inherit;
+    font-weight: 400;
+    max-width: 280px;
   }
   .composer textarea {
     width: 100%;
@@ -416,7 +446,8 @@
     align-items: flex-start;
     padding: 8px 10px;
     border-radius: 10px;
-    background: var(--yellow-soft);
+    background: hsl(var(--h, 48) 90% 92%);
+    color: #111;
   }
   .jump {
     border: 0;

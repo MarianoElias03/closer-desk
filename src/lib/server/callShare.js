@@ -45,6 +45,14 @@ CREATE TABLE IF NOT EXISTS call_notes (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS call_notes_call ON call_notes(call_id);`);
+// a link is for one recording (file_id); guests on a link can leave notes under a screen name
+const colsOf = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
+if (!colsOf('call_shares').includes('file_id')) {
+  db.exec('ALTER TABLE call_shares ADD COLUMN file_id INTEGER');
+  // links made before this were for the whole call: they now show its first recording
+  db.exec(`UPDATE call_shares SET file_id = (SELECT min(f.id) FROM call_files f WHERE f.call_id = call_shares.call_id) WHERE file_id IS NULL`);
+}
+if (!colsOf('call_notes').includes('guest_name')) db.exec('ALTER TABLE call_notes ADD COLUMN guest_name TEXT');
 
 const now = () => new Date().toISOString();
 const isMember = (teamId, userId) => !!db.prepare('SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?').get(Number(teamId), Number(userId));
@@ -63,12 +71,12 @@ function viewerFile(callId, fileId) {
 }
 
 /** What someone outside the account may see of a call. Runs as the call's owner. */
-function viewerCall(callId, ownerUser, { showName, fileUrl }) {
+function viewerCall(callId, ownerUser, { showName, fileUrl, onlyFile = null }) {
   return asUser(ownerUser, () => {
     const c = getCall(callId);
     if (!c) return null;
     const files = listFiles(callId)
-      .filter((f) => f.kind !== 'file')
+      .filter((f) => f.kind !== 'file' && (onlyFile == null || f.id === onlyFile))
       .map((f, i, all) => ({
         id: f.id,
         name: safeName(f, i, all.length),
@@ -99,7 +107,7 @@ const ownerOf = (callId) =>
   db.prepare('SELECT o.user_id FROM calls c JOIN offers o ON o.id = c.offer_id WHERE c.id = ?').get(String(callId))?.user_id ?? null;
 
 // ---------- notes ----------
-const noteShape = (r) => ({ id: r.id, fileId: r.file_id, teamId: r.team_id, team: r.team_name || null, userId: r.user_id, author: r.author || 'Someone', at: r.at_sec, text: r.text, createdAt: r.created_at });
+const noteShape = (r) => ({ id: r.id, fileId: r.file_id, teamId: r.team_id, team: r.team_name || null, userId: r.guest_name ? null : r.user_id, guest: !!r.guest_name, author: r.guest_name || r.author || 'Someone', at: r.at_sec, text: r.text, createdAt: r.created_at });
 const NOTE_SELECT = `SELECT n.*, coalesce(nullif(u.name, ''), u.username) AS author, t.name AS team_name
   FROM call_notes n LEFT JOIN users u ON u.id = n.user_id LEFT JOIN teams t ON t.id = n.team_id`;
 
@@ -112,14 +120,14 @@ export function notesFor(callId, team) {
     .map(noteShape);
 }
 
-function addNote({ callId, fileId, teamId, userId, at, text }) {
+function addNote({ callId, fileId, teamId, userId, at, text, guestName = null }) {
   text = String(text || '').trim().slice(0, 2000);
   if (!text) throw new Error('Write the note first');
   if (fileId != null && !db.prepare('SELECT 1 FROM call_files WHERE id = ? AND call_id = ?').get(Number(fileId), String(callId))) throw new Error('That recording is not on this call');
   const sec = at == null || at === '' || !Number.isFinite(Number(at)) ? null : Math.max(0, Math.round(Number(at) * 10) / 10);
   const id = db
-    .prepare('INSERT INTO call_notes(call_id, file_id, team_id, user_id, at_sec, text, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)')
-    .run(String(callId), fileId == null ? null : Number(fileId), teamId ?? null, Number(userId), sec, text, now()).lastInsertRowid;
+    .prepare('INSERT INTO call_notes(call_id, file_id, team_id, user_id, at_sec, text, created_at, guest_name) VALUES(?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(String(callId), fileId == null ? null : Number(fileId), teamId ?? null, Number(userId), sec, text, now(), guestName).lastInsertRowid;
   return noteShape(db.prepare(`${NOTE_SELECT} WHERE n.id = ?`).get(id));
 }
 
@@ -132,21 +140,26 @@ export function removeOwnerNote(callId, noteId) {
 }
 
 // ---------- share links ----------
-export function shareFor(callId, origin) {
-  const r = db.prepare('SELECT * FROM call_shares WHERE call_id = ? ORDER BY created_at DESC LIMIT 1').get(String(callId));
+// One link per recording. fileId must be a recording on the call (the API checks).
+export function shareFor(callId, origin, fileId) {
+  const r = db.prepare('SELECT * FROM call_shares WHERE call_id = ? AND file_id IS ? ORDER BY created_at DESC LIMIT 1').get(String(callId), fileId == null ? null : Number(fileId));
   return r ? { url: `${base(origin)}/s/${r.token}`, showName: !!r.show_name, createdAt: r.created_at, views: r.views, lastView: r.last_view } : null;
 }
-/** A new link for the call (the old one stops working). */
-export function makeShare(callId, userId, { showName = false } = {}, origin) {
+/** A new link for the recording (its old one stops working). */
+export function makeShare(callId, userId, { showName = false, fileId = null } = {}, origin) {
   const token = randomBytes(18).toString('base64url');
+  const f = fileId == null ? null : Number(fileId);
   db.transaction(() => {
-    db.prepare('DELETE FROM call_shares WHERE call_id = ?').run(String(callId));
-    db.prepare('INSERT INTO call_shares(token, call_id, user_id, show_name, created_at) VALUES(?, ?, ?, ?, ?)').run(token, String(callId), Number(userId), showName ? 1 : 0, now());
+    db.prepare('DELETE FROM call_shares WHERE call_id = ? AND file_id IS ?').run(String(callId), f);
+    db.prepare('INSERT INTO call_shares(token, call_id, user_id, show_name, created_at, file_id) VALUES(?, ?, ?, ?, ?, ?)').run(token, String(callId), Number(userId), showName ? 1 : 0, now(), f);
   })();
-  return shareFor(callId, origin);
+  return shareFor(callId, origin, f);
 }
-export const setShareName = (callId, showName) => db.prepare('UPDATE call_shares SET show_name = ? WHERE call_id = ?').run(showName ? 1 : 0, String(callId)).changes;
-export const stopShare = (callId) => db.prepare('DELETE FROM call_shares WHERE call_id = ?').run(String(callId)).changes;
+export const setShareName = (callId, showName, fileId) =>
+  db.prepare('UPDATE call_shares SET show_name = ? WHERE call_id = ? AND file_id IS ?').run(showName ? 1 : 0, String(callId), fileId == null ? null : Number(fileId)).changes;
+export const stopShare = (callId, fileId) => db.prepare('DELETE FROM call_shares WHERE call_id = ? AND file_id IS ?').run(String(callId), fileId == null ? null : Number(fileId)).changes;
+/** The recording is on this call (and is something you can play). */
+export const fileOnCall = (callId, fileId) => fileId != null && !!db.prepare('SELECT 1 FROM call_files WHERE id = ? AND call_id = ?').get(Number(fileId), String(callId));
 
 const shareRow = (token) => (/^[\w-]{20,40}$/.test(String(token || '')) ? db.prepare('SELECT * FROM call_shares WHERE token = ?').get(String(token)) : null);
 /** The shared call, or null when the link is wrong, stopped, or its owner can no longer use the app. */
@@ -160,15 +173,30 @@ function liveShare(token) {
 export function sharedCall(token) {
   const s = liveShare(token);
   if (!s) return null;
-  const call = viewerCall(s.call_id, s.user_id, { showName: !!s.show_name, fileUrl: (id) => `/api/s/${s.token}/files/${id}` });
+  const call = viewerCall(s.call_id, s.user_id, { showName: !!s.show_name, fileUrl: (id) => `/api/s/${s.token}/files/${id}`, onlyFile: s.file_id });
   if (!call) return null;
   db.prepare('UPDATE call_shares SET views = views + 1, last_view = ? WHERE token = ?').run(now(), s.token);
-  return { call, notes: notesFor(s.call_id, null) };
+  // only this recording's notes (and any on the call as a whole)
+  return { call, notes: notesFor(s.call_id, null).filter((n) => n.fileId == null || s.file_id == null || n.fileId === s.file_id) };
+}
+/** A guest's note on a shared recording, under the screen name they picked. The owner gets a notification. */
+export function addGuestNote(token, b) {
+  const s = liveShare(token);
+  if (!s) throw new Error('This link has stopped working');
+  const name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!name) throw new Error('Pick a screen name first');
+  const fileId = s.file_id ?? (b.fileId == null ? null : Number(b.fileId));
+  if (s.file_id != null && b.fileId != null && Number(b.fileId) !== s.file_id) throw new Error('That recording is not on this link');
+  const n = addNote({ callId: s.call_id, userId: 0, fileId, teamId: null, at: b.at, text: b.text, guestName: name });
+  const at = n.at == null ? '' : ` at ${Math.floor(n.at / 60)}:${String(Math.floor(n.at % 60)).padStart(2, '0')}`;
+  asUser(s.user_id, () => pushAll({ title: `${name} left a note${at}`, body: `On your shared call: ${n.text.slice(0, 140)}`, url: `/calls/${encodeURIComponent(s.call_id)}`, tag: `note-${s.call_id}` })).catch(() => {});
+  return n;
 }
 /** A recording of a shared call (only that call's). */
 export function sharedFile(token, fileId) {
   const s = liveShare(token);
-  return s ? asUser(s.user_id, () => viewerFile(s.call_id, fileId)) : null;
+  if (!s || (s.file_id != null && Number(fileId) !== s.file_id)) return null;
+  return asUser(s.user_id, () => viewerFile(s.call_id, fileId));
 }
 
 // ---------- team review ----------

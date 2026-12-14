@@ -44,11 +44,14 @@
   // ---- share link ----
   let busy = $state(false);
   let showName = $state(data.share?.showName ?? false);
+  $effect(() => {
+    showName = data.share?.showName ?? false; // another recording's link
+  });
   async function share(action) {
     if (action === 'make' && data.share && !confirm('Make a new link? The old one stops working.')) return;
     if (action === 'stop' && !confirm('Stop the link? Anyone who has it can no longer open the call.')) return;
     busy = true;
-    const j = await post('share', { action, showName });
+    const j = await post('share', { action, showName, fileId: data.fileId });
     busy = false;
     if (!j) return;
     await invalidateAll();
@@ -125,7 +128,7 @@
           {/each}
         </ul>
       {/if}
-      <p class="faint small hint">Press <b>Note</b> while it plays to mark a moment. Notes show as yellow dots on the bar; anyone you share it with sees them.</p>
+      <p class="faint small hint">Press <b>Note</b> while it plays to mark a moment. Notes show as dots on the bar, a colour for each person; anyone you share it with sees them and can add their own.</p>
     </section>
 
     {#if call.review}
@@ -148,8 +151,8 @@
       </section>
     {/if}
     <section class="panel">
-      <h2><Icon name="link" size={17} /> Share link</h2>
-      <p class="faint small">Anyone with the link can play the recordings and read the transcript, review and notes. No account needed. They never see contact details, form answers, cash or your call notes.</p>
+      <h2><Icon name="link" size={17} /> Share link{#if call.files > 1}<span class="faint small">&nbsp;· Recording {rec}</span>{/if}</h2>
+      <p class="faint small">Anyone with the link can play this recording and read its transcript, the review and the notes, and leave notes of their own under a screen name. No account needed. They never see your other recordings, contact details, form answers, cash or your call notes.</p>
       {#if !hasMedia && !call.review}<p class="small warn">Attach a recording first, there's nothing to listen to yet.</p>{/if}
       {#if data.share}
         <p class="linkbox"><code>{data.share.url}</code><button class="btn small" onclick={() => copy(data.share.url)}>Copy</button></p>
