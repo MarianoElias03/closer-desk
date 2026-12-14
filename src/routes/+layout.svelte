@@ -21,6 +21,7 @@
     { href: '/bookings', label: 'Bookings', short: 'Booked', icon: 'split', role: 'closing' },
     { href: '/flow', label: 'Closer flow', short: 'Flow', icon: 'layers', role: 'closing' },
     { href: '/calendar', label: 'Calendar', icon: 'calendar' },
+    { href: '/teams', label: 'Teams', icon: 'trophy' },
     { href: '/overall', label: 'Overall', icon: 'chart', all: true },
     { href: '/overall/calendar', label: 'Calendar', icon: 'calendar', all: true },
     { href: '/automations', label: 'Automations', short: 'Auto', icon: 'bolt' },

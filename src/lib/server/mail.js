@@ -41,6 +41,21 @@ const mine = (email) => !!db.prepare(`SELECT 1 FROM mail_accounts WHERE email = 
 const env = process.env;
 const redirect = () => env.GOOGLE_REDIRECT_URI || '';
 export const mailReady = () => Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && redirect());
+/** Google sends people straight back to Closer Desk (one click), instead of the copy-and-paste way. */
+export const CALLBACK_PATH = '/api/google/callback';
+export const oneClick = () => {
+  try {
+    return new URL(redirect()).pathname === CALLBACK_PATH;
+  } catch {
+    return false;
+  }
+};
+/**
+ * Reading mail (to put emails with leads on their history) is a "restricted" Google permission: an app
+ * other people use needs a paid security assessment to have it. GOOGLE_MAIL_SYNC=0 asks for sending and
+ * the calendar only (both "sensitive": a free review); on by default for a private server.
+ */
+export const mailSyncAllowed = () => env.GOOGLE_MAIL_SYNC !== '0';
 
 export const mailAccounts = () =>
   db.prepare(`SELECT email, name, added_at, scopes, signature, synced_at, sync_error FROM mail_accounts WHERE ${ownRows()} ORDER BY added_at`).all().map((r) => ({ email: r.email, name: r.name, addedAt: r.added_at, calendar: r.scopes.includes(CAL_SCOPE), signature: r.signature, canReadSignature: r.scopes.includes(SIG_SCOPE) || r.scopes.includes(READ_SCOPE), canRead: r.scopes.includes(READ_SCOPE), syncedAt: r.synced_at, syncError: r.sync_error }));
@@ -49,12 +64,12 @@ export const calendarAccounts = () => mailAccounts().filter((a) => a.calendar);
 export const removeMailAccount = (email) => db.prepare(`DELETE FROM mail_accounts WHERE email = ? AND ${ownRows()}`).run(String(email)).changes;
 
 // one-time "state" values so a pasted code is one we asked for (kept in memory for 15 minutes)
-const states = new Map();
+const states = new Map(); // state -> { at, user }
 
 export function connectUrl(hint = '') {
   if (!mailReady()) throw new Error('Sending email needs GOOGLE_REDIRECT_URI on the server (the return address registered on your Google OAuth client)');
   const state = randomBytes(12).toString('hex');
-  states.set(state, Date.now());
+  states.set(state, { at: Date.now(), user: currentUser() });
   const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   u.search = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID,
@@ -63,7 +78,7 @@ export function connectUrl(hint = '') {
     access_type: 'offline',
     prompt: 'consent',
     include_granted_scopes: 'false',
-    scope: `openid email profile https://www.googleapis.com/auth/gmail.send ${READ_SCOPE} ${CAL_SCOPE}`,
+    scope: `openid email profile https://www.googleapis.com/auth/gmail.send ${mailSyncAllowed() ? `${READ_SCOPE} ` : ''}${CAL_SCOPE}`,
     state,
     ...(hint ? { login_hint: hint } : {})
   });
@@ -83,8 +98,9 @@ export async function finishConnect(pasted) {
   }
   if (!code) throw new Error('Paste the whole address Google sent you to (it has code= in it)');
   if (state) {
-    const at = states.get(state);
-    if (!at || Date.now() - at > 15 * 60_000) throw new Error('That sign-in has expired. Start again.');
+    const st = states.get(state);
+    if (!st || Date.now() - st.at > 15 * 60_000) throw new Error('That sign-in has expired. Start again.');
+    if (st.user != null && currentUser() != null && st.user !== currentUser()) throw new Error('That sign-in was started by another account. Start again.');
     states.delete(state);
   }
   const r = await fetch('https://oauth2.googleapis.com/token', {

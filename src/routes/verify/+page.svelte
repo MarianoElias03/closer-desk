@@ -20,7 +20,7 @@
     busy = true;
     try {
       await post({ code });
-      location.href = data.signup ? '/settings' : '/settings#account';
+      location.href = data.next || (data.signup ? '/settings' : '/settings#account');
     } catch (e) {
       err = e.message;
       busy = false;

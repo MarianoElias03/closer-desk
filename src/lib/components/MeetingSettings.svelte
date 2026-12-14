@@ -76,6 +76,8 @@
   async function startConnect() {
     try {
       const { url } = await mailAct({ action: 'start', hint: hint.trim() });
+      // one-click: Google brings you back to Settings by itself
+      if (mail.oneClick) return void (location.href = url);
       window.open(url, '_blank', 'noopener');
       connecting = true;
     } catch (e) {
@@ -119,6 +121,11 @@
     guests = b.guests;
     loadMail();
     loadCal();
+    // back from "Connect Google" (one-click): say how it went, then tidy the address
+    const q = new URLSearchParams(location.search);
+    if (q.get('google_connected')) toast(`${q.get('google_connected')} connected${q.get('no_calendar') ? ". Calendar access wasn't ticked, so it can only send email" : ''}`);
+    if (q.get('google_error')) toast(q.get('google_error'), 'error');
+    if (q.has('google_connected') || q.has('google_error')) history.replaceState(history.state, '', location.pathname + location.hash);
   });
 
   async function saveZoom(e) {
@@ -189,7 +196,7 @@
 
 <section class="panel settings-card" id="email">
   <h2>Email accounts</h2>
-  <p class="muted">Accounts Closer Desk can send from, like the pre-call info before a booked call. Each one can send mail, put booked calls on its calendar and check it for clashes, and sync your emails with leads (sent or received anywhere) onto their history every two minutes.</p>
+  <p class="muted">Google accounts Closer Desk can send from, like the pre-call info before a booked call. Each one can send mail, put booked calls on its calendar and check it for clashes{#if mail?.mailSync !== false}, and sync your emails with leads (sent or received anywhere) onto their history every two minutes{/if}.</p>
   {#if mail}
     <ul class="gl">
       {#each mail.accounts as a}
@@ -211,7 +218,7 @@
       {/each}
     </ul>
     {#if !mail.ready}
-      <p class="warn">The server needs GOOGLE_REDIRECT_URI set before an account can be connected.</p>
+      <p class="warn">Connecting Google accounts isn't set up on this server yet.</p>
     {:else if !connecting}
       <div class="gf">
         <input bind:value={hint} placeholder="The email to send from, e.g. you@company.com" inputmode="email" aria-label="Email to connect" />

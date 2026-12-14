@@ -2,6 +2,7 @@ import { json, error } from '@sveltejs/kit';
 import { createAccount, startSession, allow, COOKIE, cookieOpts } from '$lib/server/auth.js';
 import { clientIp, humanCheck, sendCode } from '$lib/server/authFlow.js';
 import { logError } from '$lib/server/admin.js';
+import { teamForInvite, joinTeam } from '$lib/server/teams.js';
 
 // Make an account (open sign-up, or with an invite link), sign in, and email the code that confirms it.
 export async function POST(event) {
@@ -13,7 +14,10 @@ export async function POST(event) {
   if (!(await humanCheck(b.turnstile, ip))) error(400, "We couldn't check you're a person. Reload the page and try again.");
   let id;
   try {
-    id = createAccount({ name: b.name, email: b.email, password: b.password, invite: b.invite || null });
+    // a team's invite link also lets someone make an account, and they join the team straight away
+    const team = b.team ? teamForInvite(b.team) : null;
+    id = createAccount({ name: b.name, email: b.email, password: b.password, invite: b.invite || null, viaTeam: !!team });
+    if (team) joinTeam(id, b.team);
   } catch (e) {
     error(400, e.message);
   }

@@ -46,8 +46,8 @@
         await post('/api/auth/setup', { username, password });
         go('/');
       } else if (mode === 'signup') {
-        await post('/api/auth/signup', { name, email, password, terms, invite: data.invite?.token, turnstile: human });
-        go('/verify');
+        await post('/api/auth/signup', { name, email, password, terms, invite: data.invite?.token, team: data.team?.token, turnstile: human });
+        go(data.team ? `/verify?next=${encodeURIComponent('/teams')}` : '/verify');
       } else {
         await post('/api/auth/forgot', { email, turnstile: human });
         sent = true;
@@ -72,8 +72,12 @@
     <h1>Create your account</h1>
     <p class="muted">This is a new Closer Desk. The first account is the admin: pick the username and password you'll sign in with.</p>
   {:else if mode === 'signup'}
-    <h1>{joining ? 'Join Closer Desk' : 'Create your account'}</h1>
-    <p class="muted">Track your dials, bookings and closes across every offer you work. Your leads and calls are yours alone.</p>
+    <h1>{joining ? 'Join Closer Desk' : data.team ? `Join ${data.team.name}` : 'Create your account'}</h1>
+    <p class="muted">
+      {data.team
+        ? `Make your Closer Desk account to join ${data.team.name} on Closer Desk. Your leads and calls stay yours; the team sees your totals on its leaderboard.`
+        : 'Track your dials, bookings and closes across every offer you work. Your leads and calls are yours alone.'}
+    </p>
   {:else if mode === 'forgot'}
     <h1>Forgot your password?</h1>
     <p class="muted">Enter the email on your account and we'll send you a link to choose a new one.</p>

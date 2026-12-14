@@ -1,10 +1,10 @@
 import { json, error } from '@sveltejs/kit';
-import { mailAccounts, mailReady, connectUrl, finishConnect, removeMailAccount, refreshSignature, setSignature } from '$lib/server/mail.js';
+import { mailAccounts, mailReady, connectUrl, finishConnect, removeMailAccount, refreshSignature, setSignature, oneClick, mailSyncAllowed } from '$lib/server/mail.js';
 import { syncMail } from '$lib/server/mailSync.js';
 import { precallVideo, setPrecallVideo } from '$lib/server/precall.js';
 // email accounts you can send from, and the pre-call video
 import { offersUsing } from '$lib/server/calendars.js';
-export const GET = () => json({ ready: mailReady(), accounts: mailAccounts().map((a) => ({ ...a, usedBy: offersUsing(a.email).map((o) => o.name) })), video: precallVideo() });
+export const GET = () => json({ ready: mailReady(), oneClick: oneClick(), mailSync: mailSyncAllowed(), accounts: mailAccounts().map((a) => ({ ...a, usedBy: offersUsing(a.email).map((o) => o.name) })), video: precallVideo() });
 export async function POST({ request }) {
   const b = await request.json().catch(() => ({}));
   try {

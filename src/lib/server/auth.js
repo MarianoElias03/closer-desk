@@ -321,13 +321,13 @@ function usernameFor(email) {
  * A new account from the sign-up form (or an invite). It can't be used until the email is confirmed
  * with the code we send. An unconfirmed sign-up older than a day doesn't block the address.
  */
-export function createAccount({ name, email, password, invite }) {
+export function createAccount({ name, email, password, invite, viaTeam = false }) {
   return db.transaction(() => {
     let inv = null;
     if (invite) {
       inv = openInvite(invite);
       if (!inv) throw new Error('That invite link has expired or was already used. Ask for a new one.');
-    } else if (signupMode() !== 'open') throw new Error(signupMode() === 'invite' ? 'Sign-up is by invite only right now.' : 'Sign-up is closed right now.');
+    } else if (!viaTeam && signupMode() !== 'open') throw new Error(signupMode() === 'invite' ? 'Sign-up is by invite only right now.' : 'Sign-up is closed right now.');
     const e = cleanEmail(email);
     const pw = cleanPassword(password);
     const nm = String(name || '').trim().slice(0, 60);

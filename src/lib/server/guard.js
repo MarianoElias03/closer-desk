@@ -1,4 +1,5 @@
-import { db, ownOffers, ownRows, getCall, getOffer } from './db.js';
+import { db, ownOffers, ownRows, getCall, getOffer, currentUser } from './db.js';
+import { isMember } from './teams.js';
 
 /**
  * Every route with an id in its path names here how to check that id belongs to the signed-in user.
@@ -37,6 +38,9 @@ export const CHECKS = {
   '/api/offers/[id]': (p) => !!getOffer(p.id),
   '/api/offers/[id]/open': (p) => !!getOffer(p.id),
   '/leads/[id]': (p) => lead(p.id),
+  // teams: members only (whose numbers are shared is decided inside)
+  '/teams/[id]': (p) => isMember(p.id, currentUser()),
+  '/api/teams/[id]': (p) => isMember(p.id, currentUser()),
   // admin pages check the admin flag themselves
   '/admin/users/[id]': () => true,
   '/api/admin/users/[id]': () => true,
