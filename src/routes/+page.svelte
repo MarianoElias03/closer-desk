@@ -5,13 +5,12 @@
   import Stat from '$lib/components/Stat.svelte';
   import StackBar from '$lib/components/StackBar.svelte';
   import CallRow from '$lib/components/CallRow.svelte';
-  import CallDrawer from '$lib/components/CallDrawer.svelte';
   import DmPad from '$lib/components/DmPad.svelte';
   import { SDR_OUTCOMES, sdrSummary, closeSummary, dmSummary, sdrTotal, sdrSpoken } from '$lib/stats.js';
   import { pct, money, num, dayLabel, monthLabel } from '$lib/fmt.js';
   import { dayKey } from '$lib/time.js';
   import { toast } from '$lib/toast.svelte.js';
-  import { invalidateAll } from '$app/navigation';
+  import { invalidateAll, goto } from '$app/navigation';
 
   let { data } = $props();
   const tz = $derived(data.tz);
@@ -56,7 +55,7 @@
     toast(`Removed one ${SDR_OUTCOMES.find((o) => o.key === key).label.toLowerCase()}`);
   }
   function onkey(e) {
-    if (!has('sdr') || open || e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!has('sdr') || e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
     const i = Number(e.key) - 1;
     if (i >= 0 && i < SDR_OUTCOMES.length) {
       e.preventDefault();
@@ -77,9 +76,6 @@
   const has = (role) => data.offer.roles.includes(role);
 
   const nextCall = $derived(data.calls.find((c) => new Date(c.end) > new Date()));
-  let open = $state(null);
-  // keep drawer data fresh after invalidation
-  const openCall = $derived(open ? [...data.calls, ...data.upcoming, ...data.needsOutcome].find((c) => c.id === open.id) || open : null);
 
   const hour = Number(new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Brisbane', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
   const greeting = hour < 12 ? 'Morning' : hour < 17 ? 'Afternoon' : 'Evening';
@@ -149,7 +145,7 @@
       <div class="list">
         {#each data.calls as c (c.id)}
           <div animate:flip={{ duration: 250 }}>
-            <CallRow call={c} {tz} onopen={(x) => (open = x)} next={nextCall?.id === c.id} />
+            <CallRow call={c} {tz} onopen={(x) => goto(`/calls/${encodeURIComponent(x.id)}`)} next={nextCall?.id === c.id} />
           </div>
         {/each}
       </div>
@@ -165,7 +161,7 @@
       <ul class="upcoming">
         {#each data.upcoming as c (c.id)}
           <li>
-            <button onclick={() => (open = c)}>
+            <button onclick={() => goto(`/calls/${encodeURIComponent(c.id)}`)}>
               <span class="num d">{dayLabel(dayKey(c.start, tz), { weekday: 'short', day: 'numeric' })}</span>
               <span class="n">{c.prospect}</span>
               <span class="faint k">{c.kind}</span>
@@ -218,9 +214,6 @@
   </section>
 </div>
 
-{#if openCall}
-  <CallDrawer call={openCall} {tz} recordings={data.recordings} onclose={() => (open = null)} />
-{/if}
 
 <style>
   .dial-acts {

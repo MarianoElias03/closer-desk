@@ -348,7 +348,7 @@
             <span class="chip"><span class="dot"></span>{co.key === 'pending' ? 'Outcome not logged' : co.label}{lead.call.cash ? `, ${money(lead.call.cash)}` : ''}</span>
             <div class="acts">
               <button class="btn small ghost" onclick={() => link(null)}>Unlink</button>
-              <a class="btn small" href="/closing?open={encodeURIComponent(lead.call.id)}#calls">Open call</a>
+              <a class="btn small" href="/calls/{encodeURIComponent(lead.call.id)}">Open call</a>
             </div>
           </div>
         {:else}

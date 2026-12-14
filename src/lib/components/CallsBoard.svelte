@@ -5,7 +5,6 @@
   import { goto, invalidateAll } from '$app/navigation';
   import Icon from '$lib/components/Icon.svelte';
   import CallRow from '$lib/components/CallRow.svelte';
-  import CallDrawer from '$lib/components/CallDrawer.svelte';
   import { dayLabel, money } from '$lib/fmt.js';
   import { CALL_OUTCOMES } from '$lib/stats.js';
   import { dayKey } from '$lib/time.js';
@@ -113,8 +112,9 @@
   });
 
   // /closing?open=<id> (from a lead's booked call) opens that call's drawer
-  let openId = $state(page.url.searchParams.get('open'));
-  const openCall = $derived(openId ? data.calls.find((c) => c.id === openId) : null);
+  // old links (?open=<id>) go to the call's page
+  const openParam = page.url.searchParams.get('open');
+  if (openParam) goto(`/calls/${encodeURIComponent(openParam)}`, { replaceState: true });
 
   // add a call that is not on the calendar
   let adding = $state(false);
@@ -233,7 +233,7 @@
       <div class="list">
         {#each g.calls as c (c.id)}
           <div animate:flip={{ duration: 260 }}>
-            <CallRow call={c} {tz} onopen={(x) => (openId = x.id)} />
+            <CallRow call={c} {tz} onopen={(x) => goto(`/calls/${encodeURIComponent(x.id)}`)} />
           </div>
         {/each}
       </div>
@@ -256,9 +256,6 @@
   </div>
 {/if}
 
-{#if openCall}
-  <CallDrawer call={openCall} {tz} recordings={data.recordings} onclose={() => (openId = null)} />
-{/if}
 
 <style>
   .fixed {

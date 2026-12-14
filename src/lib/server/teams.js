@@ -1,6 +1,7 @@
 import { randomBytes, createHash } from 'node:crypto';
 import { db, ownOffers } from './db.js';
 import { closeSummary, sdrSummary } from '../stats.js';
+import './callShare.js'; // makes the team_calls and call_notes tables
 
 /**
  * Teams (organisations): closers who work together see a leaderboard of each other's numbers.
@@ -9,7 +10,8 @@ import { closeSummary, sdrSummary } from '../stats.js';
  *   it expires or is replaced), which also lets someone without an account sign up.
  * - Roles: owner (one), admin (manage members and the link), member.
  * - Nothing private is shared: each member picks which of their offers count for the team, and the team
- *   only sees totals (calls, closes, cash, dials) from those offers. Leads, calls and notes stay private.
+ *   only sees totals (calls, closes, cash, dials) from those offers. Leads, calls and notes stay private,
+ *   except a call its owner puts up for team review (see callShare.js).
  */
 
 db.exec(`
@@ -115,6 +117,9 @@ function removeMember(teamId, userId) {
   db.transaction(() => {
     db.prepare('DELETE FROM team_offers WHERE team_id = ? AND offer_id IN (SELECT id FROM offers WHERE user_id = ?)').run(Number(teamId), Number(userId));
     db.prepare('DELETE FROM team_members WHERE team_id = ? AND user_id = ?').run(Number(teamId), Number(userId));
+    // the calls they put up for review come off the team, with the team's notes on them
+    db.prepare('DELETE FROM call_notes WHERE team_id = ? AND call_id IN (SELECT call_id FROM team_calls WHERE team_id = ? AND user_id = ?)').run(Number(teamId), Number(teamId), Number(userId));
+    db.prepare('DELETE FROM team_calls WHERE team_id = ? AND user_id = ?').run(Number(teamId), Number(userId));
   })();
 }
 export function kickMember(byId, teamId, userId) {

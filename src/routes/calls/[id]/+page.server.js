@@ -1,0 +1,22 @@
+import { error } from '@sveltejs/kit';
+import { getCall, getSettings, unlinkedRecordings } from '$lib/server/db.js';
+import { formForOffer } from '$lib/server/forms.js';
+import { shareFor, callTeams, notesFor } from '$lib/server/callShare.js';
+
+// One call on its own page: recordings with their transcripts and notes, the review, everything you can
+// change, and who it's shared with. The guard has checked it's yours.
+export function load({ params, url, locals }) {
+  const call = getCall(params.id);
+  if (!call) error(404, 'Call not found');
+  const f = formForOffer(call.offerId);
+  return {
+    call,
+    tz: getSettings().timezone,
+    recordings: unlinkedRecordings(),
+    preForm: f ? { id: f.id, url: f.url } : null,
+    share: shareFor(call.id, url.origin),
+    teams: callTeams(call.id, locals.dataUserId),
+    notes: notesFor(call.id),
+    me: locals.dataUserId
+  };
+}

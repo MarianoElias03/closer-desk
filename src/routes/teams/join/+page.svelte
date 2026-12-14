@@ -27,7 +27,7 @@
     <a class="btn primary" href="/teams/{data.team.id}">Open the leaderboard</a>
   {:else}
     <h1>Join {data.team.name}?</h1>
-    <p class="muted">You'll show on the team's leaderboard. Only the totals (calls, closes, cash, dials) from the offers you choose are shared, and you can leave at any time. Your leads and calls stay private.</p>
+    <p class="muted">You'll show on the team's leaderboard. Only the totals (calls, closes, cash, dials) from the offers you choose are shared, and you can leave at any time. Your leads and calls stay private, except calls you choose to put up for review.</p>
     <button class="btn primary" disabled={busy} onclick={join}>{busy ? 'Joining' : `Join ${data.team.name}`}</button>
   {/if}
 </section>

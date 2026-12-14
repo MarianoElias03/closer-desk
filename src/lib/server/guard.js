@@ -1,5 +1,6 @@
 import { db, ownOffers, ownRows, getCall, getOffer, currentUser } from './db.js';
 import { isMember } from './teams.js';
+import { canSeeTeamCall } from './callShare.js';
 
 /**
  * Every route with an id in its path names here how to check that id belongs to the signed-in user.
@@ -22,6 +23,10 @@ export const CHECKS = {
   '/api/calls/[id]/files': (p) => call(p.id),
   '/api/calls/[id]/files/[fileId]': (p) => call(p.id) && has('SELECT 1 FROM call_files WHERE id = ? AND call_id = ?', Number(p.fileId), p.id),
   '/api/calls/[id]/review': (p) => call(p.id),
+  '/api/calls/[id]/share': (p) => call(p.id),
+  '/api/calls/[id]/notes': (p) => call(p.id),
+  '/api/calls/[id]/teams': (p) => call(p.id),
+  '/calls/[id]': (p) => call(p.id),
   '/api/dm/leads/[id]': (p) => dmLead(p.id),
   '/api/form-answers/[id]': (p) => answer(p.id),
   '/api/forms/[id]': (p) => form(p.id),
@@ -41,6 +46,11 @@ export const CHECKS = {
   // teams: members only (whose numbers are shared is decided inside)
   '/teams/[id]': (p) => isMember(p.id, currentUser()),
   '/api/teams/[id]': (p) => isMember(p.id, currentUser()),
+  // a call up for review in the team: members only, and only while it's up
+  '/teams/[id]/calls/[callId]': (p) => canSeeTeamCall(p.id, p.callId, currentUser()),
+  '/api/teams/[id]/calls/[callId]': (p) => canSeeTeamCall(p.id, p.callId, currentUser()),
+  '/api/teams/[id]/calls/[callId]/files/[fileId]': (p) =>
+    canSeeTeamCall(p.id, p.callId, currentUser()) && has('SELECT 1 FROM call_files WHERE id = ? AND call_id = ?', Number(p.fileId), p.callId),
   // admin pages check the admin flag themselves
   '/admin/users/[id]': () => true,
   '/api/admin/users/[id]': () => true,

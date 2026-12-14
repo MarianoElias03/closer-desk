@@ -3,9 +3,13 @@
   // The line being said is lit up and kept in view; click any line to play from there.
   import { tick } from 'svelte';
   import { toast } from '$lib/toast.svelte.js';
+  import Icon from './Icon.svelte';
 
   // f: the file (url, kind, transcript); transcripts: the server can make them; ontranscribe: ask for one
-  let { f, transcripts = false, ontranscribe = () => {} } = $props();
+  // notes: [{ id, at, text, author, team }] on this recording, shown on the bar and listed underneath
+  // onaddnote(at, text): lets you add a note at the moment you're on (returns true when saved)
+  // candelete(note) / ondeletenote(note): who may remove which note
+  let { f, transcripts = false, ontranscribe = () => {}, notes = [], onaddnote = null, candelete = () => false, ondeletenote = () => {} } = $props();
 
   const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5];
   const KEY = 'closerDesk.playbackSpeed';
@@ -96,6 +100,28 @@
       toast('Could not copy it', 'error');
     }
   }
+  // notes at a moment: the composer opens on the time you pressed it (and pauses so you can type)
+  let noteAt = $state(null);
+  let noteText = $state('');
+  let noteBusy = $state(false);
+  const timed = $derived(notes.filter((n) => n.at != null).sort((a, b) => a.at - b.at));
+  const loose = $derived(notes.filter((n) => n.at == null));
+  function startNote() {
+    noteAt = Math.round((t || 0) * 10) / 10;
+    el?.pause();
+  }
+  async function saveNote(e) {
+    e.preventDefault();
+    if (!noteText.trim() || noteBusy) return;
+    noteBusy = true;
+    const ok = await onaddnote(noteAt, noteText.trim());
+    noteBusy = false;
+    if (ok) (noteText = ''), (noteAt = null);
+  }
+  /** Play from a moment (used by the notes list and from outside). */
+  export function playFrom(sec) {
+    return jump(sec);
+  }
   const clock = (sec) => {
     const s = Math.floor(sec || 0);
     const h = Math.floor(s / 3600);
@@ -133,14 +159,50 @@
     </button>
     <button class="ctl" onclick={() => skip(15)} title="Forward 15 seconds" aria-label="Forward 15 seconds"><span class="sk">+15</span></button>
     <span class="time num">{clock(t)}</span>
-    <input class="bar" type="range" min="0" max={dur || 0} step="0.1" value={t} oninput={seek} aria-label="Position" style:--p="{dur ? (t / dur) * 100 : 0}%" />
+    <span class="barwrap">
+      <input class="bar" type="range" min="0" max={dur || 0} step="0.1" value={t} oninput={seek} aria-label="Position" style:--p="{dur ? (t / dur) * 100 : 0}%" />
+      {#if dur}
+        {#each timed as n (n.id)}
+          <button class="tick" style:left="{Math.min(100, (n.at / dur) * 100)}%" onclick={() => jump(n.at)} title="{clock(n.at)} {n.author}: {n.text}" aria-label="Note at {clock(n.at)}"></button>
+        {/each}
+      {/if}
+    </span>
     <span class="time num faint">{clock(dur)}</span>
     <div class="speed" role="group" aria-label="Speed">
       <button class="ctl sm" onclick={() => setSpeed(-1)} disabled={speed === SPEEDS[0]} aria-label="Slower" title="Slower">−</button>
       <span class="rate num">{speed}×</span>
       <button class="ctl sm" onclick={() => setSpeed(1)} disabled={speed === SPEEDS.at(-1)} aria-label="Faster" title="Faster">+</button>
     </div>
+    {#if onaddnote}<button class="btn small addnote" onclick={startNote} title="Add a note at this moment"><Icon name="chat" size={14} />Note at {clock(t)}</button>{/if}
   </div>
+
+  {#if noteAt != null}
+    <form class="composer" onsubmit={saveNote}>
+      <span class="ts num">{clock(noteAt)}</span>
+      <!-- svelte-ignore a11y_autofocus -->
+      <textarea bind:value={noteText} rows="2" maxlength="2000" placeholder="What happened here? What should they say instead?" autofocus
+        onkeydown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && saveNote(e)}></textarea>
+      <span class="cacts">
+        <button class="btn small primary" disabled={noteBusy || !noteText.trim()}>Save note</button>
+        <button type="button" class="btn small ghost" onclick={() => ((noteAt = null), (noteText = ''))}>Cancel</button>
+      </span>
+    </form>
+  {/if}
+
+  {#if notes.length}
+    <ul class="notes">
+      {#each [...timed, ...loose] as n (n.id)}
+        <li>
+          {#if n.at != null}<button class="ts num jump" onclick={() => jump(n.at)} title="Play from here">{clock(n.at)}</button>{:else}<span class="ts"></span>{/if}
+          <div class="nb">
+            <span class="who">{n.author}{#if n.team}<span class="faint">&nbsp;· {n.team}</span>{/if}</span>
+            <p>{n.text}</p>
+          </div>
+          {#if candelete(n)}<button class="btn small ghost del" onclick={() => ondeletenote(n)} title="Remove note" aria-label="Remove note"><Icon name="x" size={13} /></button>{/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
 
   {#if tr.status === 'done'}
     <div class="tr-head">
@@ -240,9 +302,98 @@
     text-align: center;
   }
   .bar {
+    accent-color: var(--blue);
+  }
+  .barwrap {
+    position: relative;
     flex: 1 1 140px;
     min-width: 100px;
-    accent-color: var(--blue);
+    display: flex;
+    align-items: center;
+  }
+  .barwrap .bar {
+    flex: 1;
+    width: 100%;
+  }
+  .tick {
+    position: absolute;
+    top: -7px;
+    width: 9px;
+    height: 9px;
+    margin-left: -4.5px;
+    padding: 0;
+    border: 2px solid var(--raised, #fff);
+    border-radius: 50%;
+    background: var(--yellow);
+    cursor: pointer;
+  }
+  .tick:hover {
+    transform: scale(1.3);
+  }
+  .addnote {
+    display: inline-flex;
+    gap: 5px;
+    align-items: center;
+  }
+  .composer {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid var(--blue);
+    border-radius: 10px;
+  }
+  .composer textarea {
+    width: 100%;
+    min-width: 0;
+    resize: vertical;
+    font: inherit;
+    font-size: 14px;
+  }
+  .cacts {
+    grid-column: 2;
+    display: flex;
+    gap: 6px;
+  }
+  .notes {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+  }
+  .notes li {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: var(--yellow-soft);
+  }
+  .jump {
+    border: 0;
+    background: none;
+    padding: 2px 0 0;
+    cursor: pointer;
+    text-align: left;
+    font: inherit;
+  }
+  .nb {
+    flex: 1;
+    min-width: 0;
+  }
+  .who {
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .nb p {
+    margin: 2px 0 0;
+    font-size: 14px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .del {
+    flex: none;
   }
   .speed {
     display: inline-flex;

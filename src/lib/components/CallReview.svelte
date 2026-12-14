@@ -5,7 +5,8 @@
   import { relative } from '$lib/fmt.js';
 
   // review: { scores, notes, summary, wins, fixes, reviewer, reviewedAt }
-  let { review } = $props();
+  // flowLink: link to your Closer flow (not for people outside your account)
+  let { review, flowLink = true } = $props();
   const total = $derived(overall(review.scores));
   let open = $state(null); // the phase whose note is showing
 </script>
@@ -13,7 +14,7 @@
 <div class="rv">
   <div class="top">
     {#if total != null}<span class="total t-{tone(total)}"><b>{total}</b>/10 overall</span>{/if}
-    <span class="faint small">Reviewed {relative(review.reviewedAt)}{review.reviewer ? ` by ${review.reviewer}` : ''} · <a href="/flow">Closer flow</a></span>
+    <span class="faint small">Reviewed {relative(review.reviewedAt)}{review.reviewer ? ` by ${review.reviewer}` : ''}{#if flowLink} · <a href="/flow">Closer flow</a>{/if}</span>
   </div>
   {#if review.summary}<p class="sum">{review.summary}</p>{/if}
 

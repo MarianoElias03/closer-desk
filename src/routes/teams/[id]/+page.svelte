@@ -1,7 +1,8 @@
 <script>
   import { goto, invalidateAll } from '$app/navigation';
   import Icon from '$lib/components/Icon.svelte';
-  import { money, pct } from '$lib/fmt.js';
+  import { money, pct, relative } from '$lib/fmt.js';
+  import { CALL_OUTCOMES } from '$lib/stats.js';
   import { toast } from '$lib/toast.svelte.js';
 
   let { data } = $props();
@@ -119,8 +120,28 @@
 </section>
 
 <section class="panel">
+  <h2>Calls for review</h2>
+  {#if data.reviews.length}
+    <ul class="reviews">
+      {#each data.reviews as r (r.callId)}
+        {@const o = CALL_OUTCOMES.find((x) => x.key === r.outcome)}
+        <li>
+          <a href="/teams/{data.team.id}/calls/{encodeURIComponent(r.callId)}">
+            <span class="rt"><b>{r.closer}</b> · {r.prospect}, {new Date(r.start).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}{#if o && r.outcome !== 'pending'} · {o.label}{/if}</span>
+            {#if r.ask}<span class="rask">“{r.ask}”</span>{/if}
+            <span class="faint small">{r.notes ? `${r.notes} note${r.notes === 1 ? '' : 's'}, last ${relative(r.lastNote)}` : 'No notes yet'} · up {relative(r.nominatedAt)}</span>
+          </a>
+        </li>
+      {/each}
+    </ul>
+  {:else}
+    <p class="faint">No calls up for review yet. Open one of your calls and press <b>Put up for review</b> under Team review; everyone here can listen and leave notes at moments in it.</p>
+  {/if}
+</section>
+
+<section class="panel">
   <h2>Your offers in this team</h2>
-  <p class="faint">Pick the offers whose numbers count on this leaderboard. Only totals are shared, never your leads or calls.</p>
+  <p class="faint">Pick the offers whose numbers count on this leaderboard. Only totals are shared, never your leads or calls (except calls you put up for review).</p>
   {#if data.myOffers.length}
     <ul class="offers">
       {#each data.myOffers as o (o.id)}
@@ -282,6 +303,33 @@
   }
   .faint {
     margin: 0 0 10px;
+  }
+  .reviews {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+  }
+  .reviews a {
+    display: grid;
+    gap: 2px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    color: inherit;
+    text-decoration: none;
+  }
+  .reviews a:hover {
+    border-color: var(--blue);
+  }
+  .rask {
+    font-size: 14px;
+    color: var(--ink-2, var(--ink));
+    overflow-wrap: anywhere;
+  }
+  .reviews .small {
+    margin: 0;
   }
   .offers,
   .members {

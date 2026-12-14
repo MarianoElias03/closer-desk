@@ -1,0 +1,272 @@
+import { randomBytes } from 'node:crypto';
+import { db, asUser, getCall } from './db.js';
+import { listFiles, getFile } from './callFiles.js';
+import { pushAll } from './push.js';
+
+/**
+ * Sharing a call outside your own account, and notes on its recordings.
+ *
+ * - Share link: a read-only page (/s/<token>) anyone with the link can open without an account. It shows
+ *   the recordings, transcripts, the call review and your notes. Never the prospect's email, phone, form
+ *   answers, cash or your call notes. One link per call; making a new one stops the old one.
+ * - Team review: the call's owner nominates it to a team they're in. Members see the same read-only view
+ *   and add notes at moments in the recording. Removing it (or leaving the team) takes the team's notes too.
+ * - Notes: a note is on one recording at a time in seconds (or on the call as a whole). team_id is null for
+ *   the owner's own notes, which show wherever the call is shown.
+ */
+db.exec(`
+CREATE TABLE IF NOT EXISTS call_shares (
+  token TEXT PRIMARY KEY,
+  call_id TEXT NOT NULL,
+  user_id INTEGER NOT NULL,
+  show_name INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  views INTEGER NOT NULL DEFAULT 0,
+  last_view TEXT
+);
+CREATE INDEX IF NOT EXISTS call_shares_call ON call_shares(call_id);
+CREATE TABLE IF NOT EXISTS team_calls (
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  call_id TEXT NOT NULL,
+  user_id INTEGER NOT NULL,
+  ask TEXT NOT NULL DEFAULT '',
+  show_name INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (team_id, call_id)
+);
+CREATE TABLE IF NOT EXISTS call_notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  call_id TEXT NOT NULL,
+  file_id INTEGER,
+  team_id INTEGER,
+  user_id INTEGER NOT NULL,
+  at_sec REAL,
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS call_notes_call ON call_notes(call_id);`);
+
+const now = () => new Date().toISOString();
+const isMember = (teamId, userId) => !!db.prepare('SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?').get(Number(teamId), Number(userId));
+const base = (origin) => (process.env.APP_URL || process.env.ORIGIN || origin || '').replace(/\/$/, '');
+const firstName = (p) => String(p || '').trim().split(/\s+/)[0] || 'Prospect';
+
+/** What someone outside the account may see of a call. Runs as the call's owner. */
+function viewerCall(callId, ownerUser, { showName, fileUrl }) {
+  return asUser(ownerUser, () => {
+    const c = getCall(callId);
+    if (!c) return null;
+    const files = listFiles(callId)
+      .filter((f) => f.kind !== 'file')
+      .map((f) => ({
+        id: f.id,
+        name: f.name,
+        kind: f.kind,
+        mime: f.mime,
+        size: f.size,
+        url: fileUrl(f.id),
+        transcript: f.transcript.status === 'done' ? { status: 'done', text: f.transcript.text, segments: f.transcript.segments } : { status: '', text: '', segments: [] }
+      }));
+    const owner = db.prepare('SELECT name, username FROM users WHERE id = ?').get(Number(ownerUser));
+    return {
+      id: c.id,
+      prospect: showName ? firstName(c.prospect) : 'Prospect',
+      kind: c.kind,
+      start: c.start,
+      end: c.end,
+      outcome: c.outcome,
+      subOutcome: c.subOutcome,
+      review: c.review,
+      closer: owner?.name || owner?.username || '',
+      files
+    };
+  });
+}
+
+const ownerOf = (callId) =>
+  db.prepare('SELECT o.user_id FROM calls c JOIN offers o ON o.id = c.offer_id WHERE c.id = ?').get(String(callId))?.user_id ?? null;
+
+// ---------- notes ----------
+const noteShape = (r) => ({ id: r.id, fileId: r.file_id, teamId: r.team_id, team: r.team_name || null, userId: r.user_id, author: r.author || 'Someone', at: r.at_sec, text: r.text, createdAt: r.created_at });
+const NOTE_SELECT = `SELECT n.*, coalesce(nullif(u.name, ''), u.username) AS author, t.name AS team_name
+  FROM call_notes n LEFT JOIN users u ON u.id = n.user_id LEFT JOIN teams t ON t.id = n.team_id`;
+
+/** The notes on a call. team: undefined = all of them (the owner's view), null = only the owner's own, a team id = the owner's and that team's. */
+export function notesFor(callId, team) {
+  const where = team === undefined ? '' : team === null ? ' AND n.team_id IS NULL' : ' AND (n.team_id IS NULL OR n.team_id = @team)';
+  return db
+    .prepare(`${NOTE_SELECT} WHERE n.call_id = @callId${where} ORDER BY n.file_id, coalesce(n.at_sec, 1e12), n.id`)
+    .all({ callId: String(callId), team: Number(team) || 0 })
+    .map(noteShape);
+}
+
+function addNote({ callId, fileId, teamId, userId, at, text }) {
+  text = String(text || '').trim().slice(0, 2000);
+  if (!text) throw new Error('Write the note first');
+  if (fileId != null && !db.prepare('SELECT 1 FROM call_files WHERE id = ? AND call_id = ?').get(Number(fileId), String(callId))) throw new Error('That recording is not on this call');
+  const sec = at == null || at === '' || !Number.isFinite(Number(at)) ? null : Math.max(0, Math.round(Number(at) * 10) / 10);
+  const id = db
+    .prepare('INSERT INTO call_notes(call_id, file_id, team_id, user_id, at_sec, text, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)')
+    .run(String(callId), fileId == null ? null : Number(fileId), teamId ?? null, Number(userId), sec, text, now()).lastInsertRowid;
+  return noteShape(db.prepare(`${NOTE_SELECT} WHERE n.id = ?`).get(id));
+}
+
+/** The owner's own note on their call (the guard has checked the call is theirs). */
+export const addOwnNote = (callId, userId, b) => addNote({ callId, userId, fileId: b.fileId ?? null, teamId: null, at: b.at, text: b.text });
+
+/** The owner can remove any note on their call. */
+export function removeOwnerNote(callId, noteId) {
+  return db.prepare('DELETE FROM call_notes WHERE id = ? AND call_id = ?').run(Number(noteId), String(callId)).changes;
+}
+
+// ---------- share links ----------
+export function shareFor(callId, origin) {
+  const r = db.prepare('SELECT * FROM call_shares WHERE call_id = ? ORDER BY created_at DESC LIMIT 1').get(String(callId));
+  return r ? { url: `${base(origin)}/s/${r.token}`, showName: !!r.show_name, createdAt: r.created_at, views: r.views, lastView: r.last_view } : null;
+}
+/** A new link for the call (the old one stops working). */
+export function makeShare(callId, userId, { showName = false } = {}, origin) {
+  const token = randomBytes(18).toString('base64url');
+  db.transaction(() => {
+    db.prepare('DELETE FROM call_shares WHERE call_id = ?').run(String(callId));
+    db.prepare('INSERT INTO call_shares(token, call_id, user_id, show_name, created_at) VALUES(?, ?, ?, ?, ?)').run(token, String(callId), Number(userId), showName ? 1 : 0, now());
+  })();
+  return shareFor(callId, origin);
+}
+export const setShareName = (callId, showName) => db.prepare('UPDATE call_shares SET show_name = ? WHERE call_id = ?').run(showName ? 1 : 0, String(callId)).changes;
+export const stopShare = (callId) => db.prepare('DELETE FROM call_shares WHERE call_id = ?').run(String(callId)).changes;
+
+const shareRow = (token) => (/^[\w-]{20,40}$/.test(String(token || '')) ? db.prepare('SELECT * FROM call_shares WHERE token = ?').get(String(token)) : null);
+/** The shared call, or null when the link is wrong, stopped, or its owner can no longer use the app. */
+function liveShare(token) {
+  const s = shareRow(token);
+  if (!s) return null;
+  // the link belongs to whoever owns the call now (and they must still be allowed in)
+  if (ownerOf(s.call_id) !== s.user_id || db.prepare('SELECT disabled FROM users WHERE id = ?').get(s.user_id)?.disabled !== 0) return null;
+  return s;
+}
+export function sharedCall(token) {
+  const s = liveShare(token);
+  if (!s) return null;
+  const call = viewerCall(s.call_id, s.user_id, { showName: !!s.show_name, fileUrl: (id) => `/api/s/${s.token}/files/${id}` });
+  if (!call) return null;
+  db.prepare('UPDATE call_shares SET views = views + 1, last_view = ? WHERE token = ?').run(now(), s.token);
+  return { call, notes: notesFor(s.call_id, null) };
+}
+/** A recording of a shared call (only that call's). */
+export function sharedFile(token, fileId) {
+  const s = liveShare(token);
+  return s ? asUser(s.user_id, () => getFile(s.call_id, fileId)) : null;
+}
+
+// ---------- team review ----------
+const teamCallRow = (teamId, callId) => db.prepare('SELECT * FROM team_calls WHERE team_id = ? AND call_id = ?').get(Number(teamId), String(callId));
+/** The call is up for review in the team, its owner is still a member, and the viewer is a member. */
+export function canSeeTeamCall(teamId, callId, viewer) {
+  const r = teamCallRow(teamId, callId);
+  return !!r && isMember(teamId, viewer) && isMember(teamId, r.user_id) && ownerOf(callId) === r.user_id;
+}
+
+/** The teams the owner is in, and whether this call is up for review in each. */
+export function callTeams(callId, userId) {
+  return db
+    .prepare(
+      `SELECT t.id, t.name, tc.created_at AS nominated_at, tc.ask, tc.show_name,
+              (SELECT count(*) FROM call_notes n WHERE n.call_id = @callId AND n.team_id = t.id) AS notes
+         FROM teams t JOIN team_members m ON m.team_id = t.id AND m.user_id = @userId
+         LEFT JOIN team_calls tc ON tc.team_id = t.id AND tc.call_id = @callId
+        ORDER BY t.name`
+    )
+    .all({ callId: String(callId), userId: Number(userId) })
+    .map((r) => ({ id: r.id, name: r.name, nominated: !!r.nominated_at, nominatedAt: r.nominated_at, ask: r.ask || '', showName: !!r.show_name, notes: r.notes }));
+}
+
+export function nominate(callId, userId, teamId, { ask = '', showName = false } = {}) {
+  if (!isMember(teamId, userId)) throw new Error("You're not in that team");
+  db.prepare(
+    `INSERT INTO team_calls(team_id, call_id, user_id, ask, show_name, created_at) VALUES(?, ?, ?, ?, ?, ?)
+     ON CONFLICT(team_id, call_id) DO UPDATE SET ask = excluded.ask, show_name = excluded.show_name`
+  ).run(Number(teamId), String(callId), Number(userId), String(ask || '').trim().slice(0, 500), showName ? 1 : 0, now());
+}
+/** Take a call off a team's review list; the team's notes on it go too. */
+export function unnominate(callId, teamId) {
+  db.transaction(() => {
+    db.prepare('DELETE FROM team_calls WHERE team_id = ? AND call_id = ?').run(Number(teamId), String(callId));
+    db.prepare('DELETE FROM call_notes WHERE team_id = ? AND call_id = ?').run(Number(teamId), String(callId));
+  })();
+}
+/** The team's review list, newest first. Only calls whose owner is still in the team. */
+export function teamCalls(teamId) {
+  return db
+    .prepare(
+      `SELECT tc.*, c.prospect, c.start, c.outcome, c.kind, coalesce(nullif(u.name, ''), u.username) AS closer,
+              (SELECT count(*) FROM call_notes n WHERE n.call_id = tc.call_id AND n.team_id = tc.team_id) AS notes,
+              (SELECT max(n.created_at) FROM call_notes n WHERE n.call_id = tc.call_id AND n.team_id = tc.team_id) AS last_note
+         FROM team_calls tc
+         JOIN calls c ON c.id = tc.call_id
+         JOIN offers o ON o.id = c.offer_id AND o.user_id = tc.user_id
+         JOIN team_members m ON m.team_id = tc.team_id AND m.user_id = tc.user_id
+         JOIN users u ON u.id = tc.user_id
+        WHERE tc.team_id = ? ORDER BY tc.created_at DESC`
+    )
+    .all(Number(teamId))
+    .map((r) => ({
+      callId: r.call_id,
+      ownerId: r.user_id,
+      closer: r.closer,
+      prospect: r.show_name ? firstName(r.prospect) : 'Prospect',
+      start: r.start,
+      outcome: r.outcome,
+      kind: r.kind,
+      ask: r.ask,
+      nominatedAt: r.created_at,
+      notes: r.notes,
+      lastNote: r.last_note
+    }));
+}
+
+export function teamCall(teamId, callId) {
+  const r = teamCallRow(teamId, callId);
+  if (!r) return null;
+  const call = viewerCall(callId, r.user_id, {
+    showName: !!r.show_name,
+    fileUrl: (id) => `/api/teams/${Number(teamId)}/calls/${encodeURIComponent(callId)}/files/${id}`
+  });
+  if (!call) return null;
+  return { call, ownerId: r.user_id, ask: r.ask, nominatedAt: r.created_at, notes: notesFor(callId, Number(teamId)) };
+}
+export function teamFile(teamId, callId, fileId) {
+  const r = teamCallRow(teamId, callId);
+  return r ? asUser(r.user_id, () => getFile(callId, fileId)) : null;
+}
+
+/** A member's note on a call up for review in the team. The call's owner gets a notification. */
+export function addTeamNote(teamId, callId, userId, b) {
+  const r = teamCallRow(teamId, callId);
+  if (!r) throw new Error('That call is no longer up for review');
+  const n = addNote({ callId, userId, fileId: b.fileId ?? null, teamId: Number(teamId), at: b.at, text: b.text });
+  if (Number(userId) !== r.user_id) {
+    const team = db.prepare('SELECT name FROM teams WHERE id = ?').get(Number(teamId))?.name || 'your team';
+    const at = n.at == null ? '' : ` at ${Math.floor(n.at / 60)}:${String(Math.floor(n.at % 60)).padStart(2, '0')}`;
+    asUser(r.user_id, () => pushAll({ title: `${n.author} left feedback${at}`, body: `${team}: ${n.text.slice(0, 140)}`, url: `/calls/${encodeURIComponent(callId)}`, tag: `note-${callId}` })).catch(() => {});
+  }
+  return n;
+}
+/** Members remove their own notes; the call's owner and team owners/admins can remove any of the team's. */
+export function removeTeamNote(teamId, callId, userId, noteId) {
+  const n = db.prepare('SELECT * FROM call_notes WHERE id = ? AND call_id = ? AND team_id = ?').get(Number(noteId), String(callId), Number(teamId));
+  if (!n) return 0;
+  const role = db.prepare('SELECT role FROM team_members WHERE team_id = ? AND user_id = ?').get(Number(teamId), Number(userId))?.role;
+  const r = teamCallRow(teamId, callId);
+  if (n.user_id !== Number(userId) && r?.user_id !== Number(userId) && !['owner', 'admin'].includes(role)) throw new Error("You can only remove your own notes");
+  return db.prepare('DELETE FROM call_notes WHERE id = ?').run(n.id).changes;
+}
+
+/** A call (or one recording) is deleted: its links, review spots and notes go with it. */
+export function forgetCall(callId) {
+  db.transaction(() => {
+    db.prepare('DELETE FROM call_shares WHERE call_id = ?').run(String(callId));
+    db.prepare('DELETE FROM team_calls WHERE call_id = ?').run(String(callId));
+    db.prepare('DELETE FROM call_notes WHERE call_id = ?').run(String(callId));
+  })();
+}

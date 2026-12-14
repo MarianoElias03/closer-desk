@@ -39,7 +39,7 @@
 
 <header class="top">
   <h1>Teams</h1>
-  <p class="muted">Work with other closers? A team has a leaderboard of everyone's calls, closes and cash. Only the totals from the offers you choose are shared; your leads and calls stay private.</p>
+  <p class="muted">Work with other closers? A team has a leaderboard of everyone's calls, closes and cash. Only the totals from the offers you choose are shared; your leads and calls stay private, unless you put a call up for the team to review.</p>
 </header>
 
 {#if data.teams.length}

@@ -1,7 +1,6 @@
 <script>
   import { fade, scale } from 'svelte/transition';
   import Icon from '$lib/components/Icon.svelte';
-  import CallDrawer from '$lib/components/CallDrawer.svelte';
   import CallRow from '$lib/components/CallRow.svelte';
   import { CALL_OUTCOMES } from '$lib/stats.js';
   import { dayLabel, time } from '$lib/fmt.js';
@@ -16,12 +15,6 @@
   const OFFER_TONES = ['blue', 'green', 'yellow', 'red', 'slate', 'iron'];
   const offerTone = (id) => OFFER_TONES[(Math.abs(Number(id)) + OFFER_TONES.length - 1) % OFFER_TONES.length];
   const offerName = (id) => data.allOffers?.find((o) => o.id === id)?.name || 'Offer';
-  async function openInOffer(c) {
-    const res = await fetch(`/api/offers/${c.offerId}/open`, { method: 'POST' });
-    if (!res.ok) return toast('Could not switch offer', 'error');
-    await goto(`/calendar?w=${data.week}`, { invalidateAll: true });
-    toast(`Now on ${offerName(c.offerId)}`);
-  }
   const tz = $derived(data.tz);
   const days = $derived(Array.from({ length: 7 }, (_, i) => addDays(data.week, i)));
 
@@ -146,8 +139,7 @@
     }
   }
 
-  let openId = $state(null);
-  const openCall = $derived(openId ? data.calls.find((c) => c.id === openId) : null);
+  const openCall = (c) => goto(`/calls/${encodeURIComponent(c.id)}`);
   const weekLabel = $derived(`${dayLabel(days[0], { day: 'numeric', month: 'short' })} to ${dayLabel(days[6], { day: 'numeric', month: 'short', year: 'numeric' })}`);
 </script>
 
@@ -219,8 +211,8 @@
               style:height="{h}px"
               style:left="calc({(byDay.laneOf[c.id] / byDay.lanesOf[c.id]) * 100}% + 2px)"
               style:width="calc({100 / byDay.lanesOf[c.id]}% - 4px)"
-              onclick={() => !justDragged && (data.all ? openInOffer(c) : (openId = c.id))}
-              title={data.all ? `${offerName(c.offerId)}: open it there to change it` : undefined}
+              onclick={() => !justDragged && openCall(c)}
+              title={data.all ? offerName(c.offerId) : undefined}
               onpointerdown={(e) => down(e, c)}
               onpointermove={move}
               onpointerup={() => up(c)}
@@ -264,15 +256,12 @@
     {#if byDay.m[d].length}
       <h3 class:today={d === data.today}>{dayLabel(d, { weekday: 'long', day: 'numeric', month: 'short' })}</h3>
       <div class="alist">
-        {#each byDay.m[d] as c (c.id)}<CallRow call={c} {tz} onopen={(x) => (data.all ? openInOffer(x) : (openId = x.id))} />{/each}
+        {#each byDay.m[d] as c (c.id)}<CallRow call={c} {tz} onopen={openCall} />{/each}
       </div>
     {/if}
   {/each}
 </div>
 
-{#if openCall && !data.all}
-  <CallDrawer call={openCall} {tz} recordings={data.recordings} onclose={() => (openId = null)} />
-{/if}
 
 <style>
   .ev.movable {

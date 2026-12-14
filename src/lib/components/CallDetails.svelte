@@ -1,21 +1,21 @@
 <script>
-  import { fly, fade } from 'svelte/transition';
+  // Everything about one call you can change: outcome and why, who booked it, the booking, cash, offer,
+  // notes, the pre-call form and a Fathom recording. The call page shows it under the recordings.
   import { invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import Icon from './Icon.svelte';
   import OutcomePicker from './OutcomePicker.svelte';
   import BookingPanel from './BookingPanel.svelte';
-  import CallFiles from './CallFiles.svelte';
   import OutcomeForm from './OutcomeForm.svelte';
   import FormAnswers from './FormAnswers.svelte';
-  import CallReview from './CallReview.svelte';
   import { CALL_OUTCOMES } from '$lib/stats.js';
   import { time, dayLabel, duration, money, hm12 } from '$lib/fmt.js';
   import { dayKey } from '$lib/time.js';
   import { md } from '$lib/md.js';
   import { toast } from '$lib/toast.svelte.js';
 
-  let { call, tz, recordings = [], onclose } = $props();
+  // preForm: the pre-call form of the call's offer (for "Copy their form link")
+  let { call, tz, recordings = [], preForm = null, onmoved = () => {} } = $props();
 
   let outcome = $state(call.outcome);
   let cash = $state(call.cash || '');
@@ -61,13 +61,13 @@
     const to = offers.find((o) => o.id === id);
     if (!to || id === call.offerId) return;
     await patch({ offerId: id }, `Moved to ${to.name}`);
-    onclose();
+    onmoved(to);
   }
   const unlink = () => patch({ fathomId: null, fathomManualUrl: null }, 'Recording unlinked');
 
   // their own link: their details go in the form's hidden fields, so the answer lands on this call
   async function copyFormLink() {
-    const u = new URL(page.data.preForm.url);
+    const u = new URL(preForm.url);
     if (call.email) u.searchParams.set('email', call.email);
     if (call.phone) u.searchParams.set('phone', call.phone);
     if (call.prospect) u.searchParams.set('name', call.prospect.trim());
@@ -86,27 +86,9 @@
   const setBookedBy = (k) => patch({ bookedBy: k }, k === 'me' ? 'Marked as booked by you' : k === 'direct' ? 'Marked as booked in directly' : 'Back to the guess');
 
   const isPast = $derived(new Date(call.end) < new Date());
-  function onkey(e) {
-    if (e.key === 'Escape') onclose();
-  }
 </script>
 
-<svelte:window onkeydown={onkey} />
-
-<div class="scrim" transition:fade={{ duration: 180 }} onclick={onclose} role="presentation"></div>
-<div class="drawer" transition:fly={{ x: 640, duration: 340, opacity: 1 }} aria-label="Call details" role="dialog" aria-modal="true">
-  <header>
-    <div>
-      <span class="kind">{call.kind}</span>
-      <h2>{call.prospect}</h2>
-      <p class="muted when">
-        {dayLabel(dayKey(call.start, tz), { weekday: 'long', day: 'numeric', month: 'long' })}, {time(call.start, tz)} for {duration(call.start, call.end)}
-      </p>
-    </div>
-    <button class="btn ghost small" onclick={onclose} aria-label="Close"><Icon name="x" /></button>
-  </header>
-
-  <div class="body">
+<div class="body">
     <div class="contact">
       {#if call.phone}<a class="btn small" href="tel:{call.phone.replace(/\s/g, '')}"><Icon name="phone" size={15} />{call.phone}</a>{/if}
       {#if call.email}<a class="btn small" href="mailto:{call.email}"><Icon name="mail" size={15} />{call.email}</a>{/if}
@@ -115,7 +97,7 @@
       {#if call.joinUrl && !isPast}<a class="btn small primary" href={call.joinUrl} target="_blank" rel="noopener"><Icon name="video" size={15} />Join call</a>{/if}
     </div>
 
-    {#if call.form || page.data.preForm}
+    {#if call.form || preForm}
       <section>
         <h3>Pre-call form</h3>
         {#if call.form}
@@ -185,15 +167,6 @@
       </label>
     </section>
 
-    {#if call.review}
-      <section>
-        <h3>Call review</h3>
-        {#key call.id}<CallReview review={call.review} />{/key}
-      </section>
-    {/if}
-
-    <CallFiles {call} />
-
     <section class="fathom">
       <h3><Icon name="record" size={17} /> Fathom recording</h3>
       {#if call.fathom?.id}
@@ -235,11 +208,10 @@
         </label>
       {/if}
     </section>
-  </div>
 
-  <footer>
-    <button class="btn primary" onclick={saveDetails} disabled={saving}><Icon name="check" size={16} />Save call</button>
-  </footer>
+    <div class="save">
+      <button class="btn primary" onclick={saveDetails} disabled={saving}><Icon name="check" size={16} />Save call</button>
+    </div>
 </div>
 
 <style>
@@ -286,55 +258,15 @@
     align-items: center;
     font-weight: 600;
   }
-  .scrim {
-    position: fixed;
-    inset: 0;
-    background: color-mix(in srgb, var(--ink) 35%, transparent);
-    z-index: 40;
-  }
-  .drawer {
-    position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: min(640px, 100vw);
-    z-index: 41;
-    display: flex;
-    flex-direction: column;
-    background: var(--surface);
-    border-left: 1px solid var(--line-2);
-    box-shadow: -20px 0 60px -30px rgba(0, 0, 0, 0.45);
-  }
-  header {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 24px 22px 16px;
-    border-bottom: 1px solid var(--line-2);
-  }
-  .kind {
-    font-size: 12.5px;
-    font-weight: 700;
-    color: var(--blue);
-  }
-  h2 {
-    font-size: 26px;
-    margin: 4px 0 6px;
-    font-variation-settings: 'wdth' 115;
-    font-weight: 800;
-  }
-  .when {
-    margin: 0;
-    font-size: 14px;
-  }
   .body {
-    flex: 1;
-    overflow-y: auto;
-    overflow-x: hidden;
-    padding: 18px 22px;
     display: grid;
     gap: 22px;
     align-content: start;
+    min-width: 0;
+  }
+  .save {
+    display: flex;
+    justify-content: flex-end;
   }
   /* nothing inside may push the panel wider than itself */
   .body > :global(*) {
@@ -426,11 +358,5 @@
   }
   .grow {
     flex: 1;
-  }
-  footer {
-    padding: 14px 22px calc(14px + env(safe-area-inset-bottom));
-    border-top: 1px solid var(--line-2);
-    display: flex;
-    justify-content: flex-end;
   }
 </style>

@@ -160,10 +160,35 @@ export function removeFile(callId, id) {
   const f = getFile(callId, id);
   if (!f) return false;
   db.prepare('DELETE FROM call_files WHERE id = ?').run(f.id);
+  db.prepare('DELETE FROM call_notes WHERE call_id = ? AND file_id = ?').run(callId, f.id); // table made in callShare.js
   fs.rmSync(f.path, { force: true });
   return true;
 }
 /** A call that's deleted takes its files with it. */
 export function removeFilesFor(callId) {
   for (const f of listFiles(callId)) removeFile(callId, f.id);
+}
+
+/** Stream a file to the browser, with seeking (Range requests). f: from getFile(). */
+export function serveFile(f, request, url, extra = {}) {
+  if (!f || !fs.existsSync(f.path)) return new Response('File not found', { status: 404 });
+  const size = fs.statSync(f.path).size;
+  const headers = {
+    'content-type': f.mime,
+    'accept-ranges': 'bytes',
+    'cache-control': 'private, max-age=3600',
+    'content-disposition': `${url.searchParams.has('download') ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+    ...extra
+  };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') || '');
+  if (m && (m[1] || m[2])) {
+    const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+    const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+    if (start >= size || start > end) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}` } });
+    return new Response(Readable.toWeb(fs.createReadStream(f.path, { start, end })), {
+      status: 206,
+      headers: { ...headers, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': String(end - start + 1) }
+    });
+  }
+  return new Response(Readable.toWeb(fs.createReadStream(f.path)), { headers: { ...headers, 'content-length': String(size) } });
 }

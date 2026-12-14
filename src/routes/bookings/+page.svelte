@@ -1,7 +1,6 @@
 <script>
   import { invalidateAll } from '$app/navigation';
   import MonthSwitch from '$lib/components/MonthSwitch.svelte';
-  import CallDrawer from '$lib/components/CallDrawer.svelte';
   import FormAnswers from '$lib/components/FormAnswers.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -55,15 +54,9 @@
 
   let view = $state('direct');
   const shown = $derived(view === 'guessed' ? guessed : by[view]);
-  let openId = $state(null);
-  // a form notification links here with ?call=: open it, then drop it from the address
+  // a form notification links here with ?call=: open that call's page
   $effect(() => {
-    if (!data.openCall) return;
-    openId = data.openCall;
-    const u = new URL(page.url);
-    u.searchParams.delete('call');
-    u.searchParams.set('m', data.month);
-    goto(u, { replaceState: true, noScroll: true, keepFocus: true });
+    if (data.openCall) goto(`/calls/${encodeURIComponent(data.openCall)}`, { replaceState: true });
   });
   const toReview = $derived(data.inbox.filter((a) => a.call && a.status === 'new'));
   const unmatched = $derived(data.inbox.filter((a) => !a.call));
@@ -77,7 +70,6 @@
     await invalidateAll();
   }
   const when = (iso) => `${dayLabel(dayKey(iso, tz), { weekday: 'short', day: 'numeric', month: 'short' })}, ${time(iso, tz)}`;
-  const openCall = $derived(data.calls.find((c) => c.id === openId));
 
   // what they wrote on the booking form, before the contact details the calendar adds
   const formNote = (c) => (c.description || '').split(/={5,}/)[0].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -222,7 +214,7 @@
         {@const o = outcomeOf(c)}
         {@const note = formNote(c)}
         <li class="item t-{o.tone}">
-          <button class="main" onclick={() => (openId = c.id)}>
+          <button class="main" onclick={() => goto(`/calls/${encodeURIComponent(c.id)}`)}>
             <span class="when faint small">{dayLabel(dayKey(c.start, tz), { weekday: 'short', day: 'numeric', month: 'short' })}, {time(c.start, tz)}</span>
             <strong>{c.prospect}</strong>
             {#if note}<span class="formnote small">“{note.length > 160 ? note.slice(0, 157) + '…' : note}”</span>{/if}
@@ -245,9 +237,6 @@
   {/if}
 </section>
 
-{#if openCall}
-  <CallDrawer call={openCall} {tz} recordings={data.recordings} onclose={() => (openId = null)} />
-{/if}
 
 <style>
   .top {

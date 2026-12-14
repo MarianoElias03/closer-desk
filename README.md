@@ -16,8 +16,11 @@ Built with an AI coding agent, then deployed to my homelab in a container of its
 - **Fathom recordings attached to each call.** Recordings are matched by meeting link, title or guest email. Each call shows the AI summary and action items, with a link to watch.
 - **Outcomes per call, rolled into the day.** Log no-show, closed, not interested, callback or unqualified on each call. One click copies them into that day's closing tally.
 - **Week calendar.** Each call is coloured by its outcome, so you can see at a glance which calls are still unlogged.
+- **A page for every call.** Clicking a call opens its own page. It shows the recordings with a transcript that follows along, the call review, and everything you can change. Press **Note** while a recording plays to mark that moment.
+- **Share links.** A read-only link to a call, so a coach can listen without an account. It shows the recordings, transcript, review and your notes, but never contact details, form answers, cash or your call notes. You can make a new link or stop the link at any time.
+- **Team review.** Put a call up for review in a team. Teammates can listen and leave feedback at moments in the recording, and you get a notification for each note.
 
-![Call drawer with the Fathom summary](docs/call-recording.png)
+![Call details with the Fathom summary](docs/call-recording.png)
 
 | Closing (dark mode) | Calendar (dark mode) |
 | --- | --- |

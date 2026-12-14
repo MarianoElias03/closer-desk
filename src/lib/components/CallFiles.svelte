@@ -6,7 +6,8 @@
   import RecordingPlayer from './RecordingPlayer.svelte';
   import { toast } from '$lib/toast.svelte.js';
 
-  let { call } = $props();
+  // notes (on the call page): every note on the call; each recording shows its own, and you can add more
+  let { call, notes = null, onaddnote = null, candelete = () => false, ondeletenote = () => {} } = $props();
 
   let files = $state(null);
   let uploads = $state([]); // [{ name, pct }]
@@ -124,7 +125,15 @@
           <button class="btn small ghost" onclick={() => remove(f)} title="Remove"><Icon name="x" size={14} /></button>
         </div>
         {#if f.kind !== 'file'}
-          <RecordingPlayer {f} {transcripts} ontranscribe={() => transcribe(f)} />
+          <RecordingPlayer
+            {f}
+            {transcripts}
+            ontranscribe={() => transcribe(f)}
+            notes={notes ? notes.filter((n) => n.fileId === f.id) : []}
+            onaddnote={onaddnote && ((at, text) => onaddnote(f.id, at, text))}
+            {candelete}
+            {ondeletenote}
+          />
         {/if}
       </div>
     {/each}

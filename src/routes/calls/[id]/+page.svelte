@@ -1,0 +1,380 @@
+<script>
+  import { invalidateAll } from '$app/navigation';
+  import Icon from '$lib/components/Icon.svelte';
+  import CallFiles from '$lib/components/CallFiles.svelte';
+  import CallReview from '$lib/components/CallReview.svelte';
+  import CallDetails from '$lib/components/CallDetails.svelte';
+  import { CALL_OUTCOMES } from '$lib/stats.js';
+  import { time, dayLabel, duration, relative } from '$lib/fmt.js';
+  import { dayKey } from '$lib/time.js';
+  import { toast } from '$lib/toast.svelte.js';
+
+  let { data } = $props();
+  const call = $derived(data.call);
+  const tz = $derived(data.tz);
+  const outcome = $derived(CALL_OUTCOMES.find((o) => o.key === call.outcome));
+  const api = $derived(`/api/calls/${encodeURIComponent(call.id)}`);
+
+  async function post(path, body, method = 'POST') {
+    try {
+      const r = await fetch(`${api}/${path}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.message || 'That did not work');
+      return j;
+    } catch (e) {
+      toast(e.message, 'error');
+      return null;
+    }
+  }
+
+  // ---- notes on the recordings ----
+  async function addNote(fileId, at, text) {
+    const j = await post('notes', { fileId, at, text });
+    if (j) await invalidateAll();
+    return !!j;
+  }
+  async function deleteNote(n) {
+    if (!confirm(n.userId === data.me ? 'Remove this note?' : `Remove ${n.author}'s note?`)) return;
+    if (await post(`notes?note=${n.id}`, null, 'DELETE')) invalidateAll();
+  }
+
+  // ---- share link ----
+  let busy = $state(false);
+  let showName = $state(data.share?.showName ?? false);
+  async function share(action) {
+    if (action === 'make' && data.share && !confirm('Make a new link? The old one stops working.')) return;
+    if (action === 'stop' && !confirm('Stop the link? Anyone who has it can no longer open the call.')) return;
+    busy = true;
+    const j = await post('share', { action, showName });
+    busy = false;
+    if (!j) return;
+    await invalidateAll();
+    if (action === 'make') copy(j.share.url, 'Link copied. Anyone with it can listen, no account needed.');
+    if (action === 'stop') toast('Link stopped');
+  }
+  async function copy(text, msg = 'Copied') {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(msg);
+    } catch {
+      toast('Could not copy it. Select the link and copy it.', 'error');
+    }
+  }
+
+  // ---- team review ----
+  let pickTeam = $state(null); // the team being nominated to
+  let ask = $state('');
+  let teamName = $state(false);
+  function openNominate(t) {
+    pickTeam = t;
+    ask = t.ask || '';
+    teamName = t.showName;
+  }
+  async function nominate(e) {
+    e.preventDefault();
+    busy = true;
+    const j = await post('teams', { action: 'nominate', teamId: pickTeam.id, ask, showName: teamName });
+    busy = false;
+    if (!j) return;
+    toast(pickTeam.nominated ? 'Saved' : `Up for review in ${pickTeam.name}`);
+    pickTeam = null;
+    invalidateAll();
+  }
+  async function unnominate(t) {
+    if (!confirm(`Take this call off ${t.name}'s review list? The team's ${t.notes} note${t.notes === 1 ? '' : 's'} on it go too.`)) return;
+    if (await post('teams', { action: 'remove', teamId: t.id })) (toast('Taken off'), invalidateAll());
+  }
+
+  const hasMedia = $derived(call.files > 0);
+</script>
+
+<svelte:head><title>{call.prospect} · Closer Desk</title></svelte:head>
+
+<p class="back"><a href="/closing#calls" onclick={(e) => history.length > 1 && (e.preventDefault(), history.back())}>Back</a></p>
+<header class="top">
+  <span class="kind">{call.kind}</span>
+  <h1>{call.prospect}</h1>
+  <p class="muted">
+    {dayLabel(dayKey(call.start, tz), { weekday: 'long', day: 'numeric', month: 'long' })}, {time(call.start, tz)} for {duration(call.start, call.end)}
+    {#if outcome && call.outcome !== 'pending'}<span class="chip t-{outcome.tone}">{outcome.label}{call.subOutcome ? `: ${call.subOutcome}` : ''}</span>{/if}
+  </p>
+</header>
+
+<div class="cols">
+  <div class="main">
+    <section class="panel">
+      <CallFiles
+        {call}
+        notes={data.notes}
+        onaddnote={addNote}
+        candelete={() => true}
+        ondeletenote={deleteNote}
+      />
+      {#if data.notes.some((n) => n.fileId == null)}
+        <h3 class="gen">Notes on the whole call</h3>
+        <ul class="gnotes">
+          {#each data.notes.filter((n) => n.fileId == null) as n (n.id)}
+            <li><b>{n.author}</b>{#if n.team}<span class="faint">&nbsp;· {n.team}</span>{/if}<p>{n.text}</p></li>
+          {/each}
+        </ul>
+      {/if}
+      <p class="faint small hint">Press <b>Note</b> while it plays to mark a moment. Notes show as yellow dots on the bar; anyone you share it with sees them.</p>
+    </section>
+
+    {#if call.review}
+      <section class="panel">
+        <h2>Call review</h2>
+        {#key call.id}<CallReview review={call.review} />{/key}
+      </section>
+    {/if}
+
+    <section class="panel">
+      {#key call.id}<CallDetails {call} {tz} recordings={data.recordings} preForm={data.preForm} />{/key}
+    </section>
+  </div>
+
+  <aside class="side">
+    <section class="panel">
+      <h2><Icon name="link" size={17} /> Share link</h2>
+      <p class="faint small">Anyone with the link can play the recordings and read the transcript, review and notes. No account needed. They never see contact details, form answers, cash or your call notes.</p>
+      {#if !hasMedia && !call.review}<p class="small warn">Attach a recording first, there's nothing to listen to yet.</p>{/if}
+      {#if data.share}
+        <p class="linkbox"><code>{data.share.url}</code><button class="btn small" onclick={() => copy(data.share.url)}>Copy</button></p>
+        <p class="faint small">Made {relative(data.share.createdAt)}{data.share.views ? ` · opened ${data.share.views} time${data.share.views === 1 ? '' : 's'}, last ${relative(data.share.lastView)}` : ' · not opened yet'}</p>
+        <label class="check"><input type="checkbox" bind:checked={showName} onchange={() => share('name')} disabled={busy} />Show their first name</label>
+        <div class="acts">
+          <button class="btn small ghost" disabled={busy} onclick={() => share('make')}>New link</button>
+          <button class="btn small ghost danger" disabled={busy} onclick={() => share('stop')}>Stop sharing</button>
+        </div>
+      {:else}
+        <label class="check"><input type="checkbox" bind:checked={showName} disabled={busy} />Show their first name (otherwise "Prospect")</label>
+        <button class="btn primary small" disabled={busy} onclick={() => share('make')}><Icon name="link" size={14} />Make a share link</button>
+      {/if}
+    </section>
+
+    <section class="panel">
+      <h2><Icon name="trophy" size={17} /> Team review</h2>
+      {#if !data.teams.length}
+        <p class="faint small">Put a call up for review and your team can listen and leave notes at moments in it. <a href="/teams">Join or start a team</a> first.</p>
+      {:else}
+        <p class="faint small">Your team can listen, read the transcript and leave notes at moments in the call. You get a notification for each note.</p>
+        <ul class="teams">
+          {#each data.teams as t (t.id)}
+            <li>
+              <div class="trow">
+                <b>{t.name}</b>
+                {#if t.nominated}
+                  <span class="faint small">Up for review{t.notes ? ` · ${t.notes} note${t.notes === 1 ? '' : 's'}` : ''}</span>
+                {/if}
+              </div>
+              {#if pickTeam?.id === t.id}
+                <form class="nom" onsubmit={nominate}>
+                  <label class="field">What should they listen for? (optional)<textarea bind:value={ask} rows="2" maxlength="500" placeholder="e.g. Lost them at the price. What would you have said?"></textarea></label>
+                  <label class="check"><input type="checkbox" bind:checked={teamName} />Show their first name</label>
+                  <span class="acts">
+                    <button class="btn small primary" disabled={busy}>{t.nominated ? 'Save' : 'Put up for review'}</button>
+                    <button type="button" class="btn small ghost" onclick={() => (pickTeam = null)}>Cancel</button>
+                  </span>
+                </form>
+              {:else}
+                <span class="acts">
+                  {#if t.nominated}
+                    <a class="btn small" href="/teams/{t.id}/calls/{encodeURIComponent(call.id)}">Open</a>
+                    <button class="btn small ghost" onclick={() => openNominate(t)}>Edit</button>
+                    <button class="btn small ghost" onclick={() => unnominate(t)}>Take off</button>
+                  {:else}
+                    <button class="btn small" onclick={() => openNominate(t)}>Put up for review</button>
+                  {/if}
+                </span>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+  </aside>
+</div>
+
+<style>
+  .back {
+    margin: 0 0 6px;
+    font-size: 14px;
+  }
+  .back a::before {
+    content: '← ';
+  }
+  .top {
+    margin-bottom: 18px;
+  }
+  .kind {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--blue);
+  }
+  h1 {
+    margin: 2px 0 6px;
+  }
+  .top p {
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .chip {
+    font-size: 12.5px;
+    font-weight: 700;
+    padding: 2px 10px;
+    border-radius: 99px;
+    background: var(--iron-soft);
+  }
+  .t-green {
+    background: var(--green-soft);
+  }
+  .t-red {
+    background: var(--red-soft);
+  }
+  .t-yellow {
+    background: var(--yellow-soft);
+  }
+  .t-slate {
+    background: var(--slate-soft);
+  }
+  .cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
+    gap: 18px;
+    align-items: start;
+  }
+  .main,
+  .side {
+    display: grid;
+    gap: 18px;
+    min-width: 0;
+  }
+  .side {
+    position: sticky;
+    top: 18px;
+  }
+  .panel {
+    padding: 20px;
+    min-width: 0;
+  }
+  h2 {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin: 0 0 8px;
+    font-size: 16px;
+  }
+  .small {
+    font-size: 12.5px;
+  }
+  .hint {
+    margin: 10px 0 0;
+  }
+  .gen {
+    margin: 16px 0 6px;
+    font-size: 14px;
+  }
+  .gnotes {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: 6px;
+  }
+  .gnotes li {
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: var(--yellow-soft);
+    font-size: 13px;
+  }
+  .gnotes p {
+    margin: 2px 0 0;
+    font-size: 14px;
+    white-space: pre-wrap;
+  }
+  .warn {
+    color: var(--red);
+  }
+  .linkbox {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin: 10px 0 6px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: var(--iron-soft);
+    min-width: 0;
+  }
+  .linkbox code {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12.5px;
+  }
+  .check {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin: 8px 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .danger {
+    color: var(--red);
+  }
+  .teams {
+    list-style: none;
+    margin: 10px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 12px;
+  }
+  .teams li {
+    display: grid;
+    gap: 6px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .teams li:last-child {
+    border: 0;
+    padding: 0;
+  }
+  .trow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    align-items: baseline;
+  }
+  .nom {
+    display: grid;
+    gap: 6px;
+  }
+  .nom textarea {
+    width: 100%;
+    font: inherit;
+    font-size: 14px;
+  }
+  @media (max-width: 900px) {
+    .cols {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .side {
+      position: static;
+    }
+  }
+  @media (max-width: 560px) {
+    .panel {
+      padding: 16px;
+    }
+  }
+</style>

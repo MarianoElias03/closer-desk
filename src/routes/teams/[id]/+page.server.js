@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit';
 import { teamBoard, myTeamOffers, periodRange } from '$lib/server/teams.js';
+import { teamCalls } from '$lib/server/callShare.js';
 import { getSettings } from '$lib/server/db.js';
 import { dayKey } from '$lib/time.js';
 
@@ -11,5 +12,5 @@ export function load({ params, url, locals }) {
   const board = teamBoard(params.id, from, to);
   if (!board) error(404, 'Not found');
   const me = board.members.find((m) => m.id === locals.dataUserId);
-  return { ...board, me: locals.dataUserId, myRole: me?.role || 'member', myOffers: myTeamOffers(params.id), period, sort, from, to };
+  return { ...board, me: locals.dataUserId, myRole: me?.role || 'member', myOffers: myTeamOffers(params.id), reviews: teamCalls(params.id), period, sort, from, to };
 }

@@ -42,8 +42,20 @@ export async function handle({ event, resolve }) {
   return res;
 }
 
+// a call's share link (/s/<token>) and its recordings: open to anyone with the link, signed in or not, and
+// always shown as a visitor (no account, no menu). The token is checked inside.
+const SHARED = /^\/(api\/)?s\/[\w-]+(\/|$)/;
+
 async function handleRequest({ event, resolve }) {
   const path = event.url.pathname;
+  if (SHARED.test(path)) {
+    event.locals.user = null;
+    const res = await resolve(event);
+    try {
+      res.headers.set('x-robots-tag', 'noindex, nofollow');
+    } catch {}
+    return res;
+  }
   const user = sessionUser(tokenFrom(event.request, event.cookies));
   event.locals.user = user;
   if (!user) {
