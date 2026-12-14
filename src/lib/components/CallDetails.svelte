@@ -151,7 +151,7 @@
 
     <section class="grid2">
       <label class="field">Cash collected (AUD)
-        <input type="number" min="0" step="1" inputmode="decimal" bind:value={cash} placeholder="0" />
+        <input type="number" min="0" step="0.01" inputmode="decimal" bind:value={cash} placeholder="0" />
       </label>
     </section>
 

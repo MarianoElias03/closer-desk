@@ -40,7 +40,19 @@ export async function pushOn() {
     await sub.unsubscribe();
     sub = null;
   }
-  sub ||= await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+  try {
+    sub ||= await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+  } catch (e) {
+    // the browser couldn't reach its push service: Brave with Google push turned off, or a Chromium
+    // build without Google's services (Fedora, Flatpak, ungoogled)
+    if (/push service/i.test(e?.message || '') || e?.name === 'AbortError')
+      throw new Error(
+        /brave/i.test(navigator.userAgent) || navigator.brave
+          ? "Brave has push turned off. In brave://settings/privacy turn on 'Use Google services for push messaging', restart Brave and try again."
+          : "This browser can't reach a push service (some Chromium builds, like Fedora's, leave it out). Use Chrome, Edge or Firefox for notifications."
+      );
+    throw e;
+  }
   const res = await fetch('/api/push', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subscription: sub.toJSON(), device: deviceName() }) });
   if (!res.ok) throw new Error('Could not turn them on. Try again.');
 }

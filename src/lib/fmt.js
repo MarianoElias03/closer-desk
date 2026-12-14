@@ -5,7 +5,8 @@ export const num = (v, digits = 0) => (v == null ? '–' : Number(v).toFixed(dig
 
 const money0 = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD', maximumFractionDigits: 0 });
 const money2 = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
-export const money = (v, cents = false) => (v == null ? '–' : (cents ? money2 : money0).format(v));
+// whole dollars as $2,950; cents shown when there are any ($2,950.50), or always with cents = true
+export const money = (v, cents = false) => (v == null ? '–' : (cents || Math.round(Number(v) * 100) % 100 !== 0 ? money2 : money0).format(v));
 
 export function time(iso, tz = TZ) {
   return new Intl.DateTimeFormat('en-AU', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(iso));

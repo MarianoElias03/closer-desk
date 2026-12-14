@@ -112,7 +112,7 @@
     {#each f.services as s, i}
       <div class="svc">
         <input bind:value={s.name} maxlength="80" placeholder={i === 0 ? 'e.g. ADHD assessment' : 'Another service'} aria-label="Service name" />
-        <span class="cur"><span class="faint">$</span><input type="number" min="0" step="1" inputmode="decimal" bind:value={s.price} placeholder="Price" aria-label="Price (AUD)" /></span>
+        <span class="cur"><span class="faint">$</span><input type="number" min="0" step="0.01" inputmode="decimal" bind:value={s.price} placeholder="Price" aria-label="Price (AUD)" /></span>
         <button type="button" class="btn small ghost del" onclick={() => dropService(f, i)} title="Remove this service" aria-label="Remove this service"><Icon name="trash" size={15} /></button>
       </div>
     {/each}

@@ -27,7 +27,9 @@ export function load() {
     // the first account can fall back on the server's own .env keys
     serverFathom: isOwner() && !!process.env.FATHOM_API_KEY,
     serverTally: isOwner() && !!process.env.TALLY_API_KEY,
-    personalCalendar: isOwner()
+    personalCalendar: isOwner(),
+    // Google sign-in is set up on this server (needed to connect a calendar)
+    googleClient: !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.GOOGLE_REDIRECT_URI)
   };
   return { counts, forms, keys };
 }

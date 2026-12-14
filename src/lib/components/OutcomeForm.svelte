@@ -114,7 +114,7 @@
     {/if}
     <label class="cash">
       <span class="k">Cash collected</span>
-      <span class="row"><span class="faint">$</span><input type="number" min="0" step="1" inputmode="decimal" bind:value={cash} placeholder="0" aria-label="Cash collected (AUD)" /></span>
+      <span class="row"><span class="faint">$</span><input type="number" min="0" step="0.01" inputmode="decimal" bind:value={cash} placeholder="0" aria-label="Cash collected (AUD)" /></span>
       <span class="faint small">What they paid today. Change it for a deposit or payment plan.</span>
     </label>
   {/if}

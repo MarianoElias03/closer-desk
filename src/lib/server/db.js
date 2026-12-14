@@ -626,7 +626,7 @@ export function updateCall(id, patch) {
     if (!(k in patch)) continue;
     let v = patch[k];
     if (k === 'outcome' && !OUTCOMES.includes(v)) continue;
-    if (k === 'cash') v = Math.max(0, Number(v) || 0);
+    if (k === 'cash') v = Math.round(Math.max(0, Number(v) || 0) * 100) / 100;
     if (k === 'fathomManualUrl' || k === 'fathomId') v = v ? String(v).trim() : null;
     if (k === 'offerId' && !getOffer(v)) continue;
     if (k === 'fathomId' && v && !db.prepare(`SELECT 1 FROM fathom WHERE recording_id = ? AND ${ownRows()}`).get(v)) continue;

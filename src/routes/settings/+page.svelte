@@ -63,8 +63,10 @@
           <p class="muted">
             {data.connections.calendar
               ? 'Connected to your primary calendar, read only. Checked every 10 minutes.'
-              : data.keys.personalCalendar
-                ? 'Not connected. Add the Google credentials to the server .env file.'
+              : !data.keys.googleClient
+                ? data.keys.personalCalendar
+                  ? "Google isn't set up on this server yet. Add the Google OAuth client to the server's env file (docs/google-verification.md), then connect your account under Email accounts."
+                  : "Google isn't set up on this server yet. Ask whoever runs it to add it."
                 : 'Connect your Google account under Email accounts and tick calendar access. Its calendar is checked every 10 minutes.'}
           </p>
         </div>
