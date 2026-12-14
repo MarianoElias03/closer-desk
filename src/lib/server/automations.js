@@ -519,7 +519,8 @@ export async function runAutomations() {
     const due = db
       .prepare(
         `SELECT r.*, a.user_id AS owner FROM automation_runs r JOIN automations a ON a.id = r.automation_id
-         WHERE r.status = 'queued' AND r.due_at <= ? ORDER BY r.due_at LIMIT ?`
+         JOIN users u ON u.id = a.user_id
+         WHERE r.status = 'queued' AND r.due_at <= ? AND u.disabled = 0 ORDER BY r.due_at LIMIT ?`
       )
       .all(nowIso(), PER_TICK);
     for (const r of due) {
@@ -532,7 +533,8 @@ export async function runAutomations() {
   })().finally(() => (running = null));
   return running;
 }
-const listEnabled = () => db.prepare('SELECT * FROM automations WHERE enabled = 1').all().map(shape);
+// a disabled account's automations stop with it
+const listEnabled = () => db.prepare('SELECT a.* FROM automations a JOIN users u ON u.id = a.user_id WHERE a.enabled = 1 AND u.disabled = 0').all().map(shape);
 
 // ---------- preview ----------
 

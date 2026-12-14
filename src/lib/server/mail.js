@@ -111,10 +111,11 @@ export async function finishConnect(pasted) {
 const tokens = new Map();
 export async function accessToken(email) {
   const key = String(email).toLowerCase();
-  const t = tokens.get(key);
-  if (t && Date.now() < t.exp - 60_000) return t.value;
+  // the account must be this user's before any token (cached or new) is handed out
   const row = db.prepare(`SELECT refresh_token FROM mail_accounts WHERE email = ? AND ${ownRows()}`).get(email);
   if (!row) throw new Error(`${email} isn't connected. Connect it in Settings > Email accounts.`);
+  const t = tokens.get(key);
+  if (t && Date.now() < t.exp - 60_000) return t.value;
   const r = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },

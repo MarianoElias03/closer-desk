@@ -1,4 +1,4 @@
-import { getSettings, setSetting } from './db.js';
+import { getSettings, setSetting, currentUser } from './db.js';
 
 /**
  * Zoom meetings for bookings, through a Zoom "Server-to-Server OAuth" app on your own Zoom account.
@@ -26,29 +26,31 @@ export async function saveZoom({ accountId, clientId, secret }) {
   setSetting(KEYS.accountId, String(accountId ?? cur.accountId).trim());
   setSetting(KEYS.clientId, String(clientId ?? cur.clientId).trim());
   if (secret) setSetting(KEYS.secret, String(secret).trim());
-  token = { value: null, exp: 0 };
+  tokens.delete(currentUser());
   if (!zoomConnected()) return { connected: false };
   const me = await zoomApi('GET', '/users/me');
   return { connected: true, account: me.email || me.display_name || 'connected' };
 }
 export function clearZoom() {
   for (const k of Object.values(KEYS)) setSetting(k, '');
-  token = { value: null, exp: 0 };
+  tokens.delete(currentUser());
 }
 
-let token = { value: null, exp: 0 };
+// each user's own Zoom app, so each user's access token is kept apart
+const tokens = new Map(); // user id -> { value, exp }
 async function zoomToken() {
-  if (token.value && Date.now() < token.exp - 60_000) return token.value;
   const c = zoomConfig();
   if (!zoomConnected()) throw new Error('Zoom is not connected. Add it in Settings.');
+  const token = tokens.get(currentUser());
+  if (token?.value && Date.now() < token.exp - 60_000) return token.value;
   const r = await fetch(`https://zoom.us/oauth/token?grant_type=account_credentials&account_id=${encodeURIComponent(c.accountId)}`, {
     method: 'POST',
     headers: { authorization: 'Basic ' + Buffer.from(`${c.clientId}:${c.secret}`).toString('base64') }
   });
   const j = await r.json().catch(() => ({}));
   if (!j.access_token) throw new Error(`Zoom sign-in failed: ${j.reason || j.error || r.status}`);
-  token = { value: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 };
-  return token.value;
+  tokens.set(currentUser(), { value: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 });
+  return j.access_token;
 }
 
 async function zoomApi(method, path, body) {

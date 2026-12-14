@@ -74,7 +74,7 @@
   {#if temp}
     <p class="temp">New password for @{u.username}: <code>{temp}</code>. It's shown once. Send it to them privately; they can change it in Settings.</p>
   {/if}
-  <p class="faint small">"View as" shows you the app exactly as they see it, until you press Stop at the top. Anything you change there changes their data, and it's noted in the admin log.</p>
+  <p class="faint small">"View as" shows you the app exactly as they see it, until you press Stop at the top. Anything you change there changes their data. Starting and stopping is noted in the admin log.</p>
 </section>
 
 {#if u.problems.length}

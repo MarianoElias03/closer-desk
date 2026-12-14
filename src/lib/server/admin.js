@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, asUser } from './db.js';
+import { db, asUser, ownerId } from './db.js';
 import { adminLog, createInvite, listInvites, revokeInvite, resetPassword } from './auth.js';
 
 /**
@@ -160,14 +160,21 @@ export function userDetail(id) {
 
 // ---------- changes (each written to the admin log) ----------
 
+// The first account owns the server: other admins can't disable, demote, reset or sign it out.
+function guardOwner(adminId, id) {
+  if (Number(id) === ownerId() && Number(adminId) !== ownerId()) throw new Error("Only the server owner can change the owner's account");
+}
+
 export function setDisabled(adminId, id, on) {
   if (Number(id) === Number(adminId)) throw new Error("You can't disable your own account");
+  guardOwner(adminId, id);
   db.prepare('UPDATE users SET disabled = ? WHERE id = ?').run(on ? 1 : 0, Number(id));
   if (on) db.prepare('DELETE FROM sessions WHERE user_id = ?').run(Number(id));
   adminLog(adminId, on ? 'disable' : 'enable', Number(id));
 }
 
 export function signOutEverywhere(adminId, id) {
+  guardOwner(adminId, id);
   const n = db.prepare('DELETE FROM sessions WHERE user_id = ?').run(Number(id)).changes;
   adminLog(adminId, 'sign-out', Number(id), `${n} device${n === 1 ? '' : 's'}`);
   return n;
@@ -175,6 +182,7 @@ export function signOutEverywhere(adminId, id) {
 
 export function setAdmin(adminId, id, on) {
   if (Number(id) === Number(adminId) && !on) throw new Error("You can't remove your own admin access");
+  guardOwner(adminId, id);
   db.prepare('UPDATE users SET is_admin = ? WHERE id = ?').run(on ? 1 : 0, Number(id));
   adminLog(adminId, on ? 'make-admin' : 'remove-admin', Number(id));
 }

@@ -228,6 +228,7 @@ export function revokeSession(userId, shortId) {
 export function resetPassword(adminId, userId) {
   const u = db.prepare('SELECT id FROM users WHERE id = ?').get(Number(userId));
   if (!u) throw new Error('No such account');
+  if (u.id === ownerId() && Number(adminId) !== ownerId()) throw new Error("Only the server owner can reset the owner's password");
   const pw = randomBytes(9).toString('base64url');
   db.prepare('UPDATE users SET pw_hash = ? WHERE id = ?').run(hashPassword(pw), u.id);
   db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
