@@ -10,7 +10,8 @@ import {
   viewAs,
   userExists,
   syncUser,
-  overview
+  overview,
+  setSignupMode
 } from '$lib/server/admin.js';
 
 const admin = (locals) => {
@@ -62,6 +63,9 @@ export async function POST({ request, locals, url }) {
         return json({ ok: true });
       case 'stop-view-as':
         viewAs(me.id, me.sessionId, null);
+        return json({ ok: true });
+      case 'signup-mode':
+        setSignupMode(me.id, String(b.mode));
         return json({ ok: true });
       case 'sync':
         return json(await syncUser(me.id, needUser(), syncAll));

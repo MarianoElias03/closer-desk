@@ -6,6 +6,7 @@ import https from 'node:https';
 import crypto from 'node:crypto';
 import { db } from './db.js';
 import { getFile, fixUnknownFiles } from './callFiles.js';
+import { ownerOfCall, checkTranscribe } from './limits.js';
 
 /**
  * Transcripts of attached recordings, made by any OpenAI-compatible /v1/audio/transcriptions endpoint:
@@ -204,8 +205,11 @@ async function work() {
         }
         let segments = [];
         let whole = '';
+        let seconds = 0;
         if (w) {
           const total = w.len / 2 / w.rate;
+          seconds = Math.round(total);
+          checkTranscribe(ownerOfCall(r.call_id), seconds); // this month's hours (the owner has no limit)
           for (let a = 0; a < total - 0.2; ) {
             let b = a + CHUNK;
             b = b >= total - 20 ? total : quietCut(fd, w, b);
@@ -215,6 +219,7 @@ async function work() {
             db.prepare('UPDATE call_files SET tr_progress = ? WHERE id = ?').run(Math.min(99, Math.round((a / total) * 100)), r.id);
           }
         } else {
+          checkTranscribe(ownerOfCall(r.call_id));
           // no ffmpeg and not a plain WAV: send it whole
           const j = await whisper(f.path, f.name);
           segments = segsOf(j);
@@ -223,10 +228,12 @@ async function work() {
         segments = dropRepeats(segments);
         const text = segments.length ? segments.map((s) => s.text).join(' ') : whole;
         // removed while it was being transcribed: nothing to save
-        db.prepare("UPDATE call_files SET tr_status = 'done', tr_text = ?, tr_segments = ?, tr_error = NULL, tr_at = ? WHERE id = ?").run(
+        if (!seconds) seconds = Math.round(segments.at(-1)?.end || 0);
+        db.prepare("UPDATE call_files SET tr_status = 'done', tr_text = ?, tr_segments = ?, tr_error = NULL, tr_at = ?, tr_seconds = ? WHERE id = ?").run(
           text || '(No speech found)',
           JSON.stringify(segments),
           new Date().toISOString(),
+          seconds,
           r.id
         );
       } catch (e) {
@@ -248,6 +255,7 @@ export function queueTranscript(callId, id) {
   const f = getFile(callId, id);
   if (!f) throw new Error('File not found');
   if (f.kind === 'file') throw new Error('Only audio and video can be transcribed');
+  checkTranscribe(ownerOfCall(callId));
   db.prepare("UPDATE call_files SET tr_status = 'queued', tr_error = NULL WHERE id = ? AND tr_status != 'working'").run(f.id);
   work();
 }

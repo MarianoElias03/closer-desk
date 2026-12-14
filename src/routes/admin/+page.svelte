@@ -101,7 +101,7 @@
           <tr class:off={u.disabled}>
             <td class="who">
               <a href="/admin/users/{u.id}">{u.name || u.username}</a>
-              <span class="faint small">@{u.username}{u.isAdmin ? ' · admin' : ''}{u.disabled ? ' · disabled' : ''}</span>
+              <span class="faint small">{u.email || `@${u.username}`}{u.email && !u.verified ? ' (not confirmed)' : ''}{u.isAdmin ? ' · admin' : ''}{u.disabled ? ' · disabled' : ''}</span>
             </td>
             <td class="num">{u.offers}</td>
             <td class="num">{u.leads}</td>
@@ -129,8 +129,28 @@
 
 <section class="panel">
   <div class="head">
+    <h2>Sign-ups</h2>
+    <p class="faint">Who can make an account. Everyone confirms their email with a code before they can use it.</p>
+  </div>
+  <div class="modes" role="radiogroup" aria-label="Who can sign up">
+    {#each [['open', 'Anyone', 'A "Create an account" link on the sign-in page'], ['invite', 'Invite only', 'Only people with an invite link'], ['closed', 'Closed', 'No new accounts']] as [k, label, hint]}
+      <button class="mode" class:on={data.signupMode === k} role="radio" aria-checked={data.signupMode === k} disabled={busy} onclick={async () => (await act('signup-mode', { mode: k })) && invalidateAll()}>
+        <b>{label}</b><span class="faint small">{hint}</span>
+      </button>
+    {/each}
+  </div>
+  {#if !data.system.email}
+    <p class="warnline">Email isn't set up yet, so sign-up codes and password resets only go to the server log. Add the SMTP settings to the server's .env file.</p>
+  {/if}
+  {#if data.signupMode === 'open' && !data.system.botCheck}
+    <p class="faint small">Tip: add a Cloudflare Turnstile key so bots can't make accounts.</p>
+  {/if}
+</section>
+
+<section class="panel">
+  <div class="head">
     <h2>Invite a closer</h2>
-    <p class="faint">Each link works once and expires after 7 days. They pick their own username and password, and start with an empty account of their own.</p>
+    <p class="faint">Each link works once and expires after 7 days, even when sign-ups are closed. They sign up with their email and start with an empty account of their own.</p>
   </div>
   <form class="invite" onsubmit={(e) => (e.preventDefault(), invite())}>
     <label class="field">Who it's for (just for you)<input bind:value={note} maxlength="80" placeholder="e.g. Sam from the sales team" /></label>
@@ -162,6 +182,7 @@
     <div><dt>Memory</dt><dd>{data.system.memoryMb} MB</dd></div>
     <div><dt>Database</dt><dd>{mb(data.system.dbBytes)}</dd></div>
     <div><dt>Recordings</dt><dd>{mb(data.system.filesBytes)}</dd></div>
+    <div><dt>Email</dt><dd>{data.system.email || 'Not set up'}</dd></div>
     <div><dt>Transcription</dt><dd>{data.system.transcription ? `${data.system.transcripts.queued + data.system.transcripts.working} waiting, ${data.system.transcripts.done} done` : 'Off'}</dd></div>
   </dl>
 </section>
@@ -243,6 +264,34 @@
   }
   .warn {
     border-left: 4px solid var(--red);
+  }
+  .modes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 8px;
+  }
+  .mode {
+    display: grid;
+    gap: 2px;
+    text-align: left;
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--line-2);
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+  .mode.on {
+    border-color: var(--blue);
+    box-shadow: inset 0 0 0 1px var(--blue);
+  }
+  .warnline {
+    margin: 12px 0 0;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--yellow-soft, #fff4d6);
+    font-size: 14px;
   }
   .probs,
   .invites,

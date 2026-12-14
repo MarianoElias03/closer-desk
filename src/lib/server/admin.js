@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, asUser, ownerId } from './db.js';
-import { adminLog, createInvite, listInvites, revokeInvite, resetPassword } from './auth.js';
+import { adminLog, createInvite, listInvites, revokeInvite, resetPassword, signupMode, setSignupMode } from './auth.js';
+import { mailOn } from './sysmail.js';
+import { usage } from './limits.js';
 
 /**
  * The admin console: every account at a glance, their numbers, what's broken (sync, mailboxes, forms,
@@ -36,7 +38,7 @@ const month = () => new Date().toISOString().slice(0, 7);
 export function overview() {
   const m = month();
   const from = `${m}-01`;
-  const users = db.prepare('SELECT id, username, name, is_admin, disabled, created_at FROM users ORDER BY id').all();
+  const users = db.prepare('SELECT id, username, name, email, email_verified_at, is_admin, disabled, created_at FROM users ORDER BY id').all();
   const one = (sql, ...a) => db.prepare(sql).get(...a) || {};
   const rows = users.map((u) => {
     const offers = `(SELECT id FROM offers WHERE user_id = ${u.id})`;
@@ -64,6 +66,8 @@ export function overview() {
       id: u.id,
       username: u.username,
       name: u.name,
+      email: u.email || '',
+      verified: !!u.email_verified_at,
       isAdmin: !!u.is_admin,
       disabled: !!u.disabled,
       createdAt: u.created_at,
@@ -78,6 +82,7 @@ export function overview() {
         fathom: !!one("SELECT 1 AS x FROM settings WHERE key = ? AND value != ''", `u:${u.id}:fathom.apiKey`).x || (u.id === users[0]?.id && !!process.env.FATHOM_API_KEY)
       },
       lastSync: lastSync?.at || null,
+      usage: usage(u.id),
       problems
     };
   });
@@ -88,7 +93,7 @@ export function overview() {
     },
     { dials: 0, booked: 0, calls: 0, closed: 0, noShows: 0, cash: 0 }
   );
-  return { month: m, users: rows, totals, system: system() };
+  return { month: m, users: rows, totals, system: system(), signupMode: signupMode() };
 }
 
 /** The server itself: database and recordings on disk, transcript queue, recent errors. */
@@ -118,6 +123,8 @@ function system() {
     filesBytes: size(path.join(dataDir, 'call-files')),
     transcripts: { queued: tr.queued || 0, working: tr.working || 0, done: tr.done || 0, error: tr.error || 0 },
     transcription: !!process.env.WHISPER_URL,
+    email: mailOn() ? process.env.MAIL_FROM || process.env.SMTP_USER : null,
+    botCheck: !!process.env.TURNSTILE_SECRET,
     errors24h: db.prepare('SELECT count(*) AS n FROM error_log WHERE at >= ?').get(new Date(Date.now() - 864e5).toISOString()).n
   };
 }
@@ -138,7 +145,7 @@ export const userExists = (id) => !!db.prepare('SELECT 1 FROM users WHERE id = ?
 
 /** One account in detail: offers, connections, devices, recent errors. */
 export function userDetail(id) {
-  const u = db.prepare('SELECT id, username, name, is_admin, disabled, created_at FROM users WHERE id = ?').get(Number(id));
+  const u = db.prepare('SELECT id FROM users WHERE id = ?').get(Number(id));
   if (!u) return null;
   const all = overview().users.find((x) => x.id === u.id);
   return {
@@ -195,7 +202,7 @@ export function viewAs(adminId, sessionId, id) {
   adminLog(adminId, target == null ? 'view-as-stop' : 'view-as', target);
 }
 
-export { createInvite, listInvites, revokeInvite, adminLog, resetPassword };
+export { createInvite, listInvites, revokeInvite, adminLog, resetPassword, setSignupMode };
 
 /** Run a user's sync now (from their row in the console). */
 export async function syncUser(adminId, id, syncAll) {

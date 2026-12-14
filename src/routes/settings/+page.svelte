@@ -47,7 +47,7 @@
 </header>
 
 <div class="grid">
-  <AccountCard username={data.user?.username} />
+  <AccountCard username={data.user?.username} email={data.user?.email} pendingEmail={data.user?.pendingEmail} />
 
   <MeetingSettings />
 

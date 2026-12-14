@@ -14,7 +14,14 @@ startForms();
 
 // open without signing in: the sign-in page and its API, the invite page, the MCP endpoint (Alfred has
 // its own token) and signature images (random ids), so email previews can load them
-const OPEN = [/^\/login\/?$/, /^\/join\/?$/, /^\/api\/auth\/(login|setup|status|join)$/, /^\/mcp\/?$/, /^\/api\/mail-images\/[a-f0-9]{24}$/];
+const OPEN = [
+  /^\/(login|join|reset|terms|privacy)\/?$/,
+  /^\/api\/auth\/(login|setup|status|join|signup|forgot|reset)$/,
+  /^\/mcp\/?$/,
+  /^\/api\/mail-images\/[a-f0-9]{24}$/
+];
+// what an account that hasn't confirmed its email yet can still reach
+const UNVERIFIED_OK = [/^\/(verify|terms|privacy)\/?$/, /^\/api\/auth\/(verify|logout|status|email)$/];
 
 export async function handle({ event, resolve }) {
   const path = event.url.pathname;
@@ -26,6 +33,10 @@ export async function handle({ event, resolve }) {
       redirect(303, `/login?next=${encodeURIComponent(path + event.url.search)}`);
     }
     return resolve(event);
+  }
+  if (user.needsVerify && !user.viewAs && !UNVERIFIED_OK.some((r) => r.test(path))) {
+    if (path.startsWith('/api/')) return json({ message: 'Confirm your email first' }, { status: 403 });
+    redirect(303, '/verify');
   }
   // Whose data this request sees: your own, or (an admin using "view as") the account you opened.
   // The admin pages always run as you.

@@ -93,6 +93,8 @@
     <div><dt>No-shows</dt><dd>{u.month.noShows}</dd></div>
     <div><dt>Closed</dt><dd>{u.month.closed}</dd></div>
     <div><dt>Cash</dt><dd>{money(u.month.cash)}</dd></div>
+    <div><dt>Recordings stored</dt><dd>{(u.usage.storage / 1024 ** 3).toFixed(1)} GB{u.usage.storageLimit ? ` of ${Math.round(u.usage.storageLimit / 1024 ** 3)}` : ''}</dd></div>
+    <div><dt>Transcribed this month</dt><dd>{(u.usage.transcribed / 3600).toFixed(1)} h{u.usage.transcribeLimit ? ` of ${Math.round(u.usage.transcribeLimit / 3600)}` : ''}</dd></div>
   </dl>
 </section>
 

@@ -93,7 +93,7 @@
 <svelte:window onfocus={checkOffer} />
 <svelte:document onvisibilitychange={checkOffer} />
 
-{#if page.url.pathname === '/login'}
+{#if /^\/(login|verify|reset|terms|privacy|join)\/?$/.test(page.url.pathname) || !data.offer}
   {@render children()}
 {:else}
 <div class="shell">

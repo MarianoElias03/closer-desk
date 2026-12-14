@@ -62,6 +62,7 @@
         try {
           j = JSON.parse(x.responseText);
         } catch {}
+        if (x.status < 300 && j.note) toast(`${f.name}: attached, but no transcript. ${j.note}`, 'error');
         x.status < 300 ? resolve(j.file) : reject(new Error(j.message || (x.status === 413 ? 'That file is too big' : 'Could not upload it')));
       };
       x.onerror = () => {

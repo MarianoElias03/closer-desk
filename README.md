@@ -71,6 +71,11 @@ Production build: `npm run build`, then `node build`. Set `PORT`, `HOST` and `DA
 | `WHISPER_URL`, `WHISPER_MODEL` | Transcribe call recordings with any OpenAI-compatible API: your own Whisper server, Groq (`https://api.groq.com/openai/v1`, `whisper-large-v3`) or OpenAI (`https://api.openai.com/v1`, `whisper-1`). Leave empty to switch transcripts off. Needs `ffmpeg`. |
 | `WHISPER_API_KEY` | Key for a hosted transcription service (not needed for your own server) |
 | `WHISPER_LANGUAGE` | Spoken language of the calls (default `en`) |
+| `SIGNUP_MODE` | Who can make an account: `open`, `invite` (default) or `closed`. The admin can change it in Admin |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Sends sign-up codes and password resets (Gmail: `smtp.gmail.com`, port 465, an app password). Without it emails only go to the log |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` | Cloudflare Turnstile bot check on sign-up and forgot password |
+| `LIMIT_STORAGE_GB`, `LIMIT_TRANSCRIBE_HOURS` | Per-account limits on stored recordings and monthly transcripts (default 5 GB and 10 hours; the first account has none) |
+| `OPERATOR_NAME`, `CONTACT_EMAIL` | Who runs the site, shown on the terms and privacy pages |
 | `NO_SYNC` | Set to turn off the 10-minute background sync |
 | `CLOSER_MCP_TOKEN` | Turns on the MCP endpoint for AI assistants (at least 24 characters) |
 

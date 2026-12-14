@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { db } from './db.js';
+import { ownerOfCall, checkStorage } from './limits.js';
 
 /**
  * Recordings you downloaded (Zoom, phone, Fathom, a voice memo) attached to a call, so the call has
@@ -90,6 +91,8 @@ export function getFile(callId, id) {
 export async function saveFile(callId, name, type, body, size) {
   if (!body) throw new Error('Pick a file');
   if (size > MAX_BYTES) throw new Error('That file is over 2 GB. Export it smaller (audio only is plenty) and try again.');
+  const owner = ownerOfCall(callId);
+  checkStorage(owner, size);
   fs.mkdirSync(DIR, { recursive: true });
   const st = fs.statfsSync(DIR);
   if (st.bavail * st.bsize < (size || 0) + KEEP_FREE) throw new Error("There isn't enough space on the server for that file");
@@ -114,6 +117,12 @@ export async function saveFile(callId, name, type, body, size) {
   if (!n) {
     fs.rmSync(dest, { force: true });
     throw new Error('That file is empty');
+  }
+  try {
+    checkStorage(owner, n); // the browser may have said a smaller size than it sent
+  } catch (e) {
+    fs.rmSync(dest, { force: true });
+    throw e;
   }
   // no extension (or an unknown one): look at the file itself
   if (!MIME[ext]) {

@@ -5,7 +5,16 @@
   import { toast } from '$lib/toast.svelte.js';
   import { relative } from '$lib/fmt.js';
 
-  let { username } = $props();
+  let { username, email = '', pendingEmail = '' } = $props();
+  let newEmail = $state('');
+  let editingEmail = $state(false);
+  async function saveEmail(e) {
+    e.preventDefault();
+    const r = await fetch('/api/auth/email', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: newEmail }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return toast(j.message || 'Could not send the code', 'error');
+    location.href = '/verify';
+  }
   let sessions = $state([]);
   let pw = $state({ current: '', next: '', again: '' });
   let changing = $state(false);
@@ -41,7 +50,21 @@
 
 <section class="panel settings-card">
   <h2>Account</h2>
-  <p class="muted">Signed in as <strong>{username}</strong>. The same sign-in works in the Android app.</p>
+  <p class="muted">Signed in as <strong>{username}</strong>{email ? ` (${email})` : ''}. The same sign-in works in the Android app.</p>
+  <div class="email" id="account">
+    {#if editingEmail}
+      <form class="emailform" onsubmit={saveEmail}>
+        <label class="field">{email ? 'New email' : 'Your email'}<input type="email" bind:value={newEmail} autocomplete="email" required /></label>
+        <div class="acts"><button type="button" class="btn small ghost" onclick={() => (editingEmail = false)}>Cancel</button><button class="btn small primary">Send code</button></div>
+      </form>
+    {:else if email}
+      <p class="small">Email <strong>{email}</strong>. You can sign in with it, and password resets go to it.{#if pendingEmail} Waiting to confirm <strong>{pendingEmail}</strong> (<a href="/verify">enter the code</a>).{/if}</p>
+      <button class="btn small ghost" onclick={() => (editingEmail = true)}>Change email</button>
+    {:else}
+      <p class="small warnline">No email on this account yet. Add one so you can reset your password if you forget it.</p>
+      <button class="btn small" onclick={() => (editingEmail = true)}>Add email</button>
+    {/if}
+  </div>
   <ul class="devs">
     {#each sessions as s}
       <li>
@@ -66,6 +89,25 @@
 </section>
 
 <style>
+  .email {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: 10px;
+  }
+  .email p {
+    margin: 0;
+    flex: 1 1 260px;
+  }
+  .emailform {
+    display: grid;
+    gap: 10px;
+    width: 100%;
+  }
+  .warnline {
+    color: var(--ink-2);
+  }
   .devs {
     list-style: none;
     margin: 14px 0;

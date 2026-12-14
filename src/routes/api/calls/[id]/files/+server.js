@@ -19,9 +19,16 @@ export async function POST({ params, request }) {
   try {
     const file = await saveFile(params.id, name, request.headers.get('content-type'), request.body, Number(request.headers.get('content-length')) || 0);
     // audio and video get their transcript started straight away
-    if (transcribeOn() && file.kind !== 'file') queueTranscript(params.id, file.id);
+    let note = null;
+    if (transcribeOn() && file.kind !== 'file') {
+      try {
+        queueTranscript(params.id, file.id);
+      } catch (e) {
+        note = e.message; // saved, but over this month's transcription hours
+      }
+    }
     const { path: _p, ...out } = getFile(params.id, file.id);
-    return json({ file: out });
+    return json({ file: out, note });
   } catch (e) {
     error(400, e.message);
   }
