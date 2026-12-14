@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { db, asUser, ownerId } from './db.js';
 import { adminLog, createInvite, listInvites, revokeInvite, resetPassword, signupMode, setSignupMode } from './auth.js';
-import { mailOn } from './sysmail.js';
+import { mailOn, mailFrom } from './sysmail.js';
 import { usage } from './limits.js';
 
 /**
@@ -123,7 +123,7 @@ function system() {
     filesBytes: size(path.join(dataDir, 'call-files')),
     transcripts: { queued: tr.queued || 0, working: tr.working || 0, done: tr.done || 0, error: tr.error || 0 },
     transcription: !!process.env.WHISPER_URL,
-    email: mailOn() ? process.env.MAIL_FROM || process.env.SMTP_USER : null,
+    email: mailOn() ? mailFrom() : null,
     botCheck: !!process.env.TURNSTILE_SECRET,
     errors24h: db.prepare('SELECT count(*) AS n FROM error_log WHERE at >= ?').get(new Date(Date.now() - 864e5).toISOString()).n
   };

@@ -1,17 +1,83 @@
 import tls from 'node:tls';
 import net from 'node:net';
-import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import { randomBytes, sign } from 'node:crypto';
 
 /**
- * Emails Closer Desk itself sends (sign-up codes, password resets), from one address of yours over SMTP.
- * Gmail / Google Workspace: SMTP_HOST=smtp.gmail.com, SMTP_PORT=465, SMTP_USER=the address,
- * SMTP_PASS=an app password (Google Account > Security > App passwords), MAIL_FROM="Closer Desk <address>".
+ * Emails Closer Desk itself sends (sign-up codes, password resets), from one address of yours. Two ways:
  *
- * With no SMTP_HOST (or MAIL_STUB=1) nothing is sent: the email is printed to the server log instead,
- * so sign-up and resets can be tried before email is set up.
+ * 1. Gmail API with a Google Workspace service account (works where hosts block mail ports, like
+ *    DigitalOcean): GMAIL_SERVICE_ACCOUNT=path to the service account's JSON key, GMAIL_SENDER=the
+ *    Workspace address it sends as. The service account needs domain-wide delegation for the scope
+ *    https://www.googleapis.com/auth/gmail.send (Workspace admin > Security > API controls).
+ * 2. SMTP: SMTP_HOST, SMTP_PORT (465), SMTP_USER, SMTP_PASS (Gmail: an app password).
+ *
+ * MAIL_FROM="Closer Desk <address>" sets the name people see. With neither set up (or MAIL_STUB=1)
+ * nothing is sent: the email is printed to the server log, so sign-up and resets can be tried first.
  */
 const env = process.env;
-export const mailOn = () => !!env.SMTP_HOST && env.MAIL_STUB !== '1';
+const gmailOn = () => !!(env.GMAIL_SERVICE_ACCOUNT && env.GMAIL_SENDER);
+export const mailOn = () => (gmailOn() || !!env.SMTP_HOST) && env.MAIL_STUB !== '1';
+export const mailFrom = () => env.MAIL_FROM || (gmailOn() ? `Closer Desk <${env.GMAIL_SENDER}>` : env.SMTP_USER) || 'Closer Desk <noreply@localhost>';
+
+// ---------- Gmail API (service account, domain-wide delegation) ----------
+const TOKEN_URL = () => env.GMAIL_TOKEN_URL || 'https://oauth2.googleapis.com/token';
+const SEND_URL = () => env.GMAIL_SEND_URL || 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send';
+const b64url = (b) => Buffer.from(b).toString('base64url');
+let gToken = { value: null, exp: 0 };
+
+function serviceAccount() {
+  let key;
+  try {
+    key = JSON.parse(fs.readFileSync(env.GMAIL_SERVICE_ACCOUNT, 'utf8'));
+  } catch (e) {
+    throw new Error(`Can't read the Gmail service account key (${env.GMAIL_SERVICE_ACCOUNT}): ${e.message}`);
+  }
+  if (!key.client_email || !key.private_key) throw new Error('The Gmail service account key is missing client_email or private_key');
+  return key;
+}
+
+async function gmailToken() {
+  if (gToken.value && Date.now() < gToken.exp - 60_000) return gToken.value;
+  const key = serviceAccount();
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claims = b64url(
+    JSON.stringify({ iss: key.client_email, sub: env.GMAIL_SENDER, scope: 'https://www.googleapis.com/auth/gmail.send', aud: TOKEN_URL(), iat: now, exp: now + 3600 })
+  );
+  const sig = sign('RSA-SHA256', Buffer.from(`${head}.${claims}`), key.private_key).toString('base64url');
+  const r = await fetch(TOKEN_URL(), {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${head}.${claims}.${sig}` }),
+    signal: AbortSignal.timeout(20000)
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!j.access_token) {
+    const why = j.error_description || j.error || r.status;
+    throw new Error(
+      /unauthorized_client|not authorized/i.test(String(why))
+        ? `Google refused: the service account isn't allowed to send as ${env.GMAIL_SENDER} yet. Add its client ID with the gmail.send scope under Workspace admin > Security > API controls > Domain-wide delegation.`
+        : `Google sign-in for email failed: ${why}`
+    );
+  }
+  gToken = { value: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 };
+  return gToken.value;
+}
+
+async function gmailSend(raw) {
+  const r = await fetch(SEND_URL(), {
+    method: 'POST',
+    headers: { authorization: `Bearer ${await gmailToken()}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ raw: b64url(raw) }),
+    signal: AbortSignal.timeout(20000)
+  });
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401) gToken = { value: null, exp: 0 };
+    throw new Error(`Gmail said: ${j.error?.message || r.status}`);
+  }
+}
 
 const crlf = (s) => s.replace(/\r?\n/g, '\r\n');
 const word = (s) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s).toString('base64')}?=`);
@@ -103,14 +169,16 @@ export const stubbed = []; // what test mode "sent", newest last (tests read it)
 
 /** Send { to, subject, text, html }. In test mode it's logged instead. */
 export async function systemMail({ to, subject, text, html }) {
-  const from = env.MAIL_FROM || env.SMTP_USER || 'Closer Desk <noreply@localhost>';
+  const from = mailFrom();
   if (!mailOn()) {
     stubbed.push({ to, subject, text });
     if (stubbed.length > 50) stubbed.shift();
     console.log(`[mail] TEST MODE, not sent. To ${to}: ${subject}\n${text}`);
     return { stub: true };
   }
-  await smtp(from, to, build({ from, to, subject, text, html }));
+  const msg = build({ from, to, subject, text, html });
+  if (gmailOn()) await gmailSend(msg);
+  else await smtp(from, to, msg);
   return { sent: true };
 }
 

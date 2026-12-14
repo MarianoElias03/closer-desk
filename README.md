@@ -73,6 +73,7 @@ Production build: `npm run build`, then `node build`. Set `PORT`, `HOST` and `DA
 | `WHISPER_LANGUAGE` | Spoken language of the calls (default `en`) |
 | `SIGNUP_MODE` | Who can make an account: `open`, `invite` (default) or `closed`. The admin can change it in Admin |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Sends sign-up codes and password resets (Gmail: `smtp.gmail.com`, port 465, an app password). Without it emails only go to the log |
+| `GMAIL_SERVICE_ACCOUNT`, `GMAIL_SENDER` | Sends those emails through the Gmail API instead (a Workspace service account key with domain-wide delegation for `gmail.send`). Use this where the host blocks mail ports, like DigitalOcean |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` | Cloudflare Turnstile bot check on sign-up and forgot password |
 | `LIMIT_STORAGE_GB`, `LIMIT_TRANSCRIBE_HOURS` | Per-account limits on stored recordings and monthly transcripts (default 5 GB and 10 hours; the first account has none) |
 | `OPERATOR_NAME`, `CONTACT_EMAIL` | Who runs the site, shown on the terms and privacy pages |
