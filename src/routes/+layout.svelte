@@ -4,6 +4,7 @@
   import { invalidateAll } from '$app/navigation';
   import Icon from '$lib/components/Icon.svelte';
   import Toasts from '$lib/components/Toasts.svelte';
+  import CallPicker from '$lib/components/CallPicker.svelte';
   import { toast } from '$lib/toast.svelte.js';
   import { relative } from '$lib/fmt.js';
   import OfferSwitcher from '$lib/components/OfferSwitcher.svelte';
@@ -138,6 +139,7 @@
 {/if}
 
 <Toasts />
+{#if data.user}<CallPicker tz={data.tz} />{/if}
 
 <style>
   .shell {

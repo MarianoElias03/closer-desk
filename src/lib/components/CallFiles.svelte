@@ -7,7 +7,8 @@
   import { toast } from '$lib/toast.svelte.js';
 
   // notes (on the call page): every note on the call; each recording shows its own, and you can add more
-  let { call, notes = null, onaddnote = null, candelete = () => false, ondeletenote = () => {} } = $props();
+  // rec: which recording to show (1-based) when the call has more than one; a call page shows one at a time
+  let { call, rec = 1, notes = null, onaddnote = null, candelete = () => false, ondeletenote = () => {} } = $props();
 
   let files = $state(null);
   let uploads = $state([]); // [{ name, pct }]
@@ -113,7 +114,7 @@
   {#if files === null}
     <p class="faint">Loading</p>
   {:else}
-    {#each files as f (f.id)}
+    {#each files.length > 1 ? [files[Math.min(files.length, Math.max(1, rec)) - 1]] : files as f (f.id)}
       <div class="file">
         <div class="row">
           <span class="name">
@@ -122,7 +123,7 @@
           </span>
           <span class="faint meta">{size(f.size)}, {when(f.createdAt)}</span>
           <a class="btn small ghost" href="{f.url}?download" title="Download"><Icon name="down" size={14} /></a>
-          <button class="btn small ghost" onclick={() => remove(f)} title="Remove"><Icon name="x" size={14} /></button>
+          <button class="btn small ghost del" onclick={() => remove(f)} title="Delete this recording"><Icon name="trash" size={15} />Delete</button>
         </div>
         {#if f.kind !== 'file'}
           <RecordingPlayer
@@ -200,6 +201,17 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .del {
+    display: inline-flex;
+    gap: 5px;
+    align-items: center;
+    color: var(--red);
+    font-weight: 600;
+  }
+  .del:hover {
+    background: color-mix(in srgb, var(--red) 10%, transparent);
+    color: var(--red);
   }
   .meta {
     font-size: 12px;

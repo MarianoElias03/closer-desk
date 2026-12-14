@@ -1,4 +1,5 @@
 <script>
+  import { openCall } from '$lib/callPicker.svelte.js';
   import { fly } from 'svelte/transition';
   import { flip } from 'svelte/animate';
   import Icon from '$lib/components/Icon.svelte';
@@ -145,7 +146,7 @@
       <div class="list">
         {#each data.calls as c (c.id)}
           <div animate:flip={{ duration: 250 }}>
-            <CallRow call={c} {tz} onopen={(x) => goto(`/calls/${encodeURIComponent(x.id)}`)} next={nextCall?.id === c.id} />
+            <CallRow call={c} {tz} onopen={openCall} next={nextCall?.id === c.id} />
           </div>
         {/each}
       </div>
@@ -161,7 +162,7 @@
       <ul class="upcoming">
         {#each data.upcoming as c (c.id)}
           <li>
-            <button onclick={() => goto(`/calls/${encodeURIComponent(c.id)}`)}>
+            <button onclick={() => openCall(c)}>
               <span class="num d">{dayLabel(dayKey(c.start, tz), { weekday: 'short', day: 'numeric' })}</span>
               <span class="n">{c.prospect}</span>
               <span class="faint k">{c.kind}</span>

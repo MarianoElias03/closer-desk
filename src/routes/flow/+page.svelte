@@ -1,4 +1,5 @@
 <script>
+  import { openCall } from '$lib/callPicker.svelte.js';
   import { goto } from '$app/navigation';
   import { PHASES, TOOLBOX, ALL, averages, tone } from '$lib/closerFlow.js';
   import { CALL_OUTCOMES } from '$lib/stats.js';
@@ -13,7 +14,7 @@
   const steps = $derived(Object.fromEntries((data.flow?.phases || []).map((p) => [p.key, p])));
   const oLabel = (o) => CALL_OUTCOMES.find((x) => x.key === o)?.label || o;
   const day = (iso) => dayLabel(dayKey(iso, data.tz), { day: 'numeric', month: 'short' });
-  const open = (id) => goto(`/calls/${encodeURIComponent(id)}`);
+  const open = (id) => openCall({ id });
 </script>
 
 <svelte:head><title>Closer flow · Closer Desk</title></svelte:head>
@@ -66,7 +67,7 @@
           {#each data.reviews as r (r.id)}
             <tr onclick={() => open(r.id)}>
               <td class="who">
-                <a href="/calls/{encodeURIComponent(r.id)}" onclick={(e) => e.stopPropagation()}>{r.prospect}</a>
+                <a href="/calls/{encodeURIComponent(r.id)}" onclick={(e) => (e.stopPropagation(), e.preventDefault(), open(r.id))}>{r.prospect}</a>
                 <span class="faint small">{day(r.start)} · {oLabel(r.outcome)}{r.subOutcome ? `: ${r.subOutcome}` : ''}</span>
               </td>
               {#each PHASES as p}

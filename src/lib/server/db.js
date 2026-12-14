@@ -490,6 +490,29 @@ export function getCall(id) {
   return r ? shapeCall(r) : null;
 }
 
+/** Every call with the same person (same email, phone or name) on your offers, oldest first. */
+export function relatedCalls(call) {
+  const email = String(call.email || '').trim().toLowerCase();
+  const phone = String(call.phone || '').replace(/\D/g, '').slice(-9);
+  const name = String(call.prospect || '').trim().toLowerCase();
+  const digits = (p) => String(p || '').replace(/\D/g, '').slice(-9);
+  return db
+    .prepare(
+      `SELECT c.id, c.prospect, c.email, c.phone, c.start, c.end, c.kind, c.outcome, c.sub_outcome,
+              (SELECT count(*) FROM call_files cf WHERE cf.call_id = c.id) AS files
+         FROM calls c WHERE ${ownOffers('c.offer_id')} AND c.status != 'cancelled' ORDER BY c.start`
+    )
+    .all()
+    .filter(
+      (r) =>
+        r.id === call.id ||
+        (email && String(r.email || '').trim().toLowerCase() === email) ||
+        (name && String(r.prospect || '').trim().toLowerCase() === name) ||
+        (phone.length >= 8 && digits(r.phone) === phone)
+    )
+    .map((r) => ({ id: r.id, prospect: r.prospect, start: r.start, end: r.end, kind: r.kind, outcome: r.outcome, subOutcome: r.sub_outcome || '', files: r.files }));
+}
+
 function shapeCall(r) {
   const fathom = r.fathom_id
     ? {

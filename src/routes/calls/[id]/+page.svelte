@@ -4,6 +4,9 @@
   import CallFiles from '$lib/components/CallFiles.svelte';
   import CallReview from '$lib/components/CallReview.svelte';
   import CallDetails from '$lib/components/CallDetails.svelte';
+  import CallEntries from '$lib/components/CallEntries.svelte';
+  import { callEntries } from '$lib/callPicker.svelte.js';
+  import { page } from '$app/state';
   import { CALL_OUTCOMES } from '$lib/stats.js';
   import { time, dayLabel, duration, relative } from '$lib/fmt.js';
   import { dayKey } from '$lib/time.js';
@@ -86,6 +89,9 @@
   }
 
   const hasMedia = $derived(call.files > 0);
+  // which recording this page shows, and every call with this person (one row per recording)
+  const rec = $derived(Math.max(1, Number(page.url.searchParams.get('r')) || 1));
+  const entries = $derived(callEntries(data.related || []));
 </script>
 
 <svelte:head><title>{call.prospect} · Closer Desk</title></svelte:head>
@@ -105,6 +111,7 @@
     <section class="panel">
       <CallFiles
         {call}
+        {rec}
         notes={data.notes}
         onaddnote={addNote}
         candelete={() => true}
@@ -134,6 +141,12 @@
   </div>
 
   <aside class="side">
+    {#if entries.length > 1}
+      <section class="panel">
+        <h2><Icon name="list" size={17} /> Calls with {call.prospect.split(' ')[0]}</h2>
+        <CallEntries {entries} {tz} current={{ id: call.id, rec: call.files > 1 ? rec : null }} />
+      </section>
+    {/if}
     <section class="panel">
       <h2><Icon name="link" size={17} /> Share link</h2>
       <p class="faint small">Anyone with the link can play the recordings and read the transcript, review and notes. No account needed. They never see contact details, form answers, cash or your call notes.</p>

@@ -1,4 +1,5 @@
 <script>
+  import { openCall } from '$lib/callPicker.svelte.js';
   import { flip } from 'svelte/animate';
   import { fade, slide } from 'svelte/transition';
   import { page } from '$app/state';
@@ -229,7 +230,7 @@
       <div class="list">
         {#each g.calls as c (c.id)}
           <div animate:flip={{ duration: 260 }}>
-            <CallRow call={c} {tz} onopen={(x) => goto(`/calls/${encodeURIComponent(x.id)}`)} />
+            <CallRow call={c} {tz} onopen={openCall} />
           </div>
         {/each}
       </div>

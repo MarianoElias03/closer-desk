@@ -1,4 +1,5 @@
 <script>
+  import { openCall } from '$lib/callPicker.svelte.js';
   import { invalidateAll } from '$app/navigation';
   import MonthSwitch from '$lib/components/MonthSwitch.svelte';
   import FormAnswers from '$lib/components/FormAnswers.svelte';
@@ -115,7 +116,7 @@
             <div class="ih">
               <strong>{a.call.prospect}</strong>
               <span class="faint small">Call {when(a.call.start)}</span>
-              <a class="btn small" href="/calls/{encodeURIComponent(a.call.id)}">Open call</a>
+              <a class="btn small" href="/calls/{encodeURIComponent(a.call.id)}" onclick={(e) => (e.preventDefault(), openCall(a.call))}>Open call</a>
             </div>
             <FormAnswers form={a} open={false} />
           </li>
@@ -210,7 +211,7 @@
         {@const o = outcomeOf(c)}
         {@const note = formNote(c)}
         <li class="item t-{o.tone}">
-          <button class="main" onclick={() => goto(`/calls/${encodeURIComponent(c.id)}`)}>
+          <button class="main" onclick={() => openCall(c)}>
             <span class="when faint small">{dayLabel(dayKey(c.start, tz), { weekday: 'short', day: 'numeric', month: 'short' })}, {time(c.start, tz)}</span>
             <strong>{c.prospect}</strong>
             {#if note}<span class="formnote small">“{note.length > 160 ? note.slice(0, 157) + '…' : note}”</span>{/if}

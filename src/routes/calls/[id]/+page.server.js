@@ -1,5 +1,5 @@
 import { error } from '@sveltejs/kit';
-import { getCall, getSettings, unlinkedRecordings } from '$lib/server/db.js';
+import { getCall, getSettings, unlinkedRecordings, relatedCalls } from '$lib/server/db.js';
 import { formForOffer } from '$lib/server/forms.js';
 import { shareFor, callTeams, notesFor } from '$lib/server/callShare.js';
 
@@ -17,6 +17,7 @@ export function load({ params, url, locals }) {
     share: shareFor(call.id, url.origin),
     teams: callTeams(call.id, locals.dataUserId),
     notes: notesFor(call.id),
+    related: relatedCalls(call),
     me: locals.dataUserId
   };
 }

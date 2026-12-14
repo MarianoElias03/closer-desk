@@ -1,4 +1,5 @@
 <script>
+  import { openCall } from '$lib/callPicker.svelte.js';
   import { fade, scale } from 'svelte/transition';
   import Icon from '$lib/components/Icon.svelte';
   import CallRow from '$lib/components/CallRow.svelte';
@@ -139,7 +140,7 @@
     }
   }
 
-  const openCall = (c) => goto(`/calls/${encodeURIComponent(c.id)}`);
+  
   const weekLabel = $derived(`${dayLabel(days[0], { day: 'numeric', month: 'short' })} to ${dayLabel(days[6], { day: 'numeric', month: 'short', year: 'numeric' })}`);
 </script>
 
