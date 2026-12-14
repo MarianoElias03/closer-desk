@@ -24,7 +24,25 @@ const OPEN = [
 // what an account that hasn't confirmed its email yet can still reach
 const UNVERIFIED_OK = [/^\/(verify|terms|privacy)\/?$/, /^\/api\/auth\/(verify|logout|status|email)$/];
 
+// Security headers on every page and API answer (the Content-Security-Policy is set in svelte.config.js)
+const HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+  'cross-origin-opener-policy': 'same-origin'
+};
 export async function handle({ event, resolve }) {
+  const res = await handleRequest({ event, resolve });
+  try {
+    for (const [k, v] of Object.entries(HEADERS)) if (!res.headers.has(k)) res.headers.set(k, v);
+    // HTTPS only from now on (a year). Not on plain http, so local testing still works.
+    if (event.url.protocol === 'https:' || event.request.headers.get('x-forwarded-proto') === 'https') res.headers.set('strict-transport-security', 'max-age=31536000');
+  } catch {} // a response with fixed headers (rare): leave it
+  return res;
+}
+
+async function handleRequest({ event, resolve }) {
   const path = event.url.pathname;
   const user = sessionUser(tokenFrom(event.request, event.cookies));
   event.locals.user = user;
