@@ -1,4 +1,5 @@
 <script>
+  import { page } from '$app/state';
   import { invalidateAll } from '$app/navigation';
   import Icon from '$lib/components/Icon.svelte';
   import AccountCard from '$lib/components/AccountCard.svelte';
@@ -45,6 +46,20 @@
 <header class="top">
   <h1>Settings</h1>
 </header>
+
+<!-- Automations isn't in the phone's bottom bar, so it's here too -->
+<a class="panel autolink" href="/automations">
+  <span class="ai"><Icon name="bolt" size={18} /></span>
+  <span class="at"><strong>Automations</strong><span class="muted">Emails that go out by themselves: after a booking, before a call, after an outcome</span></span>
+  <Icon name="right" size={16} />
+</a>
+{#if page.data.user?.isAdmin}
+  <a class="panel autolink" href="/admin">
+    <span class="ai"><Icon name="shield" size={18} /></span>
+    <span class="at"><strong>Admin</strong><span class="muted">Everyone's accounts, sign-ups and the app-wide numbers (also under Reporting)</span></span>
+    <Icon name="right" size={16} />
+  </a>
+{/if}
 
 <div class="grid">
   <AccountCard username={data.user?.username} email={data.user?.email} pendingEmail={data.user?.pendingEmail} />
@@ -135,6 +150,37 @@
 </div>
 
 <style>
+  .autolink {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 18px;
+    margin-bottom: 16px;
+    color: inherit;
+    text-decoration: none;
+  }
+  .autolink:hover {
+    box-shadow: 0 0 0 1.5px var(--blue);
+  }
+  .ai {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--blue) 12%, transparent);
+    color: var(--blue);
+    flex: none;
+  }
+  .at {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+  }
+  .at .muted {
+    font-size: 13px;
+  }
   .top {
     margin-bottom: 22px;
   }

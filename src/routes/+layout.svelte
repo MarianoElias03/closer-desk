@@ -19,24 +19,40 @@
     { href: '/', label: 'Today', icon: 'today' },
     { href: '/dm', label: 'DM Setting', icon: 'chat', role: 'dm' },
     { href: '/leads', label: 'Leads', icon: 'users' },
-    { href: '/sdr', label: 'Dialling', icon: 'phone', role: 'sdr' },
-    { href: '/closing', label: 'Closing', icon: 'handshake', role: 'closing' },
-    { href: '/bookings', label: 'Bookings', short: 'Booked', icon: 'split', role: 'closing' },
-    { href: '/flow', label: 'Closer flow', short: 'Flow', icon: 'layers', role: 'closing' },
+    // Dialling, Closing, Bookings and Closer flow: one Reporting tab, with tabs across the top of each
+    { href: '/reporting', label: 'Reporting', short: 'Reports', icon: 'chart', reports: true },
     { href: '/calendar', label: 'Calendar', icon: 'calendar' },
     { href: '/teams', label: 'Teams', icon: 'trophy' },
     { href: '/overall', label: 'Overall', icon: 'chart', all: true },
     { href: '/overall/calendar', label: 'Calendar', icon: 'calendar', all: true },
-    { href: '/automations', label: 'Automations', short: 'Auto', icon: 'bolt' },
-    { href: '/settings', label: 'Settings', icon: 'settings' },
-    { href: '/admin', label: 'Admin', icon: 'shield', admin: true }
+    // not in the phone's bottom bar (it's full); on a phone it's reached from Settings
+    { href: '/automations', label: 'Automations', icon: 'bolt', desktop: true },
+    { href: '/settings', label: 'Settings', icon: 'settings' }
+    // Admin: from Settings, and a Reporting tab for admin accounts
   ];
   // Inside an offer: only the tabs for the roles picked on it (no Overall). On "All offers" (the
   // Overall page): just Overall, since every other tab belongs to one offer.
   const allOffers = $derived(page.url.pathname.startsWith('/overall'));
   const isAdmin = $derived(!!data.user?.isAdmin);
+  const REPORTS = [
+    { href: '/sdr', label: 'Dialling', icon: 'phone', role: 'sdr' },
+    { href: '/closing', label: 'Closing', icon: 'handshake', role: 'closing' },
+    { href: '/bookings', label: 'Bookings', icon: 'split', role: 'closing' },
+    { href: '/flow', label: 'Closer flow', icon: 'layers', role: 'closing' },
+    // the app-wide numbers, for admin accounts only
+    { href: '/admin', label: 'Admin', icon: 'shield', admin: true }
+  ];
+  const reports = $derived(REPORTS.filter((r) => (r.admin ? isAdmin : data.offer?.roles.includes(r.role))));
+  const inReports = $derived(reports.some((r) => page.url.pathname.startsWith(r.href)));
+  // on a phone the report tabs scroll sideways: keep the one you're on in view
+  $effect(() => {
+    page.url.pathname;
+    queueMicrotask(() => document.querySelector('.rtabs a.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' }));
+  });
   const nav = $derived(
-    (allOffers ? NAV.filter((n) => n.all) : NAV.filter((n) => !n.all && (!n.role || data.offer?.roles.includes(n.role)))).filter((n) => !n.admin || isAdmin)
+    (allOffers ? NAV.filter((n) => n.all) : NAV.filter((n) => !n.all && (!n.role || data.offer?.roles.includes(n.role)) && (!n.reports || reports.length))).filter(
+      (n) => !n.admin || isAdmin
+    )
   );
   // an admin looking at someone else's account ("view as" from the admin console)
   async function stopViewAs() {
@@ -44,7 +60,7 @@
     location.href = '/admin';
   }
 
-  const active = (href) => (href === '/' || href === '/overall' ? page.url.pathname === href : page.url.pathname.startsWith(href));
+  const active = (href) => (href === '/reporting' ? inReports : href === '/' || href === '/overall' ? page.url.pathname === href : page.url.pathname.startsWith(href));
 
   // Each tab remembers where you were in it (e.g. the lead you had open, with its list filters),
   // so leaving for Today and coming back lands you there again. Clicking the tab you're already
@@ -56,12 +72,25 @@
     const n = NAV.find((x) => x.href !== '/' && active(x.href));
     if (!n || page.status >= 400) return;
     // write without reading lastIn, so this effect doesn't re-run itself
-    lastIn[navKey(n.href)] = here;
-    try {
-      sessionStorage.setItem(navKey(n.href), here);
-    } catch {}
+    const keys = [navKey(n.href), ...(n.href === '/reporting' ? [navKey(reports.find((r) => page.url.pathname.startsWith(r.href)).href)] : [])];
+    for (const k of keys) {
+      lastIn[k] = here;
+      try {
+        sessionStorage.setItem(k, here);
+      } catch {}
+    }
   });
   function hrefFor(n) {
+    // Reporting opens the report you last had open (else the first this offer has)
+    if (n.href === '/reporting') {
+      let saved = lastIn[navKey('/reporting')];
+      if (!saved) {
+        try {
+          saved = sessionStorage.getItem(navKey('/reporting'));
+        } catch {}
+      }
+      return saved && reports.some((r) => saved.startsWith(r.href)) ? saved : reports[0]?.href || '/';
+    }
     if (n.href === '/' || active(n.href)) return n.href;
     let saved = lastIn[navKey(n.href)];
     if (!saved) {
@@ -109,10 +138,10 @@
     <div class="offer"><OfferSwitcher offer={data.offer} offers={data.offers} /></div>
     <nav>
       {#each nav as n}
-        <a href={hrefFor(n)} class:active={active(n.href)} aria-current={active(n.href) ? 'page' : undefined}>
+        <a href={hrefFor(n)} class:active={active(n.href)} class:desk={n.desktop} aria-current={active(n.href) ? 'page' : undefined}>
           <Icon name={n.icon} size={19} />
           <span class="lbl">{n.label}</span>{#if n.short}<span class="lbl-s">{n.short}</span>{/if}
-          {#if n.href === '/bookings' && data.formsNew}<span class="nbadge" title="{data.formsNew} pre-call form{data.formsNew === 1 ? '' : 's'} to review">{data.formsNew}</span>{/if}
+          {#if n.href === '/reporting' && reports.some((r) => r.href === '/bookings') && data.formsNew}<span class="nbadge" title="{data.formsNew} pre-call form{data.formsNew === 1 ? '' : 's'} to review">{data.formsNew}</span>{/if}
         </a>
       {/each}
     </nav>
@@ -135,6 +164,15 @@
     {/if}
     <div class="offer-m"><OfferSwitcher offer={data.offer} offers={data.offers} compact /></div>
     {#if !allOffers}<div class="timer-m"><WorkTimer offerId={data.offer.id} compact /></div>{/if}
+    {#if inReports && reports.length > 1}
+      <div class="rtabs" role="navigation" aria-label="Reporting">
+        {#each reports as r}
+          <a href={r.href === '/bookings' || page.url.pathname.startsWith(r.href) ? r.href : (lastIn[navKey(r.href)] ?? r.href)} class:on={page.url.pathname.startsWith(r.href)} aria-current={page.url.pathname.startsWith(r.href) ? 'page' : undefined}>
+            <Icon name={r.icon} size={15} />{r.label}{#if r.href === '/bookings' && data.formsNew}<span class="nbadge">{data.formsNew}</span>{/if}
+          </a>
+        {/each}
+      </div>
+    {/if}
     {@render children()}
   </main>
 </div>
@@ -239,6 +277,43 @@
     width: 4px;
     border-radius: 0 4px 4px 0;
     background: var(--blue);
+  }
+  /* the tabs across the top of the reporting pages */
+  .rtabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: -6px 0 18px;
+    padding: 4px;
+    width: fit-content;
+    max-width: 100%;
+    border-radius: 12px;
+    background: var(--iron-soft);
+  }
+  .rtabs a {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    height: 34px;
+    padding: 0 12px;
+    gap: 7px;
+    font-size: 13.5px;
+    font-weight: 600;
+    border-radius: 9px;
+    color: var(--ink-2);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .rtabs a:hover {
+    color: var(--ink);
+  }
+  .rtabs .nbadge {
+    margin-left: 2px;
+  }
+  .rtabs a.on {
+    background: var(--raised);
+    color: var(--ink);
+    box-shadow: var(--shadow);
   }
   .timer {
     margin-top: auto;
@@ -363,6 +438,19 @@
     }
     main {
       padding: 20px 16px 96px;
+    }
+    nav a.desk {
+      display: none;
+    }
+    /* one row of report tabs that scrolls sideways */
+    .rtabs {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .rtabs a {
+      flex: none;
+      padding: 0 10px;
     }
   }
   .viewas {
