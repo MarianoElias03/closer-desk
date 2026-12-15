@@ -21,7 +21,10 @@ import { ownerOfCall, checkTranscribe } from './limits.js';
  */
 
 const env = process.env;
-export const transcribeOn = () => Boolean(env.WHISPER_URL);
+// AssemblyAI (ASSEMBLYAI_API_KEY) is used when its key is set: real word timings and who's speaking.
+// Otherwise any OpenAI-style Whisper endpoint (WHISPER_URL).
+const useAssembly = () => Boolean(env.ASSEMBLYAI_API_KEY);
+export const transcribeOn = () => useAssembly() || Boolean(env.WHISPER_URL);
 const MODEL = () => env.WHISPER_MODEL || 'Systran/faster-whisper-large-v3';
 // The base may stop at the host (".../v1" is added) or already end in "/v1" (as hosted services give it).
 function endpoint() {
@@ -111,8 +114,28 @@ const wavOf = (pcm, rate) => {
   h.writeUInt32LE(pcm.length, 40);
   return Buffer.concat([h, pcm]);
 };
-const segsOf = (j, offset = 0) =>
-  (j.segments || []).map((s) => ({ start: Math.round((s.start + offset) * 10) / 10, end: Math.round((s.end + offset) * 10) / 10, text: String(s.text || '').trim() })).filter((s) => s.text);
+/**
+ * The lines of one piece, timed from the start of the recording. Services that give no timestamps
+ * (only the text) get it split into sentences spread over the piece by length, so the transcript
+ * still follows along roughly.
+ */
+const r1 = (x) => Math.round(x * 10) / 10;
+function segsOf(j, offset = 0, end = null) {
+  if (Array.isArray(j.segments) && j.segments.length)
+    return j.segments.map((s) => ({ start: r1(s.start + offset), end: r1(s.end + offset), text: String(s.text || '').trim() })).filter((s) => s.text);
+  const text = String(j.text || '').trim();
+  if (!text) return [];
+  const span = Math.max(1, (end ?? offset + (Number(j.duration) || 0)) - offset);
+  const parts = text.match(/[^.!?]+[.!?]+["')\]]*|[^.!?]+$/g)?.map((x) => x.trim()).filter(Boolean) || [text];
+  const total = parts.reduce((n, x) => n + x.length, 0);
+  let at = offset;
+  return parts.map((x) => {
+    const len = (x.length / total) * span;
+    const seg = { start: r1(at), end: r1(at + len), text: x };
+    at += len;
+    return seg;
+  });
+}
 /** Whisper's stuck loops: the same line over and over keeps only its first few. */
 function dropRepeats(segs) {
   const out = [];
@@ -128,12 +151,19 @@ function dropRepeats(segs) {
  * Send one piece. A hosted service that says "slow down" (429, e.g. Groq's per-minute or per-hour audio
  * limits) is waited out, as long as it asks for (or a growing wait), up to about 20 minutes in all.
  */
+// the newer transcription models only answer plain JSON (no timestamps); found out once, then remembered
+let plainOnly = false;
 async function whisper(file, name) {
   let waited = 0;
   for (let tries = 0; ; tries++) {
     try {
-      return await whisperOnce(file, name);
+      return await whisperOnce(file, name, plainOnly ? 'json' : 'verbose_json');
     } catch (e) {
+      if (!plainOnly && e.status === 400 && /response_format|verbose_json/i.test(e.message)) {
+        plainOnly = true;
+        console.log('[transcribe] this model has no timestamps; asking for plain text');
+        continue;
+      }
       if (!e.retryAfter || waited > 20 * 60) throw e;
       const s = Math.min(10 * 60, Math.max(e.retryAfter, 15 * 2 ** tries));
       console.log(`[transcribe] rate limited, trying again in ${s}s`);
@@ -144,14 +174,14 @@ async function whisper(file, name) {
 }
 
 /** POST a file (path, streamed) or a Buffer as multipart, with a long timeout. */
-function whisperOnce(file, name) {
+function whisperOnce(file, name, format = 'verbose_json') {
   return new Promise((resolve, reject) => {
     const u = endpoint();
     const b = `----closerdesk${crypto.randomBytes(8).toString('hex')}`;
     const field = (k, v) => `--${b}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`;
     const head = Buffer.from(
       field('model', MODEL()) +
-        field('response_format', 'verbose_json') +
+        field('response_format', format) +
         field('language', env.WHISPER_LANGUAGE || 'en') +
         `--${b}\r\nContent-Disposition: form-data; name="file"; filename="${encodeURIComponent(name)}"\r\nContent-Type: application/octet-stream\r\n\r\n`
     );
@@ -188,7 +218,7 @@ function whisperOnce(file, name) {
           const wait = Number(ra) || dur(res.headers['x-ratelimit-reset-audio-seconds']) || dur(res.headers['x-ratelimit-reset-requests']) || 30;
           return reject(Object.assign(new Error('The transcription service is rate limiting. It tries again by itself; if it keeps happening, your plan may be too small for long calls.'), { retryAfter: Math.ceil(wait) }));
         }
-        if (res.statusCode >= 300 || !j) return reject(new Error(j?.detail || j?.error?.message || `The transcription server said ${res.statusCode}`));
+        if (res.statusCode >= 300 || !j) return reject(Object.assign(new Error(j?.detail || j?.error?.message || `The transcription server said ${res.statusCode}`), { status: res.statusCode }));
         resolve(j);
       });
     });
@@ -202,6 +232,84 @@ function whisperOnce(file, name) {
     rs.on('end', () => req.end(tail));
     rs.pipe(req, { end: false });
   });
+}
+
+// ---------- AssemblyAI ----------
+// The whole recording goes up once (no pieces), it's transcribed with speaker labels, and the sentences
+// come back with their times and speaker. The copy on AssemblyAI is deleted straight after.
+const AAI = () => (env.ASSEMBLYAI_URL || 'https://api.assemblyai.com').replace(/\/+$/, '');
+async function aai(pathname, opts = {}) {
+  for (let tries = 0; ; tries++) {
+    const res = await fetch(AAI() + pathname, { ...opts, headers: { authorization: env.ASSEMBLYAI_API_KEY, ...(opts.headers || {}) } });
+    if ((res.status === 429 || res.status >= 500) && tries < 6) {
+      const wait = Math.min(300, Number(res.headers.get('retry-after')) || 10 * 2 ** tries);
+      console.log(`[transcribe] AssemblyAI said ${res.status}, trying again in ${wait}s`);
+      await new Promise((r) => setTimeout(r, wait * 1000));
+      continue;
+    }
+    const j = await res.json().catch(() => ({}));
+    if (res.status === 401 || res.status === 403) throw new Error('AssemblyAI turned down the key. Check ASSEMBLYAI_API_KEY.');
+    if (!res.ok) throw new Error(`AssemblyAI: ${j.error || j.message || res.status}`);
+    return j;
+  }
+}
+/** Stream the recording up (it can be big), with its size. */
+function aaiUpload(file) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(AAI() + '/v2/upload');
+    const req = (u.protocol === 'https:' ? https : http).request(u, {
+      method: 'POST',
+      headers: { authorization: env.ASSEMBLYAI_API_KEY, 'content-type': 'application/octet-stream', 'content-length': fs.statSync(file).size },
+      timeout: 60 * 60 * 1000
+    });
+    req.on('timeout', () => req.destroy(new Error('The upload to AssemblyAI took too long')));
+    req.on('error', (e) => reject(new Error(`Couldn't reach AssemblyAI (${e.code || e.message})`)));
+    req.on('response', (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (d) => (body += d));
+      res.on('end', () => {
+        let j = {};
+        try {
+          j = JSON.parse(body);
+        } catch {}
+        if (res.statusCode === 401 || res.statusCode === 403) return reject(new Error('AssemblyAI turned down the key. Check ASSEMBLYAI_API_KEY.'));
+        if (res.statusCode >= 300 || !j.upload_url) return reject(new Error(`AssemblyAI upload: ${j.error || res.statusCode}`));
+        resolve(j);
+      });
+    });
+    const rs = fs.createReadStream(file);
+    rs.on('error', (e) => req.destroy(e));
+    rs.pipe(req);
+  });
+}
+async function assembly(file, fileId) {
+  const progress = (n) => db.prepare('UPDATE call_files SET tr_progress = ? WHERE id = ?').run(n, fileId);
+  const up = await aaiUpload(file);
+  progress(10);
+  let t = await aai('/v2/transcript', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ audio_url: up.upload_url, speaker_labels: true, ...(env.ASSEMBLYAI_LANGUAGE ? { language_code: env.ASSEMBLYAI_LANGUAGE } : { language_code: 'en' }) })
+  });
+  const started = Date.now();
+  try {
+    while (t.status !== 'completed') {
+      if (t.status === 'error') throw new Error(`AssemblyAI: ${t.error || 'the transcript failed'}`);
+      if (Date.now() - started > 3 * 60 * 60 * 1000) throw new Error('The transcript took too long');
+      await new Promise((r) => setTimeout(r, 5000));
+      t = await aai(`/v2/transcript/${t.id}`);
+      progress(t.status === 'processing' ? Math.min(95, 20 + Math.round((Date.now() - started) / 3000)) : 15);
+    }
+    const sent = await aai(`/v2/transcript/${t.id}/sentences`);
+    const segments = (sent.sentences || [])
+      .map((x) => ({ start: r1(x.start / 1000), end: r1(x.end / 1000), text: String(x.text || '').trim(), ...(x.speaker ? { speaker: String(x.speaker) } : {}) }))
+      .filter((x) => x.text);
+    return { segments, text: String(t.text || '').trim(), seconds: Math.round(Number(t.audio_duration) || segments.at(-1)?.end || 0) };
+  } finally {
+    // don't leave the call sitting on AssemblyAI (it deletes the uploaded file too)
+    if (t?.id) aai(`/v2/transcript/${t.id}`, { method: 'DELETE' }).catch((e) => console.error('[transcribe] deleting from AssemblyAI:', e.message));
+  }
 }
 
 let busy = false;
@@ -218,6 +326,19 @@ async function work() {
       let tmp = null;
       try {
         if (!f || !fs.existsSync(f.path)) throw new Error('The recording is gone');
+        if (useAssembly()) {
+          checkTranscribe(ownerOfCall(r.call_id));
+          const got = await assembly(f.path, r.id);
+          if (!db.prepare('SELECT 1 FROM call_files WHERE id = ?').get(r.id)) continue; // removed meanwhile
+          db.prepare("UPDATE call_files SET tr_status = 'done', tr_text = ?, tr_segments = ?, tr_error = NULL, tr_at = ?, tr_seconds = ? WHERE id = ?").run(
+            got.text || '(No speech found)',
+            JSON.stringify(got.segments),
+            new Date().toISOString(),
+            got.seconds,
+            r.id
+          );
+          continue;
+        }
         let src = f.path;
         fd = fs.openSync(src, 'r');
         let w = wavInfo(fd, fs.fstatSync(fd).size);
@@ -242,7 +363,7 @@ async function work() {
             let b = a + CHUNK;
             b = b >= total - 20 ? total : quietCut(fd, w, b);
             const j = await whisper(wavOf(readPcm(fd, w, a, b), w.rate), 'piece.wav');
-            segments.push(...segsOf(j, a));
+            segments.push(...segsOf(j, a, b));
             a = b;
             db.prepare('UPDATE call_files SET tr_progress = ? WHERE id = ?').run(Math.min(99, Math.round((a / total) * 100)), r.id);
           }

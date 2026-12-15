@@ -109,7 +109,7 @@
   }
   async function copyText() {
     try {
-      await navigator.clipboard.writeText(segs.length ? segs.map((x) => `[${clock(x.start)}] ${x.text}`).join('\n') : tr.text);
+      await navigator.clipboard.writeText(segs.length ? segs.map((x) => `[${clock(x.start)}]${x.speaker ? ` Speaker ${x.speaker}:` : ''} ${x.text}`).join('\n') : tr.text);
       toast('Transcript copied');
     } catch {
       toast('Could not copy it', 'error');
@@ -238,7 +238,7 @@
       {#if segs.length}
         {#each segs as seg, i}
           <button class="line" class:now={i === cur} class:said={i < cur} data-i={i} onclick={() => jump(seg.start)} title="Play from here">
-            <span class="ts num">{clock(seg.start)}</span><span>{seg.text}</span>
+            <span class="ts num">{clock(seg.start)}</span>{#if seg.speaker}<span class="spk sp-{seg.speaker.charCodeAt(0) % 5}" class:same={i > 0 && segs[i - 1].speaker === seg.speaker} title="Speaker {seg.speaker}">{seg.speaker}</span>{/if}<span>{seg.text}</span>
           </button>
         {/each}
       {:else}
@@ -541,6 +541,37 @@
     background: color-mix(in srgb, var(--blue) 14%, transparent);
     color: var(--ink);
     font-weight: 600;
+  }
+  /* who's speaking (AssemblyAI labels them A, B, ...): shown when it changes */
+  .spk {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    display: inline-grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 800;
+    color: #fff;
+    margin-top: 1px;
+  }
+  .spk.same {
+    visibility: hidden;
+  }
+  .sp-0 {
+    background: #2563eb;
+  }
+  .sp-1 {
+    background: #c2410c;
+  }
+  .sp-2 {
+    background: #15803d;
+  }
+  .sp-3 {
+    background: #7c3aed;
+  }
+  .sp-4 {
+    background: #be185d;
   }
   .ts {
     flex: none;
