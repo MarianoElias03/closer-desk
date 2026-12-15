@@ -78,8 +78,20 @@ const shape = (r) => ({
     progress: r.tr_progress || 0,
     at: r.tr_at || null
   },
-  url: `/api/calls/${encodeURIComponent(r.call_id)}/files/${r.id}`
+  url: fileUrl(r)
 });
+// a call's recordings, or (call_id "dial:<id>") one on a call in a lead's history
+function fileUrl(r) {
+  const dial = String(r.call_id).match(/^dial:(\d+)$/);
+  if (!dial) return `/api/calls/${encodeURIComponent(r.call_id)}/files/${r.id}`;
+  const lead = db.prepare('SELECT lead_id FROM lead_dials WHERE id = ?').get(Number(dial[1]))?.lead_id;
+  return `/api/leads/${lead}/dials/${dial[1]}/files/${r.id}`;
+}
+/** The lead with each history entry's recordings on it (d.files). */
+export function withDialFiles(lead) {
+  if (!lead) return lead;
+  return { ...lead, dials: lead.dials.map((d) => ({ ...d, files: listFiles(`dial:${d.id}`).filter((f) => f.kind !== 'file') })) };
+}
 
 export const listFiles = (callId) => db.prepare('SELECT * FROM call_files WHERE call_id = ? ORDER BY id').all(callId).map(shape);
 export function getFile(callId, id) {

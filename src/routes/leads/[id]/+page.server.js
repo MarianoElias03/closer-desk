@@ -1,6 +1,8 @@
 import { error } from '@sveltejs/kit';
 import { coldLeads, linkableCalls, getSettings, reasonsUsed, leadTimeline } from '$lib/server/db.js';
 import { dayKey, dayStartIso, addDays } from '$lib/time.js';
+import { withDialFiles } from '$lib/server/callFiles.js';
+import { transcribeOn } from '$lib/server/transcribe.js';
 import { scoring } from '$lib/server/scoring.js';
 import { listView, neighbours, listLeads, leadMode } from '$lib/leads.js';
 
@@ -13,7 +15,8 @@ export function load({ params, locals, url }) {
   if (!lead) error(404, `That lead isn't on ${locals.offer.name}. Switch offer, or go back to the lead list.`);
   const view = listView(url.searchParams, leadMode(locals.offer));
   return {
-    lead: { ...lead, activity: leadTimeline(lead) },
+    lead: { ...withDialFiles(lead), activity: leadTimeline(lead) },
+    transcripts: transcribeOn(),
     view,
     nav: neighbours(leads, id, view, today),
     order: listLeads(leads, view, today).map((l) => l.id),

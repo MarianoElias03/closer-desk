@@ -71,7 +71,7 @@
           onkeydown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && addNote(e)}></textarea>
         <span class="row"><span class="faint small">Goes on {leadName(d.lead)}'s timeline</span><button class="btn small primary" disabled={busy || !note.trim()}>Add note</button></span>
       </form>
-      {#key d.lead.id}<LeadHistory lead={d.lead} tz={d.tz} today={d.today} reasons={d.reasons} mode={leadMode(d.offer)} />{/key}
+      {#key d.lead.id}<LeadHistory lead={d.lead} tz={d.tz} today={d.today} reasons={d.reasons} mode={leadMode(d.offer)} transcripts={d.transcripts} />{/key}
     {/if}
   </div>
 {/if}

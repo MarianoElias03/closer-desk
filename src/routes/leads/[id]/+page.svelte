@@ -225,7 +225,7 @@
       </section>
 
       <section class="panel">
-        <LeadHistory {lead} {tz} today={data.today} reasons={data.reasons} {mode} />
+        <LeadHistory {lead} {tz} today={data.today} reasons={data.reasons} {mode} transcripts={data.transcripts} />
       </section>
     </div>
 

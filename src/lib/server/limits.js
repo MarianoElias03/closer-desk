@@ -12,10 +12,15 @@ export const transcribeLimit = () => num(process.env.LIMIT_TRANSCRIBE_HOURS, 10)
 const unlimited = (userId) => userId == null || Number(userId) === ownerId();
 
 /** Who owns the call a file is on. */
+// a recording sits on a call, or on a call in a lead's history ("dial:<id>")
 export const ownerOfCall = (callId) =>
-  db.prepare('SELECT o.user_id AS u FROM calls c JOIN offers o ON o.id = c.offer_id WHERE c.id = ?').get(String(callId))?.u ?? null;
+  /^dial:\d+$/.test(String(callId))
+    ? (db.prepare('SELECT o.user_id AS u FROM lead_dials d JOIN leads l ON l.id = d.lead_id JOIN offers o ON o.id = l.offer_id WHERE d.id = ?').get(Number(String(callId).slice(5)))?.u ?? null)
+    : (db.prepare('SELECT o.user_id AS u FROM calls c JOIN offers o ON o.id = c.offer_id WHERE c.id = ?').get(String(callId))?.u ?? null);
 
-const myFiles = (userId) => `call_id IN (SELECT c.id FROM calls c JOIN offers o ON o.id = c.offer_id WHERE o.user_id = ${Number(userId)})`;
+const myFiles = (userId) =>
+  `(call_id IN (SELECT c.id FROM calls c JOIN offers o ON o.id = c.offer_id WHERE o.user_id = ${Number(userId)})
+    OR call_id IN (SELECT 'dial:' || d.id FROM lead_dials d JOIN leads l ON l.id = d.lead_id JOIN offers o ON o.id = l.offer_id WHERE o.user_id = ${Number(userId)}))`;
 
 export const storageUsed = (userId) => db.prepare(`SELECT COALESCE(sum(size), 0) AS n FROM call_files WHERE ${myFiles(userId)}`).get().n;
 

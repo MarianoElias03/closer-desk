@@ -4,9 +4,77 @@
   import Icon from './Icon.svelte';
   import { ENTRY_TYPES, entryType, entryLabel, CHANNELS, channelOf, whenLabel, wallClock, sinceLabel, reasonOptions, calendarNote, typesFor, DM_KEYS } from '$lib/leads.js';
   import { toast } from '$lib/toast.svelte.js';
+  import RecordingPlayer from './RecordingPlayer.svelte';
   import { addDays } from '$lib/time.js';
 
-  let { lead, tz, today, reasons = {}, mode = 'sdr' } = $props();
+  // transcripts: the server can make transcripts of recordings
+  let { lead, tz, today, reasons = {}, mode = 'sdr', transcripts = false } = $props();
+
+  // ---- a recording on a call in the history: picked when adding the call, or attached later ----
+  let newFile = $state(null); // picked in the Add form
+  let upPct = $state(null); // upload progress
+  let upFor = $state(null); // the entry it's going on
+  let openRec = $state([]); // entries whose player is showing
+  function upload(dialId, file) {
+    return new Promise((resolve) => {
+      upFor = dialId;
+      upPct = 0;
+      const x = new XMLHttpRequest();
+      x.open('POST', `/api/leads/${lead.id}/dials/${dialId}/files`);
+      x.setRequestHeader('x-file-name', encodeURIComponent(file.name));
+      x.setRequestHeader('content-type', file.type || 'application/octet-stream');
+      x.upload.onprogress = (e) => e.lengthComputable && (upPct = Math.round((e.loaded / e.total) * 100));
+      x.onload = () => {
+        let j = {};
+        try {
+          j = JSON.parse(x.responseText);
+        } catch {}
+        upPct = upFor = null;
+        if (x.status >= 300) toast(j.message || (x.status === 413 ? 'That file is too big' : 'Could not upload the recording'), 'error');
+        else {
+          toast(j.note ? `Recording added, but no transcript: ${j.note}` : 'Recording added', j.note ? 'error' : undefined);
+          if (!openRec.includes(dialId)) openRec = [...openRec, dialId];
+        }
+        resolve(x.status < 300);
+      };
+      x.onerror = () => {
+        upPct = upFor = null;
+        toast('The upload stopped. Check your connection and try again.', 'error');
+        resolve(false);
+      };
+      x.send(file);
+    });
+  }
+  function pickFor(dialId) {
+    const i = document.createElement('input');
+    i.type = 'file';
+    i.accept = 'audio/*,video/*,.m4a,.mp3,.wav,.mp4,.mov,.amr,.ogg';
+    i.onchange = async () => {
+      const f = i.files?.[0];
+      if (f && (await upload(dialId, f))) await invalidateAll();
+    };
+    i.click();
+  }
+  async function transcribe(f) {
+    const r = await fetch(f.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'transcribe' }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return toast(j.message || 'Could not start the transcript', 'error');
+    invalidateAll();
+  }
+  async function dropRec(f) {
+    if (!confirm(`Delete the recording ${f.name}?`)) return;
+    const r = await fetch(f.url, { method: 'DELETE' });
+    if (!r.ok) return toast('Could not delete it', 'error');
+    toast('Recording deleted');
+    invalidateAll();
+  }
+  // while a transcript is being made, check back now and then
+  const waiting = $derived(lead.dials.some((d) => d.files?.some((f) => ['queued', 'working'].includes(f.transcript.status))));
+  $effect(() => {
+    if (!waiting) return;
+    const t = setInterval(() => invalidateAll(), 8000);
+    return () => clearInterval(t);
+  });
   const listId = `reasons-${Math.random().toString(36).slice(2, 8)}`;
 
   // newest first; sheet history with no date goes last
@@ -69,9 +137,25 @@
     e.preventDefault();
     const body = { ...draft, counted: countable(draft) && draft.counted };
     const what = draft.outcome === 'inbound' ? `${entryLabel('inbound', draft.channel)}, added` : `${channelOf(draft.channel).label} added to their history`;
-    if (await send(`/api/leads/${lead.id}/history`, 'POST', body, what)) {
+    const file = draft.channel === 'call' ? newFile : null;
+    busy = true;
+    try {
+      const before = new Set(lead.dials.map((d) => d.id));
+      const r = await fetch(`/api/leads/${lead.id}/history`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.message || 'Could not save');
+      toast(what + calendarNote(j.calendar), j.calendar?.error ? 'error' : undefined);
+      // the recording goes on the entry just made (the form stays up with its progress meanwhile)
+      const made = (j.lead?.dials || []).filter((d) => !before.has(d.id)).at(-1);
+      if (file && made) await upload(made.id, file);
       adding = false;
       draft = blankDraft();
+      newFile = null;
+      await invalidateAll();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      busy = false;
     }
   }
   function startEdit(d) {
@@ -143,6 +227,12 @@
       placeholder={f.channel === 'call' ? 'Who you spoke to, what they said, when to call back' : f.channel === 'sms' ? 'The text you sent or got' : 'The body of the email'}
     ></textarea>
   </label>
+  {#if f.channel === 'call' && label === 'Add'}
+    <label class="field wide">Call recording (optional)
+      <input type="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.mp4,.mov,.amr,.ogg" onchange={(e) => (newFile = e.currentTarget.files?.[0] || null)} />
+      <span class="faint hint">It plays on this entry{transcripts ? ', with a transcript' : ''}. MP3, M4A, WAV, MP4 and more, up to 2 GB.</span>
+    </label>
+  {/if}
   {#if countable(f)}
     <label class="check"><input type="checkbox" bind:checked={f.counted} />Count it on {board(f)} for that day</label>
   {:else}
@@ -150,7 +240,7 @@
   {/if}
   <div class="btns">
     <button type="button" class="btn small ghost" onclick={cancel}>Cancel</button>
-    <button class="btn small primary" disabled={busy}><Icon name="check" size={14} />{label}</button>
+    <button class="btn small primary" disabled={busy}><Icon name="check" size={14} />{busy && upPct != null ? `Uploading the recording, ${upPct}%` : label}</button>
   </div>
 {/snippet}
 
@@ -223,6 +313,24 @@
                 {/if}
               {/if}
               {#if d.counted}<span class="tag faint">in {d.channel === 'dm' ? 'DM Setting' : 'Dialling'} numbers</span>{/if}
+              {#if d.channel === 'call' && d.date}
+                {#each d.files || [] as f (f.id)}
+                  <div class="rec">
+                    <button class="btn small" onclick={() => (openRec = openRec.includes(d.id) ? openRec.filter((x) => x !== d.id) : [...openRec, d.id])}>
+                      <Icon name="record" size={14} />{openRec.includes(d.id) ? 'Hide recording' : 'Play recording'}
+                    </button>
+                    <button class="btn small ghost recdel" onclick={() => dropRec(f)} title="Delete this recording"><Icon name="trash" size={14} />Delete</button>
+                  </div>
+                  {#if openRec.includes(d.id)}
+                    <div class="player" transition:slide={{ duration: 160 }}><RecordingPlayer {f} {transcripts} ontranscribe={() => transcribe(f)} /></div>
+                  {/if}
+                {/each}
+                {#if upFor === d.id}
+                  <span class="faint small">Uploading the recording, {upPct}%</span>
+                {:else if !d.files?.length && 'files' in d}
+                  <button class="btn small ghost addrec" onclick={() => pickFor(d.id)}><Icon name="upload" size={13} />Add recording</button>
+                {/if}
+              {/if}
             </div>
             <div class="row-btns">
               <button class="ico" onclick={() => startEdit(d)} aria-label="Edit this entry"><Icon name="edit" size={14} /></button>
@@ -430,6 +538,21 @@
     height: 8px;
     left: -5px;
     top: 13px;
+  }
+  .rec {
+    display: flex;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .recdel {
+    color: var(--red);
+  }
+  .addrec {
+    justify-self: start;
+    margin-top: 4px;
+  }
+  .player {
+    margin-top: 8px;
   }
   .act-text.strong {
     color: var(--ink);

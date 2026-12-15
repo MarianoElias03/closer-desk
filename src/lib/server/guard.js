@@ -35,6 +35,9 @@ export const CHECKS = {
   '/api/leads/[id]/consent': (p) => lead(p.id),
   '/api/leads/[id]/dials': (p) => lead(p.id),
   '/api/leads/[id]/dials/[dialId]': (p) => lead(p.id) && has('SELECT 1 FROM lead_dials WHERE id = ? AND lead_id = ?', Number(p.dialId), Number(p.id)),
+  '/api/leads/[id]/dials/[dialId]/files': (p) => lead(p.id) && has('SELECT 1 FROM lead_dials WHERE id = ? AND lead_id = ?', Number(p.dialId), Number(p.id)),
+  '/api/leads/[id]/dials/[dialId]/files/[fileId]': (p) =>
+    lead(p.id) && has('SELECT 1 FROM lead_dials WHERE id = ? AND lead_id = ?', Number(p.dialId), Number(p.id)) && has('SELECT 1 FROM call_files WHERE id = ? AND call_id = ?', Number(p.fileId), `dial:${Number(p.dialId)}`),
   '/api/leads/[id]/email': (p) => lead(p.id),
   '/api/leads/[id]/history': (p) => lead(p.id),
   '/api/leads/[id]/notes': (p) => lead(p.id),
