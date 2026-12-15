@@ -2,6 +2,7 @@ import { db, getSettings, setSetting, listOffers, resolveOffer, linkLeadCalls, i
 import { syncCallbackEvents } from './callbackCal.js';
 import { allCalendars, tokenFor, updateCopy, deleteCopy, offersOnCalendar } from './calendars.js';
 import { startMailSync } from './mailSync.js';
+import { calendarAccounts } from './mail.js';
 import { rematchForms } from './forms.js';
 
 const env = process.env;
@@ -315,8 +316,12 @@ export function lastSync() {
 }
 
 export function connections() {
+  // the server's own calendar (first account only), or any Google account you connected with calendar access
+  const personal = Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN) && isOwner();
+  const accounts = calendarAccounts().map((a) => a.email);
   return {
-    calendar: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN) && isOwner(),
+    calendar: personal || accounts.length > 0,
+    calendars: [...(personal ? ['your personal calendar'] : []), ...accounts],
     fathom: Boolean(fathomKey())
   };
 }

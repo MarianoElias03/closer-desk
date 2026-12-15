@@ -77,7 +77,7 @@
           <strong>Google Calendar</strong>
           <p class="muted">
             {data.connections.calendar
-              ? 'Connected to your primary calendar, read only. Checked every 10 minutes.'
+              ? `Connected: ${data.connections.calendars.join(', ')}. Checked every 10 minutes.`
               : !data.keys.googleClient
                 ? data.keys.personalCalendar
                   ? "Google isn't set up on this server yet. Add the Google OAuth client to the server's env file (docs/google-verification.md), then connect your account under Email accounts."
