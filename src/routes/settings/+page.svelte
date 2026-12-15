@@ -63,6 +63,11 @@
   <span class="at"><strong>{page.data.user?.profile?.name || page.data.user?.profile?.username}</strong><span class="muted">Edit your profile: photo or icon, name and bio</span></span>
   <Icon name="right" size={16} />
 </a>
+<a class="panel autolink" href="/dashboard?tour=1">
+  <span class="ai"><Icon name="spark" size={18} /></span>
+  <span class="at"><strong>Take the tour</strong><span class="muted">A one-minute look at where everything is</span></span>
+  <Icon name="right" size={16} />
+</a>
 <!-- Automations isn't in the phone's bottom bar, so it's here too -->
 <a class="panel autolink" href="/automations">
   <span class="ai"><Icon name="bolt" size={18} /></span>

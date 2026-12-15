@@ -19,7 +19,8 @@ export function load({ locals, url }) {
     invite: invite ? { token: invite, valid: inviteValid(invite) } : null,
     signup: signupMode() === 'open' || !!team,
     team: team ? { name: team.name, token: new URL(next, url.origin).searchParams.get('t') } : null,
-    start: url.searchParams.get('mode') === 'signup' || team ? 'signup' : 'signin',
+    // ?mode=signup or ?start=signup (the homepage's Start for free) opens on Create account
+    start: [url.searchParams.get('mode'), url.searchParams.get('start')].includes('signup') || team ? 'signup' : 'signin',
     turnstile: turnstileSiteKey(),
     google: googleLoginOn(),
     googleError: url.searchParams.get('google_error') || ''

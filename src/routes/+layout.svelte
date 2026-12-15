@@ -6,6 +6,7 @@
   import Toasts from '$lib/components/Toasts.svelte';
   import CallPicker from '$lib/components/CallPicker.svelte';
   import LeadPanel from '$lib/components/LeadPanel.svelte';
+  import Tour from '$lib/components/Tour.svelte';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import Avatar from '$lib/components/Avatar.svelte';
   import { toast } from '$lib/toast.svelte.js';
@@ -149,7 +150,7 @@
 <svelte:window onfocus={checkOffer} />
 <svelte:document onvisibilitychange={checkOffer} />
 
-{#if page.url.pathname === '/' || /^\/(login|verify|reset|terms|privacy|join|docs)(\/.*)?$/.test(page.url.pathname) || !data.offer}
+{#if page.url.pathname === '/' || /^\/(login|verify|reset|terms|privacy|join|docs|welcome)(\/.*)?$/.test(page.url.pathname) || !data.offer}
   {@render children()}
 {:else}
 <div class="shell">
@@ -211,7 +212,7 @@
 
 <Toasts />
 <ConfirmDialog />
-{#if data.user}<CallPicker tz={data.tz} /><LeadPanel />{/if}
+{#if data.user}<CallPicker tz={data.tz} /><LeadPanel />{#if data.offer}<Tour />{/if}{/if}
 
 <style>
   .shell {

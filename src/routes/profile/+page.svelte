@@ -7,25 +7,32 @@
   import { toast } from '$lib/toast.svelte.js';
   import { ask } from '$lib/confirm.svelte.js';
   import { signOut } from '$lib/signOut.js';
+  import UsernameField from '$lib/components/UsernameField.svelte';
+
+  let { data } = $props();
 
   const ICONS = ['spark', 'phone', 'handshake', 'trophy', 'bolt', 'chart', 'users', 'calendar', 'record', 'layers', 'dollar', 'today'];
   const COLORS = ['#2563eb', '#c2410c', '#15803d', '#7c3aed', '#be185d', '#0f766e', '#b45309', '#334155'];
 
   const saved = $derived(page.data.user?.profile);
-  let name = $state(page.data.user?.profile?.name || '');
+  let first = $state(data.me.first);
+  let last = $state(data.me.last);
+  let handle = $state(data.me.username);
+  let handleOk = $state(true);
+  const name = $derived(`${first} ${last}`.trim());
   let bio = $state(page.data.user?.profile?.bio || '');
   let icon = $state(page.data.user?.profile?.icon || null);
   let color = $state(page.data.user?.profile?.color || COLORS[0]);
   let busy = $state(false);
   let picker = $state(null);
   const preview = $derived({ ...saved, name: name || saved?.username, icon, color });
-  const dirty = $derived(!!saved && (name !== saved.name || bio !== saved.bio || icon !== saved.icon || color !== saved.color));
+  const dirty = $derived(!!saved && (first !== data.me.first || last !== data.me.last || handle.replace(/^@/, '').toLowerCase() !== data.me.username || bio !== saved.bio || icon !== saved.icon || color !== saved.color));
 
   async function save(e) {
     e?.preventDefault();
     busy = true;
     try {
-      const r = await fetch('/api/profile', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, bio, icon, color }) });
+      const r = await fetch('/api/profile', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ first, last, username: handle, bio, icon, color }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.message || 'Could not save it');
       toast('Profile saved');
@@ -117,8 +124,13 @@
     </div>
   </fieldset>
 
-  <label class="field">Name people see<input bind:value={name} maxlength="60" placeholder={saved?.username} /></label>
-  <p class="faint small">You sign in as <b>{saved?.username}</b>. That doesn't change.</p>
+  <div class="names">
+    <label class="field">First name<input bind:value={first} maxlength="40" required /></label>
+    <label class="field">Last name<input bind:value={last} maxlength="40" required /></label>
+  </div>
+  <p class="faint small">Only people in a team with you see your name, and they can search for you by it.</p>
+  <UsernameField bind:value={handle} bind:ok={handleOk} current={data.me.username} />
+  <p class="faint small">Your username is public: it's how people find you. You can sign in with it too.</p>
   <label class="field">Bio <span class="faint">({300 - bio.length} left)</span>
     <textarea bind:value={bio} rows="4" maxlength="300" placeholder="What you sell, who you close for, what you're working on"></textarea>
   </label>
@@ -126,11 +138,16 @@
   <div class="acts">
     <button type="button" class="btn small ghost signout" onclick={signOut}><Icon name="logout" size={15} />Sign out</button>
     <a class="btn small ghost" href="/settings">Back to Settings</a>
-    <button class="btn small primary" disabled={busy || !dirty}>{busy ? 'Saving' : 'Save profile'}</button>
+    <button class="btn small primary" disabled={busy || !dirty || !handleOk}>{busy ? 'Saving' : 'Save profile'}</button>
   </div>
 </form>
 
 <style>
+  .names {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
   .top h1 {
     margin: 0 0 4px;
   }

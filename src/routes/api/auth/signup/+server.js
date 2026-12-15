@@ -16,7 +16,7 @@ export async function POST(event) {
   try {
     // a team's invite link also lets someone make an account, and they join the team straight away
     const team = b.team ? teamForInvite(b.team) : null;
-    id = createAccount({ name: b.name, email: b.email, password: b.password, invite: b.invite || null, viaTeam: !!team });
+    id = createAccount({ first: b.first, last: b.last, username: b.username, email: b.email, password: b.password, invite: b.invite || null, viaTeam: !!team });
     if (team) joinTeam(id, b.team);
   } catch (e) {
     error(400, e.message);

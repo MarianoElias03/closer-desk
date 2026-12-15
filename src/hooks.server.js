@@ -3,7 +3,7 @@ import { startScheduler } from '$lib/server/sync.js';
 import { startAutomations } from '$lib/server/automations.js';
 import { startTranscripts } from '$lib/server/transcribe.js';
 import { startForms } from '$lib/server/forms.js';
-import { resolveOffer, asUser, createOffer } from '$lib/server/db.js';
+import { resolveOffer, asUser } from '$lib/server/db.js';
 import { sessionUser, tokenFrom } from '$lib/server/auth.js';
 import { allowed } from '$lib/server/guard.js';
 import { logError } from '$lib/server/admin.js';
@@ -19,10 +19,20 @@ const OPEN = [
   // the public homepage (/) and docs; /about is the old address of the homepage
   /^\/$/,
   /^\/(about|docs)(\/.*)?$/,
-  /^\/api\/auth\/(login|setup|status|join|signup|forgot|reset|google)$/,
+  /^\/api\/auth\/(login|setup|status|join|signup|forgot|reset|google|username)$/,
   /^\/api\/google\/callback$/,
   /^\/mcp\/?$/,
   /^\/api\/mail-images\/[a-f0-9]{24}$/
+];
+// what a new account can reach before it has a username and names, and its first offer (the welcome
+// page sets those up). Joining a team (or an organisation, which brings its offer) works too.
+const SETUP_OK = [
+  /^\/(welcome|verify|terms|privacy|docs|teams\/join)\/?$/,
+  /^\/$/,
+  /^\/api\/(onboarding|profile)(\/.*)?$/,
+  /^\/api\/auth\/.+$/,
+  /^\/api\/avatars\/.+$/,
+  /^\/api\/teams\/?$/
 ];
 // what an account that hasn't confirmed its email yet can still reach
 const UNVERIFIED_OK = [/^\/(verify|terms|privacy)\/?$/, /^\/api\/auth\/(verify|logout|status|email)$/];
@@ -72,6 +82,11 @@ async function handleRequest({ event, resolve }) {
     if (path.startsWith('/api/')) return json({ message: 'Confirm your email first' }, { status: 403 });
     redirect(303, '/verify');
   }
+  const setup = !user.viewAs && !SETUP_OK.some((r) => r.test(path));
+  if (user.needsProfile && setup) {
+    if (path.startsWith('/api/')) return json({ message: 'Finish setting up your account first' }, { status: 409 });
+    redirect(303, '/welcome');
+  }
   // Whose data this request sees: your own, or (an admin using "view as") the account you opened.
   // The admin pages always run as you.
   const adminPath = /^\/(api\/)?admin(\/|$)/.test(path);
@@ -84,8 +99,12 @@ async function handleRequest({ event, resolve }) {
     }
     // the Android app says which offer a call is about with X-Offer; browsers use the offer cookie
     const pick = Number(event.request.headers.get('x-offer')) || Number(event.cookies.get('offer')) || null;
-    // a new account starts with one offer, so every page has something to show
-    event.locals.offer = resolveOffer(pick) || createOffer({ name: 'My offer', roles: ['sdr', 'closing'] });
+    event.locals.offer = resolveOffer(pick);
+    // a new account makes its first offer on the welcome page before anything else opens
+    if (!event.locals.offer && setup) {
+      if (path.startsWith('/api/')) return json({ message: 'Create your first offer first' }, { status: 409 });
+      redirect(303, '/welcome');
+    }
     return resolve(event);
   });
 }

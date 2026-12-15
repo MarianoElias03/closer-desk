@@ -77,6 +77,12 @@
     ['booked', 'Booked', (m) => m.booked]
   ];
   const col = $derived(COLS.find((c) => c[0] === data.sort) || COLS[0]);
+  // find a teammate by their name or username
+  let find = $state('');
+  const matches = (m) => {
+    const q = find.trim().toLowerCase().replace(/^@/, '');
+    return !q || m.name.toLowerCase().includes(q) || (m.username || '').toLowerCase().includes(q);
+  };
   const ranked = $derived([...data.members].sort((a, b) => (b[data.sort] ?? -1) - (a[data.sort] ?? -1) || b.cash - a.cash || a.name.localeCompare(b.name)));
   const url = (p, so) => `?p=${p}&s=${so}`;
 
@@ -176,15 +182,21 @@
           {#each COLS as [k, label]}<option value={k}>{label}</option>{/each}
         </select>
       </label>
+      {#if data.members.length > 3}
+        <input class="find" type="search" bind:value={find} placeholder="Find someone by name or @username" aria-label="Find someone in the team" />
+      {/if}
       <ol class="board">
         {#each ranked as m, i (m.id)}
+          {#if matches(m)}
           <li class:mine={m.id === data.me}>
             <span class="rk">{i + 1}</span><Avatar profile={m.profile} size={26} />
-            <span class="bn">{m.name}{#if !m.offers}<span class="faint small"> · no offers counted</span>{/if}</span>
+            <span class="bn">{m.name}<span class="faint small"> @{m.username}</span>{#if !m.offers}<span class="faint small"> · no offers counted</span>{/if}</span>
             <b class="num">{col[2](m)}</b>
           </li>
+          {/if}
         {/each}
       </ol>
+      {#if find.trim() && !ranked.some(matches)}<p class="faint small">Nobody in {data.team.name} matches "{find.trim()}".</p>{/if}
     </section>
 
   <section class="panel">
@@ -375,7 +387,7 @@
           {#each data.members as m (m.id)}
             <li>
               <Avatar profile={m.profile} size={28} />
-              <span class="mn"><b>{m.name}</b><span class="faint small">{m.role}{m.role === 'member' && s?.inviteMode === 'restricted' && m.canInvite ? ' · can invite' : ''}</span></span>
+              <span class="mn"><b>{m.name}</b><span class="faint small">@{m.username} · {m.role}{m.role === 'member' && s?.inviteMode === 'restricted' && m.canInvite ? ' · can invite' : ''}</span></span>
               {#if m.role === 'member' && s?.inviteMode === 'restricted'}
                 <button class="btn small ghost" disabled={busy} onclick={async () => (await act('member-invite', { userId: m.id, on: !m.canInvite })) && invalidateAll()}>{m.canInvite ? 'Stop invites' : 'Let invite'}</button>
               {/if}
@@ -879,6 +891,18 @@
   .ri.mtg {
     background: var(--blue-soft);
     color: var(--blue);
+  }
+  .find {
+    width: 100%;
+    height: 36px;
+    margin-bottom: 8px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--raised);
+    color: var(--ink);
+    font: inherit;
+    font-size: 14px;
   }
   .imode {
     border: 0;

@@ -2,13 +2,17 @@
   import Icon from '$lib/components/Icon.svelte';
   import AuthCard from '$lib/components/AuthCard.svelte';
   import Turnstile from '$lib/components/Turnstile.svelte';
+  import UsernameField from '$lib/components/UsernameField.svelte';
 
   let { data } = $props();
   // signin | signup | forgot | setup (the very first account on a new server)
   const joining = $derived(!!data.invite?.valid);
   let mode = $state(data.setup ? 'setup' : data.invite?.valid || data.start === 'signup' ? 'signup' : 'signin');
   let username = $state('');
-  let name = $state('');
+  let first = $state('');
+  let last = $state('');
+  let handle = $state('');
+  let handleOk = $state(false);
   let email = $state('');
   let password = $state('');
   let confirm = $state('');
@@ -45,6 +49,7 @@
     e.preventDefault();
     err = '';
     if ((mode === 'signup' || mode === 'setup') && password !== confirm) return (err = "The two passwords don't match");
+    if (mode === 'signup' && !handleOk) return (err = 'Pick a username that is free');
     busy = true;
     try {
       if (mode === 'signin') {
@@ -54,7 +59,7 @@
         await post('/api/auth/setup', { username, password });
         go('/dashboard');
       } else if (mode === 'signup') {
-        await post('/api/auth/signup', { name, email, password, terms, invite: data.invite?.token, team: data.team?.token, turnstile: human });
+        await post('/api/auth/signup', { first, last, username: handle, email, password, terms, invite: data.invite?.token, team: data.team?.token, turnstile: human });
         go(data.team ? `/verify?next=${encodeURIComponent('/teams')}` : '/verify');
       } else {
         await post('/api/auth/forgot', { email, turnstile: human });
@@ -103,7 +108,12 @@
   {:else}
     <form onsubmit={submit}>
       {#if mode === 'signup'}
-        <label class="field">Your name<input bind:value={name} autocomplete="name" maxlength="60" required /></label>
+        <div class="names">
+          <label class="field">First name<input bind:value={first} autocomplete="given-name" maxlength="40" required /></label>
+          <label class="field">Last name<input bind:value={last} autocomplete="family-name" maxlength="40" required /></label>
+        </div>
+        <UsernameField bind:value={handle} bind:ok={handleOk} />
+        <p class="faint small hint">Your username is public: it's how people find you. Only people in a team with you see your name.</p>
       {/if}
       {#if mode === 'signup' || mode === 'forgot'}
         <label class="field">Email<input type="email" bind:value={email} autocomplete="email" autocapitalize="none" required /></label>
@@ -145,3 +155,14 @@
     {/if}
   {/if}
 </AuthCard>
+
+<style>
+  .names {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .hint {
+    margin: -4px 0 0;
+  }
+</style>

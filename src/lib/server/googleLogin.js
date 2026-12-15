@@ -101,8 +101,8 @@ export async function finishLogin(state, code, ip) {
         if (byEmail && !byEmail.email_verified_at && !db.prepare('SELECT 1 FROM offers WHERE user_id = ? LIMIT 1').get(byEmail.id)) db.prepare('DELETE FROM users WHERE id = ?').run(byEmail.id);
         else if (byEmail) throw new Error('There is already an account with that email. Sign in with your password, then connect Google.');
         const id = db
-          .prepare('INSERT INTO users(username, pw_hash, created_at, name, email, email_verified_at, google_sub) VALUES(?, ?, ?, ?, ?, ?, ?)')
-          .run(username(email), `nopassword$${randomBytes(16).toString('hex')}`, now, String(c.name || '').slice(0, 60) || email.split('@')[0], email, now, String(c.sub)).lastInsertRowid;
+          .prepare('INSERT INTO users(username, pw_hash, created_at, name, email, email_verified_at, google_sub, first_name, last_name) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(username(email), `nopassword$${randomBytes(16).toString('hex')}`, now, String(c.name || '').slice(0, 60) || email.split('@')[0], email, now, String(c.sub), String(c.given_name || '').slice(0, 40), String(c.family_name || '').slice(0, 40)).lastInsertRowid;
         if (invite) db.prepare('UPDATE invites SET used_by = ?, used_at = ? WHERE id = ?').run(id, now, invite.id);
         return db.prepare('SELECT * FROM users WHERE id = ?').get(id);
       })();

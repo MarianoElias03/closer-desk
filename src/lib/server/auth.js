@@ -1,5 +1,6 @@
 import { scryptSync, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { db, adoptUnowned, ownerId } from './db.js';
+import { cleanNames, usernameFree } from './identity.js';
 
 /**
  * Accounts and sign-in. One or more users with a username and password (scrypt hash, never stored in
@@ -40,6 +41,11 @@ if (!col('sessions', 'view_as')) db.exec('ALTER TABLE sessions ADD COLUMN view_a
 if (!col('users', 'email')) db.exec('ALTER TABLE users ADD COLUMN email TEXT COLLATE NOCASE');
 if (!col('users', 'email_verified_at')) db.exec('ALTER TABLE users ADD COLUMN email_verified_at TEXT');
 if (!col('users', 'pending_email')) db.exec('ALTER TABLE users ADD COLUMN pending_email TEXT COLLATE NOCASE');
+// a username you pick (public) and your first and last name (teammates only); see identity.js
+if (!col('users', 'first_name')) db.exec("ALTER TABLE users ADD COLUMN first_name TEXT NOT NULL DEFAULT ''");
+if (!col('users', 'last_name')) db.exec("ALTER TABLE users ADD COLUMN last_name TEXT NOT NULL DEFAULT ''");
+// 1 once they've confirmed their username and names (everyone before this is asked once)
+if (!col('users', 'profile_done')) db.exec('ALTER TABLE users ADD COLUMN profile_done INTEGER NOT NULL DEFAULT 0');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email) WHERE email IS NOT NULL');
 db.exec(`
 CREATE TABLE IF NOT EXISTS invites (
@@ -199,7 +205,7 @@ export function sessionUser(token) {
   const s = db
     .prepare(
       `SELECT s.id, s.last_seen, s.device, s.view_as, u.id AS user_id, u.username, u.name, u.is_admin, u.disabled,
-              u.email, u.email_verified_at, u.pending_email, v.username AS view_name
+              u.email, u.email_verified_at, u.pending_email, u.profile_done, v.username AS view_name
        FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN users v ON v.id = s.view_as WHERE s.id = ?`
     )
     .get(sha(token));
@@ -214,6 +220,8 @@ export function sessionUser(token) {
     pendingEmail: s.pending_email || '',
     // an account made by signing up can't use the app until its email is confirmed
     needsVerify: !!s.email && !s.email_verified_at,
+    // hasn't picked a username and given their first and last name yet (the welcome page asks)
+    needsProfile: !s.profile_done,
     isAdmin: admin,
     sessionId: s.id,
     device: s.device,
@@ -324,7 +332,7 @@ function usernameFor(email) {
  * A new account from the sign-up form (or an invite). It can't be used until the email is confirmed
  * with the code we send. An unconfirmed sign-up older than a day doesn't block the address.
  */
-export function createAccount({ name, email, password, invite, viaTeam = false }) {
+export function createAccount({ name, first, last, username, email, password, invite, viaTeam = false }) {
   return db.transaction(() => {
     let inv = null;
     if (invite) {
@@ -333,7 +341,12 @@ export function createAccount({ name, email, password, invite, viaTeam = false }
     } else if (!viaTeam && signupMode() !== 'open') throw new Error(signupMode() === 'invite' ? 'Sign-up is by invite only right now.' : 'Sign-up is closed right now.');
     const e = cleanEmail(email);
     const pw = cleanPassword(password);
-    const nm = String(name || '').trim().slice(0, 60);
+    // the sign-up form sends a username and first and last names; anything older, one name
+    const picked = username != null || first != null || last != null;
+    const names = picked ? cleanNames(first, last) : null;
+    const free = picked ? usernameFree(username) : null;
+    if (free && !free.ok) throw new Error(free.why);
+    const nm = names ? `${names.first} ${names.last}` : String(name || '').trim().slice(0, 60);
     if (!nm) throw new Error('Add your name');
     const taken = db.prepare('SELECT id, email_verified_at, created_at FROM users WHERE email = ? OR pending_email = ?').get(e, e);
     if (taken) {
@@ -342,8 +355,8 @@ export function createAccount({ name, email, password, invite, viaTeam = false }
       db.prepare('DELETE FROM users WHERE id = ?').run(taken.id);
     }
     const id = db
-      .prepare('INSERT INTO users(username, pw_hash, created_at, name, email) VALUES(?, ?, ?, ?, ?)')
-      .run(usernameFor(e), hashPassword(pw), new Date().toISOString(), nm, e).lastInsertRowid;
+      .prepare('INSERT INTO users(username, pw_hash, created_at, name, email, first_name, last_name, profile_done) VALUES(?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(free ? free.username : usernameFor(e), hashPassword(pw), new Date().toISOString(), nm, e, names?.first || '', names?.last || '', picked ? 1 : 0).lastInsertRowid;
     if (inv) db.prepare('UPDATE invites SET used_by = ?, used_at = ? WHERE id = ?').run(id, new Date().toISOString(), inv.id);
     return id;
   })();

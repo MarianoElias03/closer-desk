@@ -350,6 +350,7 @@ export function teamBoard(teamId, from, to) {
     return {
       id: mb.id,
       name: mb.name || mb.username,
+      username: mb.username,
       role: mb.role,
       canInvite: !!mb.can_invite,
       offers: mb.offers,
