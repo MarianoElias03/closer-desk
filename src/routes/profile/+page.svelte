@@ -137,6 +137,7 @@
 
   <div class="acts">
     <button type="button" class="btn small ghost signout" onclick={signOut}><Icon name="logout" size={15} />Sign out</button>
+    <a class="btn small ghost" href="/u/{data.me.username}">View my profile</a>
     <a class="btn small ghost" href="/settings">Back to Settings</a>
     <button class="btn small primary" disabled={busy || !dirty || !handleOk}>{busy ? 'Saving' : 'Save profile'}</button>
   </div>

@@ -5,9 +5,14 @@
   import { asking, answer } from '$lib/confirm.svelte.js';
 
   let noBtn = $state(null);
+  let typed = $state('');
   $effect(() => {
-    if (asking.open) queueMicrotask(() => noBtn?.focus());
+    if (asking.open) {
+      typed = '';
+      queueMicrotask(() => noBtn?.focus());
+    }
   });
+  const ready = $derived(!asking.typeToConfirm || typed.trim().toLowerCase() === asking.typeToConfirm.trim().toLowerCase());
   const keys = (e) => asking.open && e.key === 'Escape' && (e.preventDefault(), e.stopPropagation(), answer(false));
 </script>
 
@@ -16,15 +21,40 @@
 {#if asking.open}
   <button class="scrim" aria-label="No" onclick={() => answer(false)} transition:fade={{ duration: 120 }}></button>
   <div class="box" role="alertdialog" aria-modal="true" aria-labelledby="cd-ask" transition:scale={{ start: 0.96, duration: 140 }}>
+    {#if asking.title}<h2 class="title">{asking.title}</h2>{/if}
     <p id="cd-ask">{asking.message}</p>
+    {#if asking.typeToConfirm}
+      <label class="typeit"><span>Type <b>{asking.typeToConfirm}</b> to confirm</span><input bind:value={typed} autocomplete="off" autocapitalize="none" spellcheck="false" /></label>
+    {/if}
     <div class="acts">
       <button class="btn" bind:this={noBtn} onclick={() => answer(false)}>{asking.no}</button>
-      <button class="btn yes" class:danger={asking.danger} class:primary={!asking.danger} onclick={() => answer(true)}>{asking.yes}</button>
+      <button class="btn yes" class:danger={asking.danger} class:primary={!asking.danger} disabled={!ready} onclick={() => ready && answer(true)}>{asking.yes}</button>
     </div>
   </div>
 {/if}
 
 <style>
+  .title {
+    margin: 0 0 8px;
+    font-size: 19px;
+    color: var(--red);
+  }
+  .typeit {
+    display: grid;
+    gap: 6px;
+    margin: 4px 0 14px;
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+  .typeit input {
+    height: 40px;
+    padding: 0 12px;
+    border: 1.5px solid var(--line);
+    border-radius: 10px;
+    background: var(--raised);
+    color: var(--ink);
+    font: inherit;
+  }
   .scrim {
     position: fixed;
     inset: 0;

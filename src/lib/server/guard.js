@@ -63,6 +63,8 @@ export const CHECKS = {
   '/api/teams/[id]/calls/[callId]': (p) => canSeeTeamCall(p.id, p.callId, currentUser()),
   '/api/teams/[id]/calls/[callId]/files/[fileId]': (p) =>
     canSeeTeamCall(p.id, p.callId, currentUser()) && has('SELECT 1 FROM call_files WHERE id = ? AND call_id = ?', Number(p.fileId), p.callId),
+  // profiles: anyone signed in; what each viewer may see is decided in userProfile.js
+  '/u/[username]': () => true,
   // admin pages check the admin flag themselves
   '/admin/users/[id]': () => true,
   '/api/admin/users/[id]': () => true,

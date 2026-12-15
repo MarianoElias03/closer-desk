@@ -32,6 +32,7 @@
 
   <h2>How long, and deleting it</h2>
   <p>We keep your data while you have an account. Remove anything you've added at any time, or ask us to delete your account and everything in it{data.contact ? ` by emailing ${data.contact}` : ''}. Backups are overwritten within a few weeks.</p>
+  <p>When you delete an offer, we keep only its anonymous totals for our own statistics: cash collected, closes, calls, dials, bookings, how many leads it had, its package prices, its industry and dates. Nothing that identifies you, the offer or your leads (no names, contact details, notes or recordings) is kept.</p>
 
   <h2>Your rights</h2>
   <p>You can ask for a copy of the personal information we hold about you, or to correct it. If you're unhappy with how we've handled it, contact us first; you can also complain to the Office of the Australian Information Commissioner (oaic.gov.au).</p>

@@ -1,5 +1,6 @@
 <script>
   import { invalidateAll, goto } from '$app/navigation';
+  import { ask } from '$lib/confirm.svelte.js';
   import { page } from '$app/state';
   import Icon from '$lib/components/Icon.svelte';
   import { toast } from '$lib/toast.svelte.js';
@@ -18,11 +19,11 @@
     f.roles = f.roles.includes(key) ? f.roles.filter((r) => r !== key) : ROLE_OPTS.map((r) => r.key).filter((r) => r === key || f.roles.includes(r));
   }
 
-  const blank = () => ({ name: '', industry: data.offer.industry, services: [{ name: '', price: '' }], keywords: data.offer.keywords, notes: '', roles: ['sdr', 'closing'], scoreOn: true, precallOn: false });
+  const blank = () => ({ name: '', industry: data.offer.industry, services: [{ name: '', price: '' }], keywords: data.offer.keywords, notes: '', roles: ['sdr', 'closing'], scoreOn: true, precallOn: false, isPublic: false });
   // what's sent: the pre-call switch goes on the offer's setup (customise it from a lead)
   const body = (f, o) => {
     // an organisation's offer you can't change: only your own choices (the roles) go
-    if (f.locked) return { roles: f.roles };
+    if (f.locked) return { roles: f.roles, isPublic: !!f.isPublic };
     const { precallOn, locked, orgName, ...rest } = f;
     return { ...rest, precall: { ...(o?.precall || PRECALL_OFF), enabled: !!precallOn } };
   };
@@ -70,7 +71,7 @@
 
   function startEdit(o) {
     editing = o.id;
-    form = { locked: !!(o.org && !o.org.canEdit), orgName: o.org?.name || '', scoreOn: o.scoreOn, precallOn: o.precall?.enabled, name: o.name, industry: o.industry, services: o.services.length ? o.services.map((x) => ({ name: x.name, price: x.price ?? '' })) : [{ name: '', price: '' }], keywords: o.keywords, notes: o.notes, roles: [...o.roles] };
+    form = { locked: !!(o.org && !o.org.canEdit), orgName: o.org?.name || '', scoreOn: o.scoreOn, precallOn: o.precall?.enabled, name: o.name, industry: o.industry, services: o.services.length ? o.services.map((x) => ({ name: x.name, price: x.price ?? '' })) : [{ name: '', price: '' }], keywords: o.keywords, notes: o.notes, roles: [...o.roles], isPublic: o.isPublic };
   }
   async function save(e, o) {
     e.preventDefault();
@@ -83,6 +84,18 @@
   async function openIt(o) {
     if (!(await send(`/api/offers/${o.id}/open`, 'POST'))) return;
     toast(`Now on ${o.name}`);
+    await invalidateAll();
+  }
+  // deleting for good: a loud warning, and they type the offer's name first
+  async function destroy(o) {
+    const sure = await ask(
+      `This permanently deletes ${o.name} and everything in it: every lead and their history, every call, recording, transcript, note and review, its dialling and closing numbers, and its settings.\n\nIt can't be undone, and we can't get it back for you. Events already on your Google Calendar stay there.`,
+      { title: 'Delete this offer forever?', yes: 'Delete forever', no: 'Keep it', typeToConfirm: o.name }
+    );
+    if (!sure) return;
+    const j = await send(`/api/offers/${o.id}`, 'DELETE');
+    if (!j) return;
+    toast(`${o.name} is gone: ${j.leads} lead${j.leads === 1 ? '' : 's'} and ${j.calls} call${j.calls === 1 ? '' : 's'} deleted`);
     await invalidateAll();
   }
   async function setArchived(o, archived) {
@@ -137,6 +150,7 @@
     <label class="tick"><input type="checkbox" bind:checked={f.scoreOn} />Prospect score</label>
   </fieldset>
   <p class="faint hint">Calendar events whose title contains one of the keywords become this offer's calls. Separate them with commas. If two offers share a keyword, new calls go to the offer you have open.</p>
+  <label class="tick pub"><input type="checkbox" bind:checked={f.isPublic} /><span><b>Show on my profile</b> <span class="faint">Anyone who opens your profile sees this offer with its cash collected and close numbers. Never your leads, calls or prices. Off means only you see it.</span></span></label>
   <label class="field" class:locked={f.locked}>Notes<textarea disabled={f.locked} bind:value={f.notes} rows="3" placeholder="Pitch, payment plans, who you're dialling for…"></textarea></label>
 {/snippet}
 
@@ -175,7 +189,7 @@
       {:else}
         <div class="head">
           <div>
-            <h2>{o.name}{#if o.id === data.offer.id}<span class="chip t-blue now">Open now</span>{/if}{#if o.org}<span class="chip t-slate now" title={o.org.canEdit ? "You can change its details; changes reach everyone's copy" : "Set by the organisation; only its owner or admins can change the details"}>{#if !o.org.canEdit}<Icon name="lock" size={12} />{/if}{o.org.name}</span>{/if}</h2>
+            <h2>{o.name}{#if o.id === data.offer.id}<span class="chip t-blue now">Open now</span>{/if}{#if o.isPublic}<span class="chip t-green now" title="Shows on your profile">Public</span>{/if}{#if o.org}<span class="chip t-slate now" title={o.org.canEdit ? "You can change its details; changes reach everyone's copy" : "Set by the organisation; only its owner or admins can change the details"}>{#if !o.org.canEdit}<Icon name="lock" size={12} />{/if}{o.org.name}</span>{/if}</h2>
             <p class="muted meta">
               {[o.roles.map(roleLabel).join(' + '), o.industry || 'No industry set', priceSummary(o)].filter(Boolean).join(' · ')}
             </p>
@@ -213,6 +227,7 @@
           </div>
           <div class="acts">
             <button class="btn small" onclick={() => setArchived(o, false)}>Restore</button>
+            <button class="btn small ghost danger" onclick={() => destroy(o)}><Icon name="trash" size={15} />Delete forever</button>
           </div>
         </div>
       </section>
@@ -221,6 +236,13 @@
 {/if}
 
 <style>
+  .pub {
+    align-items: flex-start;
+  }
+  .pub span {
+    display: grid;
+    gap: 2px;
+  }
   .orgnote {
     display: flex;
     gap: 8px;

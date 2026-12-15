@@ -189,8 +189,8 @@
         {#each ranked as m, i (m.id)}
           {#if matches(m)}
           <li class:mine={m.id === data.me}>
-            <span class="rk">{i + 1}</span><Avatar profile={m.profile} size={26} />
-            <span class="bn">{m.name}<span class="faint small"> @{m.username}</span>{#if !m.offers}<span class="faint small"> · no offers counted</span>{/if}</span>
+            <span class="rk">{i + 1}</span><a class="plink" href="/u/{m.username}" aria-label="{m.name}'s profile"><Avatar profile={m.profile} size={26} /></a>
+            <span class="bn"><a class="plink" href="/u/{m.username}">{m.name}</a><span class="faint small"> @{m.username}</span>{#if !m.offers}<span class="faint small"> · no offers counted</span>{/if}</span>
             <b class="num">{col[2](m)}</b>
           </li>
           {/if}
@@ -268,8 +268,8 @@
     {#each data.feed as it (it.id)}
       <article class="panel item" class:new={it.isNew}>
         <header class="ih">
-          <Avatar profile={it.author} size={36} />
-          <span class="iw"><b>{it.author.name || it.author.username}</b><span class="faint small">{it.kind === 'review' ? 'put a call up for review' : it.kind === 'meeting' ? 'scheduled a team call' : 'posted'} · {relative(it.at)}</span></span>
+          <a class="plink" href="/u/{it.author.username}" aria-label="{it.author.name || it.author.username}'s profile"><Avatar profile={it.author} size={36} /></a>
+          <span class="iw"><a class="plink" href="/u/{it.author.username}"><b>{it.author.name || it.author.username}</b></a><span class="faint small">{it.kind === 'review' ? 'put a call up for review' : it.kind === 'meeting' ? 'scheduled a team call' : 'posted'} · {relative(it.at)}</span></span>
           {#if it.isNew}<span class="newtag">New</span>{/if}
           {#if it.kind === 'post' && it.canDelete}
             <button class="btn small ghost danger" onclick={async () => (await feed('delete-post', { postId: it.id }, 'Delete this post and its comments?')) && invalidateAll()} title="Delete post"><Icon name="trash" size={14} />Delete</button>
@@ -285,8 +285,8 @@
             <ul class="comments">
               {#each it.comments as c (c.id)}
                 <li>
-                  <Avatar profile={c.author} size={26} />
-                  <div class="cb"><b>{c.author.name || c.author.username}</b> <span class="faint small">{relative(c.at)}</span><p>{c.text}</p></div>
+                  <a class="plink" href="/u/{c.author.username}" aria-label="{c.author.name || c.author.username}'s profile"><Avatar profile={c.author} size={26} /></a>
+                  <div class="cb"><a class="plink" href="/u/{c.author.username}"><b>{c.author.name || c.author.username}</b></a> <span class="faint small">{relative(c.at)}</span><p>{c.text}</p></div>
                   {#if c.canDelete}<button class="btn small ghost danger" onclick={async () => (await feed('delete-comment', { commentId: c.id }, 'Delete this comment?')) && invalidateAll()} aria-label="Delete comment"><Icon name="trash" size={13} /></button>{/if}
                 </li>
               {/each}
@@ -386,8 +386,8 @@
         <ul class="members">
           {#each data.members as m (m.id)}
             <li>
-              <Avatar profile={m.profile} size={28} />
-              <span class="mn"><b>{m.name}</b><span class="faint small">@{m.username} · {m.role}{m.role === 'member' && s?.inviteMode === 'restricted' && m.canInvite ? ' · can invite' : ''}</span></span>
+              <a class="plink" href="/u/{m.username}" aria-label="{m.name}'s profile"><Avatar profile={m.profile} size={28} /></a>
+              <span class="mn"><a class="plink" href="/u/{m.username}"><b>{m.name}</b></a><span class="faint small">@{m.username} · {m.role}{m.role === 'member' && s?.inviteMode === 'restricted' && m.canInvite ? ' · can invite' : ''}</span></span>
               {#if m.role === 'member' && s?.inviteMode === 'restricted'}
                 <button class="btn small ghost" disabled={busy} onclick={async () => (await act('member-invite', { userId: m.id, on: !m.canInvite })) && invalidateAll()}>{m.canInvite ? 'Stop invites' : 'Let invite'}</button>
               {/if}
@@ -891,6 +891,15 @@
   .ri.mtg {
     background: var(--blue-soft);
     color: var(--blue);
+  }
+  /* a name or picture that opens someone's profile */
+  .plink {
+    color: inherit;
+    text-decoration: none;
+  }
+  .plink:hover b,
+  a.plink:hover {
+    text-decoration: underline;
   }
   .find {
     width: 100%;

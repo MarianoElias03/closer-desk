@@ -185,6 +185,13 @@ db.transaction(() => {
   if (!hasColumn('offers', 'org_team_id')) db.exec('ALTER TABLE offers ADD COLUMN org_team_id INTEGER');
   // the organisation a copy came from after its member left (joining again picks the same copy back up)
   if (!hasColumn('offers', 'org_left')) db.exec('ALTER TABLE offers ADD COLUMN org_left INTEGER');
+  // a public offer shows on your profile with its numbers; private (the default) shows to nobody
+  if (!hasColumn('offers', 'is_public')) db.exec('ALTER TABLE offers ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0');
+  // when it was archived (for the offer history on your profile)
+  if (!hasColumn('offers', 'archived_at')) {
+    db.exec('ALTER TABLE offers ADD COLUMN archived_at TEXT');
+    db.exec('UPDATE offers SET archived_at = opened_at WHERE archived = 1');
+  }
   if (!hasColumn('fathom', 'user_id')) db.exec('ALTER TABLE fathom ADD COLUMN user_id INTEGER');
   if (!hasColumn('calls', 'offer_id')) db.exec('ALTER TABLE calls ADD COLUMN offer_id INTEGER REFERENCES offers(id)');
   // a Zoom meeting Closer Desk made for the booking, and the guest emails on the Google event
@@ -374,6 +381,8 @@ const shapeOffer = (r) =>
     notes: r.notes,
     roles: parseRoles(r.roles),
     archived: !!r.archived,
+    archivedAt: r.archived_at || null,
+    isPublic: !!r.is_public,
     createdAt: r.created_at,
     openedAt: r.opened_at
   };
@@ -414,6 +423,7 @@ function offerFields(o) {
   if ('keywords' in o) out.keywords = cleanKeywords(o.keywords);
   if ('notes' in o) out.notes = String(o.notes ?? '').slice(0, 4000);
   if ('archived' in o) out.archived = o.archived ? 1 : 0;
+  if ('isPublic' in o) out.is_public = o.isPublic ? 1 : 0;
   if ('roles' in o) {
     const roles = parseRoles(o.roles);
     if (!roles.length) throw new Error('Pick at least one role for the offer');
@@ -465,6 +475,8 @@ export function updateOffer(id, patch) {
   if (org && orgKeys.length && !org.canEdit) throw new Error(`${org.name} sets this offer's details. Ask its owner or an admin to change them.`);
   db.transaction(() => {
     if (keys.length) db.prepare(`UPDATE offers SET ${keys.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...f, id: Number(id) });
+    // the date it was archived (kept while it stays archived; cleared when it comes back)
+    if ('archived' in f) db.prepare('UPDATE offers SET archived_at = CASE WHEN archived = 1 THEN COALESCE(archived_at, ?) ELSE NULL END WHERE id = ?').run(new Date().toISOString(), Number(id));
     // the organisation's changes reach every member's copy, and the template new members get
     if (org && orgKeys.length) {
       const set = db.prepare(`UPDATE offers SET ${orgKeys.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`);
