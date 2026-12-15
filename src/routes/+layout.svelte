@@ -103,11 +103,23 @@
   }
 
   // Another tab switched offer: reload this one so it never writes into the wrong offer.
+  // Only when the saved offer changes (another tab switched it), not just because it differs: a saved
+  // offer that no longer exists here would otherwise refresh the page every time the window got focus,
+  // which reset whatever you were doing (like a recording part way through).
+  const offerCookie = () => Number(document.cookie.match(/(?:^|; )offer=(\d+)/)?.[1]) || null;
+  let seenCookie;
   function checkOffer() {
     if (document.visibilityState === 'hidden') return;
-    const id = Number(document.cookie.match(/(?:^|; )offer=(\d+)/)?.[1]);
-    if (id && id !== data.offer.id) invalidateAll();
+    const id = offerCookie();
+    if (seenCookie === undefined) seenCookie = id;
+    if (id === seenCookie) return;
+    seenCookie = id;
+    if (id && id !== data.offer?.id) invalidateAll();
   }
+  $effect(() => {
+    data.offer?.id;
+    seenCookie = offerCookie(); // what this page was drawn with
+  });
 
   async function sync() {
     syncing = true;

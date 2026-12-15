@@ -175,7 +175,8 @@
       onclick={toggle}
     ></video>
   {:else}
-    <audio src={f.url} preload="metadata" bind:this={el} bind:paused bind:currentTime={t} bind:duration={dur}></audio>
+    <!-- the whole recording loads in the background, so jumping around plays straight away -->
+    <audio src={f.url} preload="auto" bind:this={el} bind:paused bind:currentTime={t} bind:duration={dur}></audio>
   {/if}
 
   <div class="controls">

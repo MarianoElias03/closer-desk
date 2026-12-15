@@ -2,6 +2,7 @@
   import { ask } from '$lib/confirm.svelte.js';
   // Recordings you downloaded (Zoom, phone, Fathom, a voice memo) attached to a call. Drop them in or
   // pick them; audio and video play right here, and you can download or remove them.
+  import { untrack } from 'svelte';
   import { invalidateAll } from '$app/navigation';
   import Icon from './Icon.svelte';
   import RecordingPlayer from './RecordingPlayer.svelte';
@@ -27,10 +28,12 @@
       files = [];
     }
   }
+  // only a different call starts over: the same call's data refreshing keeps the players where they are
+  const callId = $derived(call.id);
   $effect(() => {
-    call.id;
+    callId;
     files = null;
-    load();
+    untrack(load);
   });
   // while a transcript is being made, check back every few seconds
   const waiting = $derived(!!files?.some((f) => ['queued', 'working'].includes(f.transcript.status)));
