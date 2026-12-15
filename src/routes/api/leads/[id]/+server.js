@@ -9,7 +9,7 @@ export function GET({ params }) {
   if (!lead) error(404, 'Lead not found');
   const tz = getSettings().timezone;
   const offer = getOffer(offerId);
-  return json({ lead: { ...lead, activity: leadTimeline(lead) }, offer: offer && { id: offer.id, name: offer.name, roles: offer.roles }, reasons: reasonsUsed(offerId), tz, today: dayKey(Date.now(), tz) });
+  return json({ lead: { ...lead, activity: leadTimeline(lead) }, offer: offer && { id: offer.id, name: offer.name, roles: offer.roles, scoreOn: offer.scoreOn }, reasons: reasonsUsed(offerId), tz, today: dayKey(Date.now(), tz) });
 }
 import { callbackCalendarFor } from '$lib/server/callbackCal.js';
 export async function PATCH({ params, request, locals }) {

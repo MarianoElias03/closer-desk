@@ -1,6 +1,7 @@
 <script>
   import { fly } from 'svelte/transition';
   import { invalidateAll } from '$app/navigation';
+  import { page } from '$app/state';
   import Icon from './Icon.svelte';
   import LeadSummary from './LeadSummary.svelte';
   import LeadPad from './LeadPad.svelte';
@@ -86,7 +87,7 @@
   {#if current}
     {#key current.id}
       <article class="lead" in:fly={{ x: 40, duration: 320 }}>
-        <LeadSummary lead={current} {today} {tz} />
+        <LeadSummary lead={current} {today} {tz} showScore={page.data.offer?.scoreOn !== false} />
         <LeadPad lead={current} {today} {reasons} onlogged={logged} bind:busy />
         <div class="foot">
           <button class="btn small ghost" onclick={skip}><Icon name="skip" size={14} />Skip for now</button>

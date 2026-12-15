@@ -212,7 +212,7 @@
   <div class="layout" in:fly={{ x: 36 * dir, duration: 280 }}>
     <div class="main">
       <section class="panel card">
-        <LeadSummary {lead} today={data.today} {tz} title="h1" chips={false} />
+        <LeadSummary {lead} today={data.today} {tz} title="h1" chips={false} showScore={data.offer?.scoreOn !== false} />
         {#if mode !== 'closing'}
           <div class="log">
             <span class="k">{mode === 'dm' ? 'Log this DM' : 'Log this call'}</span>
@@ -260,7 +260,7 @@
               <label class="field">Category<input bind:value={form.category} /></label>
             </div>
             <div class="two">
-              <label class="field">Prospect score<input bind:value={form.score} inputmode="decimal" /></label>
+              {#if data.offer?.scoreOn !== false}<label class="field">Prospect score<input bind:value={form.score} inputmode="decimal" /></label>{/if}
               {#if callSetsDate}
                 <div class="field ro">Follow-up date<span class="faint">Set by the booked call</span></div>
               {:else}
@@ -276,7 +276,7 @@
           <dl class="info" in:fade={{ duration: 140 }}>
             {#each mode === 'dm'
               ? [['IG handle or name', lead.contact], ['Mobile', lead.phone], ['Email', lead.email], ...[['Business', lead.business], ['Suburb', lead.suburb], ['Category', lead.category], ['Prospect score', lead.score]].filter(([, v]) => v != null && v !== '')]
-              : [['Business', lead.business], ['Contact', lead.contact], ['Mobile', lead.phone], ['Email', lead.email], ['Suburb', lead.suburb], ['Category', lead.category], ['Prospect score', lead.score]] as [k, v]}
+              : [['Business', lead.business], ['Contact', lead.contact], ['Mobile', lead.phone], ['Email', lead.email], ['Suburb', lead.suburb], ['Category', lead.category], ...(data.offer?.scoreOn !== false ? [['Prospect score', lead.score]] : [])] as [k, v]}
               <div>
                 <dt>{k}</dt>
                 <dd>
@@ -323,7 +323,7 @@
         {/if}
       </section>
 
-      {#if mode !== 'dm'}<ScorePanel {lead} scoring={data.scoring} />{/if}
+      {#if mode !== 'dm' && data.offer?.scoreOn !== false}<ScorePanel {lead} scoring={data.scoring} />{/if}
 
       {#if sheetFacts.length}
         <section class="panel">

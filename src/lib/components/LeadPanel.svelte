@@ -64,7 +64,7 @@
     {:else if !d}
       <p class="faint small">Loading</p>
     {:else}
-      <LeadSummary lead={d.lead} today={d.today} tz={d.tz} title="h2" />
+      <LeadSummary lead={d.lead} today={d.today} tz={d.tz} title="h2" showScore={d.offer?.scoreOn !== false} />
       <form class="note" onsubmit={addNote}>
         <label for="lead-note" class="k">Add a note</label>
         <textarea id="lead-note" bind:value={note} rows="3" maxlength="2000" placeholder="What happened, what they said, what's next"

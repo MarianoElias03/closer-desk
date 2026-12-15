@@ -1,16 +1,19 @@
 import { json, error } from '@sveltejs/kit';
-import { getColdLead } from '$lib/server/db.js';
-import { getPrecall, savePrecall, precallDraft, precallVideo } from '$lib/server/precall.js';
+import { getColdLead, getOffer } from '$lib/server/db.js';
+import { getValues, saveValues, precallDraft, precallVideo } from '$lib/server/precall.js';
 import { mailAccounts, mailReady } from '$lib/server/mail.js';
 import { regularGuests } from '$lib/server/booking.js';
 import { offerAccount } from '$lib/server/calendars.js';
-// the lead's pre-call numbers, plus what the send box needs (draft, accounts to send from, regular guests)
+
+// the offer's pre-call setup and what's filled in on this lead, plus what the send box needs
+// (draft, accounts to send from, regular guests)
 export function GET({ params, locals }) {
   if (!getColdLead(locals.offer.id, params.id)) error(404, 'Lead not found');
   // this offer's own account only
   const accounts = mailAccounts().filter((a) => a.email === offerAccount(locals.offer.id));
   return json({
-    numbers: getPrecall(params.id),
+    config: getOffer(locals.offer.id).precall,
+    values: getValues(params.id),
     draft: precallDraft(locals.offer.id, params.id, accounts[0]?.name || ''),
     accounts,
     mailReady: mailReady(),
@@ -18,7 +21,9 @@ export function GET({ params, locals }) {
     video: precallVideo()
   });
 }
+// POST { values: { [item id]: value } }
 export async function POST({ params, request, locals }) {
   if (!getColdLead(locals.offer.id, params.id)) error(404, 'Lead not found');
-  return json({ numbers: savePrecall(params.id, await request.json().catch(() => ({}))) });
+  const b = await request.json().catch(() => ({}));
+  return json({ values: saveValues(params.id, getOffer(locals.offer.id).precall, b.values || {}) });
 }

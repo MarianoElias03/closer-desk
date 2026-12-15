@@ -1,48 +1,44 @@
 <script>
-  // On a lead: the pre-call numbers (what missed calls could be costing them), the PDF to download,
-  // and "Send pre-call info": the email with the numbers, the call, the video and the PDF attached.
+  // On a lead: the offer's pre-call box (boxes to fill in, sums worked out from them, questions for
+  // the call), the PDF to download, and "Send pre-call info": the email with the results, the call,
+  // the video and the PDF attached. Customise changes the box for every lead on the offer; Remove
+  // switches it off for the offer (it comes back from Offers).
   import { onMount } from 'svelte';
   import { fade, fly } from 'svelte/transition';
   import { invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import Icon from './Icon.svelte';
+  import PreCallEditor from './PreCallEditor.svelte';
   import { toast } from '$lib/toast.svelte.js';
+  import { evaluate, show } from '$lib/precall.js';
 
   let { lead } = $props();
 
   let data = $state(null);
-  let n = $state({ calls: '', value: '', rate: 30 });
+  let vals = $state({});
   let saving = $state(false);
   let savedAt = $state(null);
   let open = $state(false);
+  let editing = $state(false);
   let mail = $state({ from: '', to: '', cc: [], subject: '', message: '' });
   let extraCc = $state('');
   let sending = $state(false);
 
+  const cfg = $derived(data?.config);
   async function load() {
     const r = await fetch(`/api/leads/${lead.id}/precall`);
     if (!r.ok) return;
     data = await r.json();
-    n = { calls: data.numbers.calls ?? '', value: data.numbers.value ?? '', rate: data.numbers.rate ?? 30 };
+    vals = { ...data.values };
   }
   onMount(async () => {
     await load();
     // /leads/12?precall=1 (from a booking) opens the send box straight away
-    if (page.url.searchParams.get('precall') === '1') startSend();
+    if (page.url.searchParams.get('precall') === '1' && data?.config?.enabled) startSend();
   });
 
-  const num = (v) => {
-    const x = parseFloat(String(v ?? '').replace(/[^\d.]/g, ''));
-    return Number.isFinite(x) ? x : null;
-  };
-  const f = $derived.by(() => {
-    const c = num(n.calls), v = num(n.value), r = Math.min(100, Math.max(1, num(n.rate) || 30));
-    const ready = c > 0 && v > 0;
-    const week = ready ? c * (r / 100) * v : 0;
-    return { ready, week, month: (week * 52) / 12, year: week * 52, rate: r };
-  });
-  const aud = (v) => '$' + Math.round(v).toLocaleString('en-AU');
-  const dirty = $derived(!!data && (String(n.calls) !== String(data.numbers.calls ?? '') || String(n.value) !== String(data.numbers.value ?? '') || Number(n.rate) !== Number(data.numbers.rate ?? 30)));
+  const r = $derived(cfg ? evaluate(cfg, vals) : null);
+  const dirty = $derived(!!data && JSON.stringify(vals) !== JSON.stringify(data.values));
 
   // save a moment after you stop typing
   let timer;
@@ -55,9 +51,9 @@
   async function save() {
     saving = true;
     try {
-      const r = await fetch(`/api/leads/${lead.id}/precall`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(n) });
-      if (r.ok) {
-        data.numbers = (await r.json()).numbers;
+      const res = await fetch(`/api/leads/${lead.id}/precall`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ values: $state.snapshot(vals) }) });
+      if (res.ok) {
+        data.values = (await res.json()).values;
         savedAt = Date.now();
       }
     } finally {
@@ -65,10 +61,29 @@
     }
   }
 
+  async function saveConfig(config) {
+    const res = await fetch(`/api/offers/${page.data.offer.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ precall: config }) });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.message || 'Could not save it');
+    toast(config.enabled ? `Saved for every lead on ${page.data.offer.name}` : `Pre-call box removed from ${page.data.offer.name}. Turn it back on in Offers.`);
+    editing = false;
+    await load();
+    invalidateAll();
+    return true;
+  }
+  async function remove() {
+    if (!confirm(`Remove the pre-call box from every lead on ${page.data.offer.name}? What's filled in is kept, and you can turn it back on in Offers.`)) return;
+    try {
+      await saveConfig({ ...$state.snapshot(cfg), enabled: false });
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+  }
+
   async function startSend() {
     if (dirty) await save();
     await load();
-    if (!data.numbers.ready) return toast('Add the missed calls a week and the average job first', 'error');
+    if (!r.ready) return toast(r.calcs.length ? 'Fill in the boxes the sums need first' : 'Fill something in first', 'error');
     const regular = data.guests.map((g) => g.email);
     mail = { from: data.accounts[0]?.email || '', to: data.draft.to, cc: [], subject: data.draft.subject, message: data.draft.message, regular };
     extraCc = '';
@@ -85,13 +100,13 @@
   async function send() {
     sending = true;
     try {
-      const r = await fetch(`/api/leads/${lead.id}/precall/send`, {
+      const res = await fetch(`/api/leads/${lead.id}/precall/send`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ from: mail.from, to: mail.to, cc: mail.cc, subject: mail.subject, message: mail.message })
       });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.message || 'Could not send it');
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.message || 'Could not send it');
       toast(`Pre-call info sent to ${j.to}${j.cc.length ? `, cc ${j.cc.length}` : ''}`);
       open = false;
       await invalidateAll();
@@ -109,29 +124,54 @@
     queueMicrotask(fit);
     el.addEventListener('input', fit);
   };
+  const others = $derived(r ? r.calcs.filter((x) => x !== r.big) : []);
 </script>
 
+{#if cfg?.enabled || editing}
 <section class="panel pre" id="precall">
-  <h2>Pre-call info</h2>
-  <p class="muted small">What missed calls could be costing them. It goes in the PDF and the email you send before the call.</p>
-  {#if data}
+  <div class="head">
+    <h2>{cfg?.title || 'Pre-call info'}</h2>
+    {#if cfg && !editing}
+      <span class="hacts">
+        <button class="btn small ghost" onclick={() => (editing = true)} title="Change the boxes, sums and questions for this offer"><Icon name="settings" size={14} />Customise</button>
+        <button class="btn small ghost rm" onclick={remove} title="Remove it from this offer"><Icon name="trash" size={14} /></button>
+      </span>
+    {/if}
+  </div>
+  {#if editing}
+    <PreCallEditor config={cfg} onsave={saveConfig} oncancel={() => (editing = false)} />
+  {:else if data && r}
+    {#if cfg.intro}<p class="muted small">{cfg.intro}</p>{/if}
     <div class="ins">
-      <label class="field">Missed calls a week<input type="number" min="0" inputmode="decimal" bind:value={n.calls} placeholder="e.g. 10" /></label>
-      <label class="field">Average job ($)<input type="number" min="0" inputmode="decimal" bind:value={n.value} placeholder="e.g. 850" /></label>
-      <label class="field">Callers who become customers: {f.rate}%<input type="range" min="1" max="100" bind:value={n.rate} /></label>
+      {#each r.items as it (it.id)}
+        {#if it.kind === 'input'}
+          {#if it.unit === 'percent'}
+            <label class="field">{it.label}: {vals[it.id] ?? it.default ?? 0}%<input type="range" min="0" max="100" value={vals[it.id] ?? it.default ?? 0} oninput={(e) => (vals[it.id] = Number(e.currentTarget.value))} /></label>
+          {:else if it.unit === 'text'}
+            <label class="field">{it.label}<input bind:value={vals[it.id]} placeholder={it.placeholder || ''} /></label>
+          {:else}
+            <label class="field">{it.label}{it.unit === 'money' ? ' ($)' : ''}<input type="number" step="any" inputmode="decimal" bind:value={vals[it.id]} placeholder={it.placeholder || ''} /></label>
+          {/if}
+        {:else if it.kind === 'question'}
+          <label class="field q">{it.label}<textarea rows="2" bind:value={vals[it.id]} placeholder="Their answer"></textarea></label>
+        {/if}
+      {/each}
     </div>
-    <div class="out" class:empty={!f.ready}>
-      <div class="yr"><small>Lost each year</small><b>{aud(f.year)}</b></div>
-      <div class="sm"><span>{aud(f.month)} <small>a month</small></span><span>{aud(f.week)} <small>a week</small></span></div>
-    </div>
+    {#if r.calcs.length}
+      <div class="out" class:empty={!r.ready}>
+        {#if r.big}<div class="yr"><small>{r.big.label}</small><b>{show(r.big)}</b></div>{/if}
+        {#if others.length}<div class="sm">{#each others as x}<span>{show(x)} <small>{x.label}</small></span>{/each}</div>{/if}
+      </div>
+    {/if}
     <p class="faint small state">{saving ? 'Saving' : savedAt ? 'Saved' : ''}{lastSent ? `${saving || savedAt ? ' · ' : ''}Last sent ${new Date(lastSent.at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}` : ''}</p>
     <div class="acts">
-      <a class="btn small" class:disabled={!f.ready} href={f.ready ? `/api/leads/${lead.id}/precall.pdf` : undefined} download aria-disabled={!f.ready}><Icon name="upload" size={14} />Download PDF</a>
-      <a class="btn small ghost" class:disabled={!f.ready} href={f.ready ? `/api/leads/${lead.id}/precall.pdf?inline=1` : undefined} target="_blank" rel="noopener">Preview</a>
-      <button class="btn small primary" onclick={startSend} disabled={!f.ready}><Icon name="mail" size={14} />Send pre-call info</button>
+      <a class="btn small" class:disabled={!r.ready} href={r.ready ? `/api/leads/${lead.id}/precall.pdf` : undefined} download aria-disabled={!r.ready}><Icon name="upload" size={14} />Download PDF</a>
+      <a class="btn small ghost" class:disabled={!r.ready} href={r.ready ? `/api/leads/${lead.id}/precall.pdf?inline=1` : undefined} target="_blank" rel="noopener">Preview</a>
+      <button class="btn small primary" onclick={startSend} disabled={!r.ready}><Icon name="mail" size={14} />Send pre-call info</button>
     </div>
   {/if}
 </section>
+{/if}
 
 {#if open}
   <div class="scrim" transition:fade={{ duration: 150 }} role="presentation" onclick={() => !sending && (open = false)}></div>
@@ -158,7 +198,7 @@
       <label class="field">Subject<input bind:value={mail.subject} /></label>
       <label class="field">Message<textarea bind:value={mail.message} use:growMessage rows="8"></textarea></label>
       <p class="faint small">
-        Under your message: the numbers ({aud(f.year)} a year){data.draft.when ? `, the call on ${data.draft.when} with its link` : ''} and the video, with the PDF attached.
+        Under your message: the results{r.big?.value != null ? ` (${r.big.label}: ${show(r.big)})` : ''}{data.draft.when ? `, the call on ${data.draft.when} with its link` : ''} and the video, with the PDF attached.
         <a href="/api/leads/{lead.id}/precall.pdf?inline=1" target="_blank" rel="noopener">See the PDF</a>
       </p>
     {/if}
@@ -177,6 +217,26 @@
   }
   .pre h2 {
     margin: 0;
+  }
+  .head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .hacts {
+    display: inline-flex;
+    gap: 2px;
+  }
+  .rm {
+    color: var(--red);
+  }
+  .q textarea {
+    resize: vertical;
+    font: inherit;
+  }
+  .sm {
+    flex-wrap: wrap;
   }
   .small {
     font-size: 13px;

@@ -4,6 +4,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import { toast } from '$lib/toast.svelte.js';
   import { money, priceSummary } from '$lib/fmt.js';
+  import { OFF as PRECALL_OFF } from '$lib/precall.js';
 
   let { data } = $props();
 
@@ -17,7 +18,12 @@
     f.roles = f.roles.includes(key) ? f.roles.filter((r) => r !== key) : ROLE_OPTS.map((r) => r.key).filter((r) => r === key || f.roles.includes(r));
   }
 
-  const blank = () => ({ name: '', industry: data.offer.industry, services: [{ name: '', price: '' }], keywords: data.offer.keywords, notes: '', roles: ['sdr', 'closing'] });
+  const blank = () => ({ name: '', industry: data.offer.industry, services: [{ name: '', price: '' }], keywords: data.offer.keywords, notes: '', roles: ['sdr', 'closing'], scoreOn: true, precallOn: false });
+  // what's sent: the pre-call switch goes on the offer's setup (customise it from a lead)
+  const body = (f, o) => {
+    const { precallOn, ...rest } = f;
+    return { ...rest, precall: { ...(o?.precall || PRECALL_OFF), enabled: !!precallOn } };
+  };
   // a service row: name and price (price can be left blank)
   const addService = (f) => (f.services = [...f.services, { name: '', price: '' }]);
   const dropService = (f, i) => (f.services = f.services.filter((_, j) => j !== i));
@@ -51,7 +57,7 @@
   async function create(e) {
     e.preventDefault();
     if (!draft.roles.length) return toast('Pick at least one role for the offer', 'error');
-    const j = await send('/api/offers', 'POST', draft);
+    const j = await send('/api/offers', 'POST', body(draft));
     if (!j) return;
     toast(`${j.offer.name} created and opened`);
     creating = false;
@@ -62,12 +68,12 @@
 
   function startEdit(o) {
     editing = o.id;
-    form = { name: o.name, industry: o.industry, services: o.services.length ? o.services.map((x) => ({ name: x.name, price: x.price ?? '' })) : [{ name: '', price: '' }], keywords: o.keywords, notes: o.notes, roles: [...o.roles] };
+    form = { scoreOn: o.scoreOn, precallOn: o.precall?.enabled, name: o.name, industry: o.industry, services: o.services.length ? o.services.map((x) => ({ name: x.name, price: x.price ?? '' })) : [{ name: '', price: '' }], keywords: o.keywords, notes: o.notes, roles: [...o.roles] };
   }
   async function save(e, o) {
     e.preventDefault();
     if (!form.roles.length) return toast('Pick at least one role for the offer', 'error');
-    if (!(await send(`/api/offers/${o.id}`, 'PATCH', form))) return;
+    if (!(await send(`/api/offers/${o.id}`, 'PATCH', body(form, o)))) return;
     toast('Offer saved');
     editing = null;
     invalidateAll();
@@ -122,6 +128,11 @@
   <label class="field">Calendar keywords
     <input bind:value={f.keywords} placeholder="GamePlan Call, Discovery Call" />
   </label>
+  <fieldset class="roles">
+    <legend>On each lead</legend>
+    <label class="tick"><input type="checkbox" bind:checked={f.precallOn} />Pre-call box <span class="faint">(boxes, sums and call questions, plus the PDF and email. Customise it from a lead.)</span></label>
+    <label class="tick"><input type="checkbox" bind:checked={f.scoreOn} />Prospect score</label>
+  </fieldset>
   <p class="faint hint">Calendar events whose title contains one of the keywords become this offer's calls. Separate them with commas. If two offers share a keyword, new calls go to the offer you have open.</p>
   <label class="field">Notes<textarea bind:value={f.notes} rows="3" placeholder="Pitch, payment plans, who you're dialling for…"></textarea></label>
 {/snippet}
@@ -207,6 +218,17 @@
 {/if}
 
 <style>
+  .tick {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .tick .faint {
+    font-weight: 400;
+    font-size: 12.5px;
+  }
   .services {
     display: grid;
     gap: 8px;

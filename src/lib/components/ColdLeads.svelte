@@ -54,7 +54,9 @@
 
   // ---- columns: which ones show, in what order. Saved in this browser, per offer. ----
   const research = $derived(researchColumns(leads));
-  const allColumns = $derived([...COLUMNS, ...research]);
+  // an offer with the prospect score switched off has no Score column
+  const scoreOn = $derived(page.data.offer?.scoreOn !== false);
+  const allColumns = $derived([...COLUMNS, ...research].filter((c) => scoreOn || c.key !== 'score'));
   const storeKey = $derived(`closer.leadColumns.${page.data.offer?.id}`);
   let chosen = $state(null);
   $effect(() => {

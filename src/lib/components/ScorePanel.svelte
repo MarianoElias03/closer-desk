@@ -8,6 +8,16 @@
   import { toast } from '$lib/toast.svelte.js';
 
   let { lead, scoring } = $props();
+  import { page } from '$app/state';
+  // switch the score off for the whole offer (back on in Offers)
+  async function removeScore() {
+    const o = page.data.offer;
+    if (!confirm(`Remove the prospect score from ${o.name}? Scores already given are kept, and you can turn it back on in Offers.`)) return;
+    const r = await fetch(`/api/offers/${o.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ scoreOn: false }) });
+    if (!r.ok) return toast('Could not remove it', 'error');
+    toast(`Prospect score removed from ${o.name}. Turn it back on in Offers.`);
+    invalidateAll();
+  }
   const MAX = 5;
 
   const norm = (s) => String(s || '').trim().toLowerCase();
@@ -97,6 +107,7 @@
   <div class="head">
     <h2>Prospect score</h2>
     <span class="badge" class:none={lead.score == null}>{lead.score ?? '–'}<small>/ {MAX}</small></span>
+    <button class="btn small ghost rm" onclick={removeScore} title="Remove the prospect score from this offer" aria-label="Remove the prospect score from this offer"><Icon name="trash" size={14} /></button>
   </div>
   {#if pitch}<p class="pitch">{pitch}</p>{/if}
 
@@ -173,6 +184,13 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 6px;
+  }
+  .head h2 {
+    flex: 1;
+  }
+  .rm {
+    color: var(--red);
   }
   .head h2 {
     margin: 0;

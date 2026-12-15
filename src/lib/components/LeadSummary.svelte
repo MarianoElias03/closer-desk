@@ -5,7 +5,8 @@
   import { ddmm } from '$lib/fmt.js';
 
   /** The top of a lead: score, name, status, call button, pitch angle and research, past calls. */
-  let { lead, today, tz, title = 'h3', chips = true } = $props();
+  // showScore: the offer uses the prospect score (switched off per offer in Offers)
+  let { lead, today, tz, title = 'h3', chips = true, showScore = true } = $props();
   // the Email button opens a box to write and send it here (no mail app)
   let composing = $state(false);
 
@@ -17,10 +18,12 @@
 
 <div class="summary">
   <div class="who">
-    <div class="plate" class:none={lead.score == null} title="Prospect score">
-      <span class="score">{lead.score ?? '–'}</span>
-      <small>score</small>
-    </div>
+    {#if showScore}
+      <div class="plate" class:none={lead.score == null} title="Prospect score">
+        <span class="score">{lead.score ?? '–'}</span>
+        <small>score</small>
+      </div>
+    {/if}
     <div class="names">
       <svelte:element this={title} class="name">{leadName(lead)}</svelte:element>
       <p class="muted">

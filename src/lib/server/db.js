@@ -5,6 +5,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { dayKey, dayStartIso, addDays as addDaysKey } from '../time.js';
 import { wallClock } from '../leads.js';
 import { hm12 } from '../fmt.js';
+import { cleanConfig, OFF as PRECALL_OFF, CLASSIC as PRECALL_CLASSIC } from '../precall.js';
 
 const DATA_DIR = process.env.DATA_DIR || path.resolve('data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -172,6 +173,14 @@ db.transaction(() => {
     db.exec("ALTER TABLE offers ADD COLUMN services TEXT NOT NULL DEFAULT '[]'");
     db.exec(`UPDATE offers SET services = json_array(json_object('name', 'Main service', 'price', price)) WHERE price IS NOT NULL`);
   }
+  // each offer's pre-call box (null = off), and whether it uses the prospect score. Offers that already
+  // have pre-call numbers on a lead keep the missed-calls box they had.
+  if (!hasColumn('offers', 'precall')) {
+    db.exec('ALTER TABLE offers ADD COLUMN precall TEXT');
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lead_precall'").get())
+      db.prepare('UPDATE offers SET precall = ? WHERE id IN (SELECT l.offer_id FROM lead_precall p JOIN leads l ON l.id = p.lead_id)').run(JSON.stringify(PRECALL_CLASSIC));
+  }
+  if (!hasColumn('offers', 'score_on')) db.exec('ALTER TABLE offers ADD COLUMN score_on INTEGER NOT NULL DEFAULT 1');
   if (!hasColumn('fathom', 'user_id')) db.exec('ALTER TABLE fathom ADD COLUMN user_id INTEGER');
   if (!hasColumn('calls', 'offer_id')) db.exec('ALTER TABLE calls ADD COLUMN offer_id INTEGER REFERENCES offers(id)');
   // a Zoom meeting Closer Desk made for the booking, and the guest emails on the Google event
@@ -347,6 +356,14 @@ const shapeOffer = (r) =>
     industry: r.industry,
     price: r.price,
     services: parseServices(r.services),
+    precall: (() => {
+      try {
+        return r.precall ? cleanConfig(JSON.parse(r.precall)) : { ...PRECALL_OFF };
+      } catch {
+        return { ...PRECALL_OFF };
+      }
+    })(),
+    scoreOn: r.score_on !== 0,
     keywords: r.keywords,
     notes: r.notes,
     roles: parseRoles(r.roles),
@@ -386,6 +403,8 @@ function offerFields(o) {
     const prices = list.map((x) => x.price).filter((x) => x != null);
     out.price = prices.length ? Math.min(...prices) : null;
   }
+  if ('precall' in o) out.precall = JSON.stringify(cleanConfig(o.precall));
+  if ('scoreOn' in o) out.score_on = o.scoreOn ? 1 : 0;
   if ('keywords' in o) out.keywords = cleanKeywords(o.keywords);
   if ('notes' in o) out.notes = String(o.notes ?? '').slice(0, 4000);
   if ('archived' in o) out.archived = o.archived ? 1 : 0;
@@ -406,6 +425,9 @@ export function createOffer(o) {
       'INSERT INTO offers(name, industry, price, services, keywords, notes, roles, created_at, opened_at, user_id) VALUES(@name, @industry, @price, @services, @keywords, @notes, @roles, @now, @now, @user)'
     )
     .run({ ...f, now, user: currentUser() }).lastInsertRowid;
+  // the pre-call box and score switch, when the new offer sets them
+  const more = ['precall', 'score_on'].filter((k) => k in f);
+  if (more.length) db.prepare(`UPDATE offers SET ${more.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...Object.fromEntries(more.map((k) => [k, f[k]])), id });
   return getOffer(id);
 }
 
