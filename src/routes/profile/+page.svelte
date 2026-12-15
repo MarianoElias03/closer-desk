@@ -6,6 +6,7 @@
   import Avatar from '$lib/components/Avatar.svelte';
   import { toast } from '$lib/toast.svelte.js';
   import { ask } from '$lib/confirm.svelte.js';
+  import { signOut } from '$lib/signOut.js';
 
   const ICONS = ['spark', 'phone', 'handshake', 'trophy', 'bolt', 'chart', 'users', 'calendar', 'record', 'layers', 'dollar', 'today'];
   const COLORS = ['#2563eb', '#c2410c', '#15803d', '#7c3aed', '#be185d', '#0f766e', '#b45309', '#334155'];
@@ -123,6 +124,7 @@
   </label>
 
   <div class="acts">
+    <button type="button" class="btn small ghost signout" onclick={signOut}><Icon name="logout" size={15} />Sign out</button>
     <a class="btn small ghost" href="/settings">Back to Settings</a>
     <button class="btn small primary" disabled={busy || !dirty}>{busy ? 'Saving' : 'Save profile'}</button>
   </div>
@@ -213,7 +215,11 @@
   .acts {
     display: flex;
     justify-content: flex-end;
+    flex-wrap: wrap;
     gap: 8px;
+  }
+  .signout {
+    margin-right: auto;
   }
   a.btn {
     text-decoration: none;

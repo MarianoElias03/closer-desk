@@ -9,6 +9,7 @@
   import FormSettings from '$lib/components/FormSettings.svelte';
   import { toast } from '$lib/toast.svelte.js';
   import { relative } from '$lib/fmt.js';
+  import { signOut } from '$lib/signOut.js';
   async function saveNotify(patch) {
     const r = await fetch('/api/settings/notify', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) }).catch(() => null);
     if (r?.ok) toast('Saved');
@@ -53,6 +54,7 @@
 
 <header class="top">
   <h1>Settings</h1>
+  <button class="btn small" onclick={signOut}><Icon name="logout" size={15} />Sign out</button>
 </header>
 
 <!-- your profile (on a phone the sidebar's corner isn't there, so it's here too) -->
@@ -228,6 +230,13 @@
   }
   .top {
     margin-bottom: 22px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+  .top h1 {
+    margin: 0;
   }
   .grid {
     display: grid;
