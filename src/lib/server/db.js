@@ -261,7 +261,8 @@ CREATE TABLE IF NOT EXISTS push_subs (
 
 // Settings are per user (stored as "u:<id>:<key>"), apart from a few that belong to the server itself.
 // (one-off migrations of the whole database are server-wide too, so they never run twice)
-export const GLOBAL_SETTINGS = new Set(['push.vapidKey', 'dm_leads_moved']);
+// server-wide settings: never moved onto an account (signup.mode used to be, so it reset on every restart)
+export const GLOBAL_SETTINGS = new Set(['push.vapidKey', 'dm_leads_moved', 'signup.mode']);
 const userKey = (key) => {
   const u = currentUser();
   return u == null || GLOBAL_SETTINGS.has(key) ? key : `u:${u}:${key}`;

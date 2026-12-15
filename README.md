@@ -74,7 +74,7 @@ Production build: `npm run build`, then `node build`. Set `PORT`, `HOST` and `DA
 | `WHISPER_URL`, `WHISPER_MODEL` | Transcribe call recordings with any OpenAI-compatible API: your own Whisper server, Groq (`https://api.groq.com/openai/v1`, `whisper-large-v3`) or OpenAI (`https://api.openai.com/v1`, `whisper-1`). Leave empty to switch transcripts off. Needs `ffmpeg`. |
 | `WHISPER_API_KEY` | Key for a hosted transcription service (not needed for your own server) |
 | `WHISPER_LANGUAGE` | Spoken language of the calls (default `en`) |
-| `SIGNUP_MODE` | Who can make an account: `open`, `invite` (default) or `closed`. The admin can change it in Admin |
+| `SIGNUP_MODE` | Who can make an account: `open` (default), `invite` or `closed`. The admin can change it in Admin, and that choice stays through restarts |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Sends sign-up codes and password resets (Gmail: `smtp.gmail.com`, port 465, an app password). Without it emails only go to the log |
 | `GMAIL_SERVICE_ACCOUNT`, `GMAIL_SENDER` | Sends those emails through the Gmail API instead (a Workspace service account key with domain-wide delegation for `gmail.send`). Use this where the host blocks mail ports, like DigitalOcean |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` | Cloudflare Turnstile bot check on sign-up and forgot password |

@@ -276,9 +276,12 @@ export function cookieOpts(url, request) {
  * or 'closed'. A server-wide setting the admin changes in the admin console.
  */
 export const SIGNUP_MODES = ['open', 'invite', 'closed'];
+// copies the old bug left on an account (the start-up tidy moved the setting there): never read, so cleared
+db.prepare("DELETE FROM settings WHERE key LIKE 'u:%:signup.mode'").run();
+/** Who can make an account: what the admin picked, else SIGNUP_MODE in the env, else anyone. */
 export function signupMode() {
   const v = db.prepare("SELECT value FROM settings WHERE key = 'signup.mode'").get()?.value;
-  return SIGNUP_MODES.includes(v) ? v : process.env.SIGNUP_MODE && SIGNUP_MODES.includes(process.env.SIGNUP_MODE) ? process.env.SIGNUP_MODE : 'invite';
+  return SIGNUP_MODES.includes(v) ? v : process.env.SIGNUP_MODE && SIGNUP_MODES.includes(process.env.SIGNUP_MODE) ? process.env.SIGNUP_MODE : 'open';
 }
 export function setSignupMode(adminId, mode) {
   if (!SIGNUP_MODES.includes(mode)) throw new Error('Pick open, invite only or closed');
