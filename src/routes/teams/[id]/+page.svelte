@@ -190,7 +190,7 @@
           {#if matches(m)}
           <li class:mine={m.id === data.me}>
             <span class="rk">{i + 1}</span><a class="plink" href="/u/{m.username}" aria-label="{m.name}'s profile"><Avatar profile={m.profile} size={26} /></a>
-            <span class="bn"><a class="plink" href="/u/{m.username}">{m.name}</a><span class="faint small"> @{m.username}</span>{#if !m.offers}<span class="faint small"> · no offers counted</span>{/if}</span>
+            <span class="bn"><a class="plink" href="/u/{m.username}">{m.name}</a><span class="faint small uname">@{m.username}</span>{#if !m.offers}<span class="faint small uname">· no offers counted</span>{/if}</span>
             <b class="num">{col[2](m)}</b>
           </li>
           {/if}
@@ -703,6 +703,11 @@
     font-weight: 800;
     color: var(--ink-3);
     font-size: 13px;
+  }
+  /* the gap between a name and its @username (a leading space inside a tag gets trimmed) */
+  .uname {
+    margin-left: 6px;
+    font-weight: 500;
   }
   .bn {
     flex: 1;
