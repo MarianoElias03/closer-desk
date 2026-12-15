@@ -100,7 +100,7 @@
     <h1>Bookings</h1>
     <p class="muted">Where this month's closing calls came from: the ones you set yourself, and the ones that booked in with you directly without you qualifying them.</p>
   </div>
-  <MonthSwitch month={data.month} base="/bookings" />
+  <MonthSwitch month={data.month} base="/reporting/bookings" />
 </header>
 
 {#if toReview.length || unmatched.length}

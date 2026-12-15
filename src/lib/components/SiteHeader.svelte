@@ -8,15 +8,15 @@
 
 <header class="site">
   <div class="in">
-    <a class="brand" href="/about" aria-label="Closer Desk">
+    <a class="brand" href="/" aria-label="Closer Desk">
       <span class="mark" aria-hidden="true"><i class="t-red"></i><i class="t-blue"></i><i class="t-yellow"></i><i class="t-green"></i></span>
       <span class="name">Closer Desk</span>
     </a>
     <nav aria-label="Site">
-      <a href="/about#features" class="hide-s">Features</a>
+      <a href="/#features" class="hide-s">Features</a>
       <a href="/docs" class:on={on('/docs')}>Docs</a>
       {#if signedIn}
-        <a class="btn primary small" href="/">Dashboard</a>
+        <a class="btn primary small" href="/dashboard">Dashboard</a>
       {:else}
         <a href="/login" class="hide-s">Sign in</a>
         <a class="btn primary small" href="/login?start=signup">Sign up</a>

@@ -16,7 +16,7 @@ startForms();
 // its own token) and signature images (random ids), so email previews can load them
 const OPEN = [
   /^\/(login|join|reset|terms|privacy)\/?$/,
-  // the public homepage and docs (and / itself, which sends signed-out visitors to the homepage)
+  // the public homepage (/) and docs; /about is the old address of the homepage
   /^\/$/,
   /^\/(about|docs)(\/.*)?$/,
   /^\/api\/auth\/(login|setup|status|join|signup|forgot|reset|google)$/,

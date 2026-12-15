@@ -33,7 +33,7 @@
     <h1>Dialling</h1>
     <p class="muted">Your dialling numbers by day. They add up from the outcomes you log on your leads and the dial pad on Today.</p>
   </div>
-  <MonthSwitch month={data.month} base="/sdr" />
+  <MonthSwitch month={data.month} base="/reporting/dialling" />
 </header>
 
 <section class="panel board">

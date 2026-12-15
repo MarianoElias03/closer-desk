@@ -80,7 +80,7 @@ object CallTracker {
             val call = app.directory.data.value?.calls?.firstOrNull { it.id == id } ?: return
             title = "${if (incoming) "Call with" else "You called"} ${call.prospect ?: "your booked prospect"}"
             text = "${call.offer}. Tap to open the call and log it."
-            intent = Intent(c, MainActivity::class.java).putExtra("path", "/closing?open=${android.net.Uri.encode(call.id)}#calls")
+            intent = Intent(c, MainActivity::class.java).putExtra("path", "/reporting/closing?open=${android.net.Uri.encode(call.id)}#calls")
                 .putExtra("offer", call.offerId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         val pi = PendingIntent.getActivity(c, match.hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)

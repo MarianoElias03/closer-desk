@@ -378,10 +378,10 @@ fun OfferScreen(id: Int, open: (Screen) -> Unit, back: () -> Unit, dial: (DirLea
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val tabs = buildList {
                         add("Leads" to "/leads")
-                        if ("sdr" in o.roles) add("Dialling" to "/sdr")
+                        if ("sdr" in o.roles) add("Dialling" to "/reporting/dialling")
                         if ("dm" in o.roles) add("DM Setting" to "/dm")
-                        if ("closing" in o.roles) add("Closing" to "/closing")
-                        add("Today" to "/")
+                        if ("closing" in o.roles) add("Closing" to "/reporting/closing")
+                        add("Today" to "/dashboard")
                     }
                     tabs.take(4).forEach { (label, path) ->
                         OutlinedButton(onClick = { open(Screen.Web(path, o.id, "$label · ${o.name}")) }, contentPadding = PaddingValues(horizontal = 10.dp), modifier = Modifier.weight(1f)) {

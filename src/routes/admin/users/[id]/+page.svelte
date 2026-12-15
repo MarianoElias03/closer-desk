@@ -39,7 +39,7 @@
     if (j) temp = j.password;
   }
   async function viewAs() {
-    if (await act('view-as')) location.href = '/';
+    if (await act('view-as')) location.href = '/dashboard';
   }
   async function sync() {
     const j = await act('sync');

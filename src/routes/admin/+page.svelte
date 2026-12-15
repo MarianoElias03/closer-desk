@@ -43,7 +43,7 @@
     if (await act('revoke-invite', { inviteId: id })) invalidateAll();
   }
   async function viewAs(u) {
-    if (await act('view-as', { userId: u.id })) location.href = '/';
+    if (await act('view-as', { userId: u.id })) location.href = '/dashboard';
   }
 </script>
 

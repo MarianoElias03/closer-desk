@@ -3,8 +3,6 @@ import { sdrDay, sdrRange, closeRange, dmRange, dmDay, dmLeads, callsRange, getS
 import { dayKey, dayStartIso, addDays, monthBounds } from '$lib/time.js';
 
 export function load({ locals }) {
-  // signed out: the homepage (signed in, / is your Today dashboard as always)
-  if (!locals.user) redirect(303, '/about');
   const o = locals.offer.id;
   const tz = getSettings().timezone;
   const today = dayKey(Date.now(), tz);

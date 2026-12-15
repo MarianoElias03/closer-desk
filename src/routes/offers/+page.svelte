@@ -65,7 +65,7 @@
     creating = false;
     draft = blank();
     await invalidateAll();
-    goto('/');
+    goto('/dashboard');
   }
 
   function startEdit(o) {

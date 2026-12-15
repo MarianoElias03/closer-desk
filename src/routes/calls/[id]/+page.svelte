@@ -121,7 +121,7 @@
 
 <svelte:head><title>{call.prospect} · Closer Desk</title></svelte:head>
 
-<p class="back"><a href="/closing#calls" onclick={(e) => history.length > 1 && (e.preventDefault(), history.back())}>Back</a></p>
+<p class="back"><a href="/reporting/closing#calls" onclick={(e) => history.length > 1 && (e.preventDefault(), history.back())}>Back</a></p>
 <header class="top">
   <span class="kind">{call.kind}</span>
   <h1>{call.prospect}{#if data.leadId}<button class="btn small leadbtn" onclick={() => openLead(data.leadId)}><Icon name="users" size={14} />Lead</button>{/if}</h1>

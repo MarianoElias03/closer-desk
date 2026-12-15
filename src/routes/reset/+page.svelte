@@ -17,7 +17,7 @@
       const r = await fetch('/api/auth/reset', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: data.token, password }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.message || 'That did not work. Try again.');
-      location.href = '/';
+      location.href = '/dashboard';
     } catch (e) {
       err = e.message;
       busy = false;

@@ -5,5 +5,5 @@ import { googleLoginOn, loginUrl } from '$lib/server/googleLogin.js';
 export function GET({ url, request }) {
   if (!googleLoginOn()) error(404, 'Google sign-in is not set up');
   const q = url.searchParams;
-  redirect(303, loginUrl({ next: q.get('next') || '/', team: q.get('team') || '', invite: q.get('invite') || '', device: q.get('device') || request.headers.get('user-agent') || '' }));
+  redirect(303, loginUrl({ next: q.get('next') || '/dashboard', team: q.get('team') || '', invite: q.get('invite') || '', device: q.get('device') || request.headers.get('user-agent') || '' }));
 }

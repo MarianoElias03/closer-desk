@@ -19,7 +19,7 @@
   // "Continue with Google": the server sends you to Google and back
   const googleHref = $derived(
     `/api/auth/google?${new URLSearchParams({
-      next: data.next || '/',
+      next: data.next || '/dashboard',
       ...(data.team?.token ? { team: data.team.token } : {}),
       ...(data.invite?.valid ? { invite: data.invite.token } : {})
     })}`
@@ -49,10 +49,10 @@
     try {
       if (mode === 'signin') {
         await post('/api/auth/login', { username, password });
-        go(data.next.startsWith('/') && !data.next.startsWith('//') ? data.next : '/');
+        go(data.next.startsWith('/') && !data.next.startsWith('//') ? data.next : '/dashboard');
       } else if (mode === 'setup') {
         await post('/api/auth/setup', { username, password });
-        go('/');
+        go('/dashboard');
       } else if (mode === 'signup') {
         await post('/api/auth/signup', { name, email, password, terms, invite: data.invite?.token, team: data.team?.token, turnstile: human });
         go(data.team ? `/verify?next=${encodeURIComponent('/teams')}` : '/verify');

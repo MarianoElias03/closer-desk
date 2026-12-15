@@ -4,8 +4,8 @@ import { turnstileSiteKey } from '$lib/server/authFlow.js';
 import { teamForInvite } from '$lib/server/teams.js';
 import { googleLoginOn } from '$lib/server/googleLogin.js';
 export function load({ locals, url }) {
-  const next = url.searchParams.get('next') || '/';
-  if (locals.user) redirect(303, next.startsWith('/') && !next.startsWith('//') ? next : '/');
+  const next = url.searchParams.get('next') || '/dashboard';
+  if (locals.user) redirect(303, next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard');
   const invite = url.searchParams.get('invite');
   // came from a team's invite link (/teams/join?t=...): they can make an account even if sign-up is closed
   let team = null;

@@ -14,7 +14,7 @@
 <div class="rv">
   <div class="top">
     {#if total != null}<span class="total t-{tone(total)}"><b>{total}</b>/10 overall</span>{/if}
-    <span class="faint small">Reviewed {relative(review.reviewedAt)}{review.reviewer ? ` by ${review.reviewer}` : ''}{#if flowLink} · <a href="/flow">Closer flow</a>{/if}</span>
+    <span class="faint small">Reviewed {relative(review.reviewedAt)}{review.reviewer ? ` by ${review.reviewer}` : ''}{#if flowLink} · <a href="/reporting/flow">Closer flow</a>{/if}</span>
   </div>
   {#if review.summary}<p class="sum">{review.summary}</p>{/if}
 

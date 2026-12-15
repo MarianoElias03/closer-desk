@@ -109,7 +109,7 @@ object CallOverlay {
             hide()
             val i = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (leadId != null) i.putExtra("path", "/leads/$leadId").putExtra("offer", offerId)
-            else if (m is Match.Call) i.putExtra("path", "/closing?open=${android.net.Uri.encode(m.call.id)}#calls").putExtra("offer", offerId)
+            else if (m is Match.Call) i.putExtra("path", "/reporting/closing?open=${android.net.Uri.encode(m.call.id)}#calls").putExtra("offer", offerId)
             ctx.startActivity(i)
         })
         card.addView(row)

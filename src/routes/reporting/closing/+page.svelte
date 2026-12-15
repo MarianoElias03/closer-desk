@@ -48,7 +48,7 @@
     <h1>Closing</h1>
     <p class="muted">Your closing numbers and every sales call. Log an outcome on a call and that day's numbers update on their own.</p>
   </div>
-  <MonthSwitch month={data.month} base="/closing" />
+  <MonthSwitch month={data.month} base="/reporting/closing" />
 </header>
 
 <section class="panel board">

@@ -371,7 +371,7 @@ export function setAlertEmail(email) {
 }
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const linkFor = (a) => (a.call ? `${appUrl()}/calls/${encodeURIComponent(a.call.id)}` : `${appUrl()}/bookings#forms`);
+const linkFor = (a) => (a.call ? `${appUrl()}/calls/${encodeURIComponent(a.call.id)}` : `${appUrl()}/reporting/bookings#forms`);
 
 function message(a) {
   const who = a.name || a.call?.prospect || a.email || 'Someone';
@@ -380,7 +380,7 @@ function message(a) {
   return {
     title: `Form in: ${who}${tag ? ` · ${tag}` : ''}`,
     body: [a.tagWhy, when].filter(Boolean).join(' · '),
-    url: linkFor(a).replace(appUrl(), '') || '/bookings',
+    url: linkFor(a).replace(appUrl(), '') || '/reporting/bookings',
     tag: `form-${a.id}`
   };
 }

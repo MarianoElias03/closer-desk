@@ -40,7 +40,7 @@ export function loginUrl({ next = '/', team = '', invite = '', device = '' } = {
   const state = randomBytes(16).toString('hex');
   const now = Date.now();
   for (const [k, v] of states) if (now - v.at > 15 * 60_000) states.delete(k);
-  states.set(state, { at: now, next: next.startsWith('/') && !next.startsWith('//') ? next : '/', team, invite, device: String(device).slice(0, 80) });
+  states.set(state, { at: now, next: next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard', team, invite, device: String(device).slice(0, 80) });
   const u = new URL(AUTH_URL());
   u.search = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID,
