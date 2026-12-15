@@ -7,6 +7,7 @@
   import CallPicker from '$lib/components/CallPicker.svelte';
   import LeadPanel from '$lib/components/LeadPanel.svelte';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+  import Avatar from '$lib/components/Avatar.svelte';
   import { toast } from '$lib/toast.svelte.js';
   import { relative } from '$lib/fmt.js';
   import OfferSwitcher from '$lib/components/OfferSwitcher.svelte';
@@ -126,7 +127,7 @@
 <svelte:window onfocus={checkOffer} />
 <svelte:document onvisibilitychange={checkOffer} />
 
-{#if /^\/(login|verify|reset|terms|privacy|join)\/?$/.test(page.url.pathname) || !data.offer}
+{#if /^\/(login|verify|reset|terms|privacy|join|about|docs)(\/.*)?$/.test(page.url.pathname) || !data.offer}
   {@render children()}
 {:else}
 <div class="shell">
@@ -153,6 +154,13 @@
         <small>{data.lastSync ? `Last ${relative(data.lastSync.at)}` : 'Not synced yet'}</small>
       </span>
     </button>
+    {#if data.user?.profile}
+      <!-- you, in the bottom-left corner: opens Edit profile -->
+      <a class="me" href="/profile" class:active={page.url.pathname === '/profile'} title="Edit profile">
+        <Avatar profile={data.user.profile} size={34} />
+        <span class="mn"><strong>{data.user.profile.name || data.user.profile.username}</strong><small>Edit profile</small></span>
+      </a>
+    {/if}
   </aside>
 
   <main class:loading={!!navigating.to}>
@@ -278,6 +286,35 @@
     border-radius: 0 4px 4px 0;
     background: var(--blue);
   }
+  /* you, in the bottom-left corner */
+  .me {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 10px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .me:hover,
+  .me.active {
+    background: var(--iron-soft);
+  }
+  .mn {
+    display: grid;
+    min-width: 0;
+  }
+  .mn strong {
+    font-size: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mn small {
+    font-size: 12px;
+    color: var(--ink-3);
+  }
   /* the tabs across the top of the reporting pages */
   .rtabs {
     display: flex;
@@ -380,6 +417,7 @@
       border-top: 1px solid var(--line-2);
     }
     .brand,
+    .me,
     .sync,
     .timer,
     .offer {

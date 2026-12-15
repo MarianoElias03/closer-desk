@@ -1,4 +1,5 @@
 <script>
+  import Avatar from '$lib/components/Avatar.svelte';
   import ApiAccess from '$lib/components/ApiAccess.svelte';
   import { page } from '$app/state';
   import { invalidateAll } from '$app/navigation';
@@ -48,6 +49,12 @@
   <h1>Settings</h1>
 </header>
 
+<!-- your profile (on a phone the sidebar's corner isn't there, so it's here too) -->
+<a class="panel autolink" href="/profile">
+  <Avatar profile={page.data.user?.profile} size={36} />
+  <span class="at"><strong>{page.data.user?.profile?.name || page.data.user?.profile?.username}</strong><span class="muted">Edit your profile: photo or icon, name and bio</span></span>
+  <Icon name="right" size={16} />
+</a>
 <!-- Automations isn't in the phone's bottom bar, so it's here too -->
 <a class="panel autolink" href="/automations">
   <span class="ai"><Icon name="bolt" size={18} /></span>

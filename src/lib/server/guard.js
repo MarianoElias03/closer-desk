@@ -26,6 +26,8 @@ export const CHECKS = {
   '/api/calls/[id]/share': (p) => call(p.id),
   '/api/calls/[id]/notes': (p) => call(p.id),
   '/api/calls/[id]/guest-reviews': (p) => call(p.id),
+  // profile photos: any signed-in account can see anyone's (they show beside names, e.g. in teams)
+  '/api/avatars/[id]': (p) => /^\d+$/.test(p.id),
   '/api/calls/[id]/teams': (p) => call(p.id),
   '/api/calls/[id]/related': (p) => call(p.id),
   '/calls/[id]': (p) => call(p.id),

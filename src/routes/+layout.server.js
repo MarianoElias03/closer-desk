@@ -2,11 +2,12 @@ import { lastSync, connections } from '$lib/server/sync.js';
 import { getSettings, listOffers, closeReasonsUsed, isOwner } from '$lib/server/db.js';
 import { dayKey } from '$lib/time.js';
 import { formForOffer, newAnswerCount } from '$lib/server/forms.js';
+import { profileOf } from '$lib/server/profile.js';
 export function load({ locals }) {
   // signed out (the sign-in and invite pages): nothing about anyone's data
   if (!locals.user) return { user: null, offer: null, offers: [], connections: {}, lastSync: null, closeReasons: {}, preForm: null, formsNew: 0, ownerName: '' };
   const s = getSettings();
-  return { ownerName: (isOwner() ? process.env.OWNER_NAME : '') || locals.user?.viewAs?.username || locals.user?.name || '', tz: s.timezone, today: dayKey(Date.now(), s.timezone), lastSync: lastSync(), connections: connections(), offer: locals.offer, offers: listOffers(), user: locals.user ? { username: locals.user.username, name: locals.user.name, email: locals.user.email, pendingEmail: locals.user.pendingEmail, isAdmin: locals.user.isAdmin, viewAs: locals.user.viewAs } : null, closeReasons: locals.offer ? closeReasonsUsed(locals.offer.id) : {},
+  return { ownerName: (isOwner() ? process.env.OWNER_NAME : '') || locals.user?.viewAs?.username || locals.user?.name || '', tz: s.timezone, today: dayKey(Date.now(), s.timezone), lastSync: lastSync(), connections: connections(), offer: locals.offer, offers: listOffers(), user: locals.user ? { username: locals.user.username, name: locals.user.name, email: locals.user.email, pendingEmail: locals.user.pendingEmail, isAdmin: locals.user.isAdmin, viewAs: locals.user.viewAs, profile: profileOf(locals.user.id) } : null, closeReasons: locals.offer ? closeReasonsUsed(locals.offer.id) : {},
     // the pre-call form for this offer (for "Copy form link") and how many answers wait for review
     preForm: (() => {
       const f = locals.offer && formForOffer(locals.offer.id);
