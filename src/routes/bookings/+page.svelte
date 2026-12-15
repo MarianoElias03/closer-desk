@@ -116,7 +116,7 @@
             <div class="ih">
               <strong>{a.call.prospect}</strong>
               <span class="faint small">Call {when(a.call.start)}</span>
-              <a class="btn small" href="/calls/{encodeURIComponent(a.call.id)}" onclick={(e) => (e.preventDefault(), openCall(a.call))}>Open call</a>
+              <a class="btn small" href="/calls/{encodeURIComponent(a.call.id)}">Open call</a>
             </div>
             <FormAnswers form={a} open={false} />
           </li>
