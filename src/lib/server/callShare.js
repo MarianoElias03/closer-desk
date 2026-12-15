@@ -4,6 +4,7 @@ import { listFiles, getFile } from './callFiles.js';
 import { pushAll } from './push.js';
 import { clean as cleanReview, getFlow } from './reviews.js';
 import { PHASES } from '../closerFlow.js';
+import { ensureFeedbackCols, notifyReview } from './feedback.js';
 
 /**
  * Sharing a call outside your own account, and notes on its recordings.
@@ -67,6 +68,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS guest_reviews (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS guest_reviews_call ON guest_reviews(call_id);`);
+ensureFeedbackCols();
 
 const now = () => new Date().toISOString();
 const isMember = (teamId, userId) => !!db.prepare('SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?').get(Number(teamId), Number(userId));
@@ -234,6 +236,7 @@ export function addGuestReview(token, b) {
     .prepare('INSERT INTO guest_reviews(call_id, file_id, name, scores, notes, summary, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)')
     .run(s.call_id, s.file_id ?? null, name, JSON.stringify(c.scores), JSON.stringify(c.notes), c.summary, now()).lastInsertRowid;
   const r = reviewShape(db.prepare('SELECT * FROM guest_reviews WHERE id = ?').get(id));
+  notifyReview(s.call_id, name, 'reviewed');
   asUser(s.user_id, () => pushAll({ title: `${name} reviewed your call`, body: c.summary ? c.summary.slice(0, 140) : `Scored ${scored.length} part${scored.length === 1 ? '' : 's'} of the call`, url: `/calls/${encodeURIComponent(s.call_id)}`, tag: `review-${s.call_id}` })).catch(() => {});
   return r;
 }
@@ -249,6 +252,7 @@ export function addGuestNote(token, b) {
   if (s.file_id != null && b.fileId != null && Number(b.fileId) !== s.file_id) throw new Error('That recording is not on this link');
   const n = addNote({ callId: s.call_id, userId: 0, fileId, teamId: null, at: b.at, text: b.text, guestName: name });
   const at = n.at == null ? '' : ` at ${Math.floor(n.at / 60)}:${String(Math.floor(n.at % 60)).padStart(2, '0')}`;
+  notifyReview(s.call_id, name);
   asUser(s.user_id, () => pushAll({ title: `${name} left a note${at}`, body: `On your shared call: ${n.text.slice(0, 140)}`, url: `/calls/${encodeURIComponent(s.call_id)}`, tag: `note-${s.call_id}` })).catch(() => {});
   return n;
 }
@@ -348,6 +352,7 @@ export function addTeamNote(teamId, callId, userId, b) {
   if (Number(userId) !== r.user_id) {
     const team = db.prepare('SELECT name FROM teams WHERE id = ?').get(Number(teamId))?.name || 'your team';
     const at = n.at == null ? '' : ` at ${Math.floor(n.at / 60)}:${String(Math.floor(n.at % 60)).padStart(2, '0')}`;
+    notifyReview(callId, n.author || 'A teammate');
     asUser(r.user_id, () => pushAll({ title: `${n.author} left feedback${at}`, body: `${team}: ${n.text.slice(0, 140)}`, url: `/calls/${encodeURIComponent(callId)}`, tag: `note-${callId}` })).catch(() => {});
   }
   return n;

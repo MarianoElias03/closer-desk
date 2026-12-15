@@ -9,6 +9,12 @@
   import FormSettings from '$lib/components/FormSettings.svelte';
   import { toast } from '$lib/toast.svelte.js';
   import { relative } from '$lib/fmt.js';
+  async function saveNotify(patch) {
+    const r = await fetch('/api/settings/notify', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) }).catch(() => null);
+    if (r?.ok) toast('Saved');
+    else toast('That did not save. Try again.', 'error');
+    await invalidateAll();
+  }
 
   let { data } = $props();
   let syncing = $state(false);
@@ -73,6 +79,22 @@
   <AccountCard username={data.user?.username} email={data.user?.email} pendingEmail={data.user?.pendingEmail} />
 
   <MeetingSettings />
+
+  <section class="panel">
+    <h2>Call reviews</h2>
+    <label class="nrow">
+      <input type="checkbox" checked={data.notify.reviewEmail} onchange={(e) => saveNotify({ reviewEmail: e.currentTarget.checked })} />
+      <span>
+        <b>Email me when someone reviews my call</b>
+        <small class="faint">A teammate or someone with a share link leaves notes or a review. The email says who, not what they wrote. At most one an hour per call.</small>
+      </span>
+    </label>
+    {#if !data.user?.email}
+      <p class="faint">Add an email under Account to get these.</p>
+    {:else if !data.notify.verified || !data.notify.mailOn}
+      <p class="faint">{data.notify.mailOn ? 'Confirm your email under Account to get these.' : "This server can't send email yet, so these are switched off for now."}</p>
+    {/if}
+  </section>
 
   <FormSettings forms={data.forms} />
 
@@ -160,6 +182,19 @@
 </div>
 
 <style>
+  .nrow {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    cursor: pointer;
+  }
+  .nrow input {
+    margin-top: 3px;
+  }
+  .nrow span {
+    display: grid;
+    gap: 2px;
+  }
   .autolink {
     display: flex;
     align-items: center;

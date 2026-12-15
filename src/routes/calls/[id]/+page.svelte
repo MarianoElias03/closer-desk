@@ -103,6 +103,20 @@
   // which recording this page shows, and every call with this person (one row per recording)
   const rec = $derived(Math.max(1, Number(page.url.searchParams.get('r')) || 1));
   const entries = $derived(callEntries(data.related || []));
+  // feedback from someone else: acknowledging clears the Reporting bubble for this call
+  let acking = $state(false);
+  async function ackFeedback() {
+    acking = true;
+    try {
+      const r = await fetch('/api/feedback', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ callId: call.id }) });
+      if (!r.ok) throw new Error('Could not save that');
+      await invalidateAll();
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      acking = false;
+    }
+  }
 </script>
 
 <svelte:head><title>{call.prospect} · Closer Desk</title></svelte:head>
@@ -116,6 +130,14 @@
     {#if outcome && call.outcome !== 'pending'}<span class="chip t-{outcome.tone}">{outcome.label}{call.subOutcome ? `: ${call.subOutcome}` : ''}</span>{/if}
   </p>
 </header>
+
+{#if data.feedback}
+  <div class="fbnew" role="status">
+    <Icon name="chat" size={16} />
+    <span><b>{data.feedback.who.join(', ')}</b> left {data.feedback.fresh} new {data.feedback.fresh === 1 ? 'note or review' : 'notes and reviews'} on this call.</span>
+    <button class="btn small" disabled={acking} onclick={ackFeedback}>Acknowledge</button>
+  </div>
+{/if}
 
 <div class="cols">
   <div class="main">
@@ -229,6 +251,21 @@
 </div>
 
 <style>
+  .fbnew {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin: 0 0 14px;
+    padding: 10px 14px;
+    border-radius: var(--r-ctl);
+    background: var(--blue-soft);
+    color: var(--ink);
+  }
+  .fbnew span {
+    flex: 1;
+    min-width: 200px;
+  }
   .back {
     margin: 0 0 6px;
     font-size: 14px;

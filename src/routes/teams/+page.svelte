@@ -3,8 +3,18 @@
   import Icon from '$lib/components/Icon.svelte';
   import { toast } from '$lib/toast.svelte.js';
 
+  import { page } from '$app/state';
   let { data } = $props();
   let name = $state('');
+  // an organisation: a team with one of your offers that each member gets their own copy of
+  let orgName = $state('');
+  const myOffers = $derived((page.data.offers || []).filter((o) => !o.archived && !o.orgTeamId));
+  let orgOffer = $state(null);
+  async function createOrg(e) {
+    e.preventDefault();
+    const j = await post({ action: 'create-org', name: orgName, offerId: orgOffer ?? myOffers[0]?.id });
+    if (j) goto(`/teams/${j.id}`);
+  }
   let link = $state('');
   let busy = $state(false);
 
@@ -48,8 +58,8 @@
     <ul class="teams">
       {#each data.teams as t (t.id)}
         <li>
-          <a href="/teams/{t.id}"><Icon name="trophy" size={18} /><b>{t.name}</b></a>
-          <span class="faint small">{t.members} closer{t.members === 1 ? '' : 's'} · {t.role}</span>
+          <a href="/teams/{t.id}"><Icon name={t.org ? 'layers' : 'trophy'} size={18} /><b>{t.name}</b>{#if page.data.teamsNewBy?.[t.id]}<span class="nb">{page.data.teamsNewBy[t.id]} new</span>{/if}</a>
+          <span class="faint small">{t.org ? 'Organisation · ' : ''}{t.members}{t.max_members ? ` of ${t.max_members}` : ''} closer{t.members === 1 ? '' : 's'} · {t.role}</span>
         </li>
       {/each}
     </ul>
@@ -66,6 +76,23 @@
     </form>
   </section>
   <section class="panel">
+    <h2>Create an organisation</h2>
+    <p class="faint">A team built around one of your offers. Everyone who joins gets their own copy of it, with your packages, keywords, pre-call box and scoring, which only you and your admins can change. Their numbers on it count for the organisation; their leads and calls stay their own.</p>
+    {#if myOffers.length}
+      <form onsubmit={createOrg}>
+        <label class="field">Organisation name<input bind:value={orgName} maxlength="60" placeholder="e.g. Simchat closers" required /></label>
+        {#if myOffers.length}
+          <label class="field">The offer
+            <select bind:value={orgOffer}>{#each myOffers as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select>
+          </label>
+        {:else}
+          <p class="faint">Each of your active offers is already in an organisation. <a href="/offers">Add an offer</a> to start another.</p>
+        {/if}
+        <button class="btn primary" disabled={busy || !myOffers.length}><Icon name="plus" size={16} />Create organisation</button>
+      </form>
+    {:else}<p class="faint small">You need an active offer that isn't already in an organisation.</p>{/if}
+  </section>
+  <section class="panel">
     <h2>Join a team</h2>
     <p class="faint">Paste the invite link someone in the team sent you.</p>
     <form onsubmit={join}>
@@ -76,6 +103,15 @@
 </div>
 
 <style>
+  .nb {
+    margin-left: 8px;
+    font-size: 11.5px;
+    font-weight: 800;
+    padding: 1px 8px;
+    border-radius: 99px;
+    background: var(--blue);
+    color: #fff;
+  }
   .top {
     margin-bottom: 18px;
   }

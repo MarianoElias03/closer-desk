@@ -40,10 +40,18 @@
     { href: '/closing', label: 'Closing', icon: 'handshake', role: 'closing' },
     { href: '/bookings', label: 'Bookings', icon: 'split', role: 'closing' },
     { href: '/flow', label: 'Closer flow', icon: 'layers', role: 'closing' },
+    // calls someone else reviewed (always there once there's feedback, whatever the offer's roles)
+    { href: '/feedback', label: 'Feedback', icon: 'chat', role: 'closing', feedback: true },
     // the app-wide numbers, for admin accounts only
     { href: '/admin', label: 'Admin', icon: 'shield', admin: true }
   ];
-  const reports = $derived(REPORTS.filter((r) => (r.admin ? isAdmin : data.offer?.roles.includes(r.role))));
+  const reports = $derived(REPORTS.filter((r) => (r.admin ? isAdmin : data.offer?.roles.includes(r.role) || (r.feedback && (data.feedbackNew || page.url.pathname.startsWith('/feedback'))))));
+  // the Reporting bubble: pre-call forms to look at (where Bookings shows) plus calls with new feedback
+  const formsShown = $derived(reports.some((r) => r.href === '/bookings') ? data.formsNew || 0 : 0);
+  const reportsNew = $derived(formsShown + (data.feedbackNew || 0));
+  const reportsNewTitle = $derived(
+    [formsShown && `${formsShown} pre-call form${formsShown === 1 ? '' : 's'} to review`, data.feedbackNew && `${data.feedbackNew} call${data.feedbackNew === 1 ? '' : 's'} with new feedback`].filter(Boolean).join(', ')
+  );
   const inReports = $derived(reports.some((r) => page.url.pathname.startsWith(r.href)));
   // on a phone the report tabs scroll sideways: keep the one you're on in view
   $effect(() => {
@@ -84,6 +92,8 @@
   function hrefFor(n) {
     // Reporting opens the report you last had open (else the first this offer has)
     if (n.href === '/reporting') {
+      // new feedback on your calls: straight to it
+      if (data.feedbackNew && !inReports) return '/feedback';
       let saved = lastIn[navKey('/reporting')];
       if (!saved) {
         try {
@@ -154,7 +164,8 @@
         <a href={hrefFor(n)} class:active={active(n.href)} class:desk={n.desktop} aria-current={active(n.href) ? 'page' : undefined}>
           <Icon name={n.icon} size={19} />
           <span class="lbl">{n.label}</span>{#if n.short}<span class="lbl-s">{n.short}</span>{/if}
-          {#if n.href === '/reporting' && reports.some((r) => r.href === '/bookings') && data.formsNew}<span class="nbadge" title="{data.formsNew} pre-call form{data.formsNew === 1 ? '' : 's'} to review">{data.formsNew}</span>{/if}
+          {#if n.href === '/teams' && data.teamsNew}<span class="nbadge" title="{data.teamsNew} new on your teams' timelines">{data.teamsNew}</span>{/if}
+          {#if n.href === '/reporting' && reportsNew}<span class="nbadge" title={reportsNewTitle}>{reportsNew}</span>{/if}
         </a>
       {/each}
     </nav>
@@ -188,7 +199,7 @@
       <div class="rtabs" role="navigation" aria-label="Reporting">
         {#each reports as r}
           <a href={r.href === '/bookings' || page.url.pathname.startsWith(r.href) ? r.href : (lastIn[navKey(r.href)] ?? r.href)} class:on={page.url.pathname.startsWith(r.href)} aria-current={page.url.pathname.startsWith(r.href) ? 'page' : undefined}>
-            <Icon name={r.icon} size={15} />{r.label}{#if r.href === '/bookings' && data.formsNew}<span class="nbadge">{data.formsNew}</span>{/if}
+            <Icon name={r.icon} size={15} />{r.label}{#if r.href === '/bookings' && data.formsNew}<span class="nbadge">{data.formsNew}</span>{/if}{#if r.href === '/feedback' && data.feedbackNew}<span class="nbadge">{data.feedbackNew}</span>{/if}
           </a>
         {/each}
       </div>

@@ -1,4 +1,4 @@
-import { db, getSettings, setSetting, logActivity, asOwnerOf } from './db.js';
+import { db, getSettings, setSetting, logActivity, asOwnerOf, orgOf, orgCopies } from './db.js';
 
 /**
  * Prospect score out of 5, built from categories (Website, Google reviews, ...). Each category is
@@ -249,7 +249,15 @@ export function saveCategories(offerId, { categories }) {
     cats.push({ name, weight: Number.isFinite(weight) ? weight : 1, criteria });
   }
   const sc = { max: MAX, categories: cats };
+  // an organisation's offer: its owner or admins set the scoring, and it reaches every member's copy
+  const org = orgOf(offerId);
+  if (org && !org.canEdit) throw new Error(`${org.name} sets this offer's scoring. Ask its owner or an admin to change it.`);
   saveScoring(offerId, sc);
+  if (org) {
+    const val = JSON.stringify({ v: 2, categories: sc.categories });
+    const put = db.prepare('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+    for (const c of orgCopies(org.id, offerId)) put.run(`u:${c.user_id}:${key(c.id)}`, val);
+  }
   return { ...sc, changed: rescore(offerId, sc, 'after the scoring was changed', renames) };
 }
 

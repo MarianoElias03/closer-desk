@@ -1,25 +1,34 @@
 <script>
+  // A team: its timeline (posts with likes and comments, and calls up for review) in the middle, with the
+  // leaderboard, the closers and the settings beside it. A new member picks which offers count first.
   import { ask } from '$lib/confirm.svelte.js';
   import { goto, invalidateAll } from '$app/navigation';
   import Icon from '$lib/components/Icon.svelte';
+  import Avatar from '$lib/components/Avatar.svelte';
   import { money, pct, relative } from '$lib/fmt.js';
   import { CALL_OUTCOMES } from '$lib/stats.js';
   import { toast } from '$lib/toast.svelte.js';
 
   let { data } = $props();
-  const manager = $derived(['owner', 'admin'].includes(data.myRole));
+  const s = $derived(data.settings);
+  const manager = $derived(!!s?.canManage);
   const owner = $derived(data.myRole === 'owner');
   let link = $state('');
   let busy = $state(false);
   let picked = $state(data.myOffers.filter((o) => o.counted).map((o) => o.id));
   let newName = $state(data.team.name);
+  let maxMembers = $state(data.settings?.maxMembers ?? '');
+  let post = $state('');
+  let comment = $state({}); // post id -> draft
+  let openComments = $state([]); // post ids with comments open
   $effect(() => {
     picked = data.myOffers.filter((o) => o.counted).map((o) => o.id);
   });
+  const fresh = $derived(data.feed.filter((x) => x.isNew).length);
 
   const PERIODS = [
-    ['week', 'This week'],
-    ['month', 'This month'],
+    ['week', 'Week'],
+    ['month', 'Month'],
     ['last-month', 'Last month'],
     ['all', 'All time']
   ];
@@ -32,17 +41,15 @@
     ['dials', 'Dials', (m) => m.dials],
     ['booked', 'Booked', (m) => m.booked]
   ];
-  const ranked = $derived(
-    [...data.members].sort((a, b) => (b[data.sort] ?? -1) - (a[data.sort] ?? -1) || b.cash - a.cash || a.name.localeCompare(b.name))
-  );
-  const leader = $derived(ranked[0] && (ranked[0][data.sort] || 0) > 0 ? ranked[0] : null);
-  const url = (p, s) => `?p=${p}&s=${s}`;
+  const col = $derived(COLS.find((c) => c[0] === data.sort) || COLS[0]);
+  const ranked = $derived([...data.members].sort((a, b) => (b[data.sort] ?? -1) - (a[data.sort] ?? -1) || b.cash - a.cash || a.name.localeCompare(b.name)));
+  const url = (p, so) => `?p=${p}&s=${so}`;
 
-  async function act(action, extra = {}, confirmText) {
-    if (confirmText && !(await ask(confirmText, { yes: 'Yes' }))) return null;
+  async function call(path, action, extra = {}, confirmText, yes = 'Yes') {
+    if (confirmText && !(await ask(confirmText, { yes }))) return null;
     busy = true;
     try {
-      const r = await fetch(`/api/teams/${data.team.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, ...extra }) });
+      const r = await fetch(`/api/teams/${data.team.id}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, ...extra }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.message || 'That did not work');
       return j;
@@ -53,6 +60,9 @@
       busy = false;
     }
   }
+  const act = (action, extra, confirmText, yes) => call('', action, extra, confirmText, yes);
+  const feed = (action, extra, confirmText) => call('/feed', action, extra, confirmText, 'Yes, delete');
+
   async function invite() {
     const j = await act('invite', {}, link ? 'Make a new link? The old one stops working.' : null);
     if (!j) return;
@@ -63,137 +73,203 @@
     } catch {}
   }
   async function saveOffers() {
-    if (await act('offers', { offerIds: picked })) {
-      toast('Saved');
-      invalidateAll();
-    }
+    if (await act('offers', { offerIds: picked })) (toast('Saved'), invalidateAll());
   }
   const toggle = (id) => (picked = picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
   async function leave() {
-    if (await act('leave', {}, owner ? `Leave ${data.team.name}? Someone else becomes the owner (or the team is deleted if you're the last one).` : `Leave ${data.team.name}?`)) goto('/teams');
+    if (await act('leave', {}, owner ? `Leave ${data.team.name}? Someone else becomes the owner (or the team is deleted if you're the last one).` : `Leave ${data.team.name}?`, 'Yes, leave')) goto('/teams');
   }
   async function del() {
-    if (await act('delete', {}, `Delete ${data.team.name} for everyone? Nobody's own data is touched.`)) goto('/teams');
+    if (await act('delete', {}, `Delete ${data.team.name} for everyone? Nobody's own data is touched.`, 'Yes, delete')) goto('/teams');
   }
+  async function share(e) {
+    e.preventDefault();
+    if (!post.trim()) return;
+    if (await feed('post', { text: post })) ((post = ''), invalidateAll());
+  }
+  async function like(p) {
+    if (await feed('like', { postId: p.id })) invalidateAll();
+  }
+  async function reply(e, p) {
+    e.preventDefault();
+    if (!comment[p.id]?.trim()) return;
+    if (await feed('comment', { postId: p.id, text: comment[p.id] })) ((comment[p.id] = ''), invalidateAll());
+  }
+  async function seen() {
+    if (await feed('seen')) (toast('All caught up'), invalidateAll());
+  }
+  const showComments = (p) => (openComments = openComments.includes(p.id) ? openComments.filter((x) => x !== p.id) : [...openComments, p.id]);
+  const when = (iso) => new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
 </script>
 
 <svelte:head><title>{data.team.name} · Closer Desk</title></svelte:head>
 
 <p class="back"><a href="/teams">Teams</a></p>
 <header class="top">
-  <h1>{data.team.name}</h1>
-  <p class="muted">{data.members.length} closer{data.members.length === 1 ? '' : 's'} · you're {data.myRole === 'member' ? 'a member' : `the ${data.myRole}`}</p>
+  <div>
+    <h1>{data.team.name}</h1>
+    <p class="muted">
+      {#if s?.org}<span class="chip org">Organisation · {s.org.offerName}</span>{/if}
+      {data.members.length}{s?.maxMembers ? ` of ${s.maxMembers}` : ''} closer{data.members.length === 1 ? '' : 's'} · you're {data.myRole === 'member' ? 'a member' : `the ${data.myRole}`}
+    </p>
+  </div>
+  {#if fresh}<button class="btn small" onclick={seen} disabled={busy}><Icon name="check" size={14} />Acknowledge all ({fresh} new)</button>{/if}
 </header>
 
-<section class="panel">
-  <div class="head">
-    <h2>Leaderboard</h2>
-    <nav class="periods" aria-label="Period">
-      {#each PERIODS as [k, label]}<a href={url(k, data.sort)} class:on={data.period === k}>{label}</a>{/each}
-    </nav>
-  </div>
-  {#if leader}
-    <p class="lead"><Icon name="trophy" size={18} /> <b>{leader.name}</b> leads on {COLS.find((c) => c[0] === data.sort)[1].toLowerCase()}: {COLS.find((c) => c[0] === data.sort)[2](leader)}</p>
-  {/if}
-  <div class="tablewrap">
-    <table>
-      <thead>
-        <tr>
-          <th class="rank">#</th>
-          <th>Closer</th>
-          {#each COLS as [k, label]}
-            <th class="num"><a href={url(data.period, k)} class:on={data.sort === k} title="Rank by {label.toLowerCase()}">{label}</a></th>
-          {/each}
-        </tr>
-      </thead>
-      <tbody>
-        {#each ranked as m, i (m.id)}
-          <tr class:mine={m.id === data.me}>
-            <td class="rank">{i + 1}</td>
-            <td class="who"><b>{m.name}</b>{#if m.id === data.me}<span class="faint small">(you)</span>{/if}{#if !m.offers}<span class="faint small">No offers counted yet</span>{/if}</td>
-            {#each COLS as [k, , show]}<td class="num" class:sorted={data.sort === k}>{show(m)}</td>{/each}
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </div>
-  <p class="faint small note">Numbers come from each closer's Closing and Dialling stats on the offers they count for this team. Close rate is closes out of calls that showed.</p>
-</section>
-
-<section class="panel">
-  <h2>Calls for review</h2>
-  {#if data.reviews.length}
-    <ul class="reviews">
-      {#each data.reviews as r (r.callId)}
-        {@const o = CALL_OUTCOMES.find((x) => x.key === r.outcome)}
-        <li>
-          <a href="/teams/{data.team.id}/calls/{encodeURIComponent(r.callId)}">
-            <span class="rt"><b>{r.closer}</b> · {r.prospect}, {new Date(r.start).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}{#if o && r.outcome !== 'pending'} · {o.label}{/if}</span>
-            {#if r.ask}<span class="rask">“{r.ask}”</span>{/if}
-            <span class="faint small">{r.notes ? `${r.notes} note${r.notes === 1 ? '' : 's'}, last ${relative(r.lastNote)}` : 'No notes yet'} · up {relative(r.nominatedAt)}</span>
-          </a>
-        </li>
-      {/each}
-    </ul>
-  {:else}
-    <p class="faint">No calls up for review yet. Open one of your calls and press <b>Put up for review</b> under Team review; everyone here can listen and leave notes at moments in it.</p>
-  {/if}
-</section>
-
-<section class="panel">
-  <h2>Your offers in this team</h2>
-  <p class="faint">Pick the offers whose numbers count on this leaderboard. Only totals are shared, never your leads or calls (except calls you put up for review).</p>
-  {#if data.myOffers.length}
+{#if s && !s.setupDone && data.myOffers.length}
+  <!-- the first time in a team: which offers count for it -->
+  <section class="panel setup">
+    <h2>Welcome to {data.team.name}</h2>
+    <p>Pick which of your offers count for this team. Only their totals show on the leaderboard (calls, closes, cash, dials), never your leads or calls. You can change this later under Advanced.</p>
     <ul class="offers">
       {#each data.myOffers as o (o.id)}
-        <li><label><input type="checkbox" checked={picked.includes(o.id)} onchange={() => toggle(o.id)} /> {o.name}{o.archived ? ' (archived)' : ''}</label></li>
+        <li><label><input type="checkbox" checked={picked.includes(o.id) || o.org} disabled={o.org} onchange={() => toggle(o.id)} /> {o.name}{#if o.org}<span class="faint small"> (this organisation's offer, always counts)</span>{/if}</label></li>
       {/each}
     </ul>
-    <button class="btn small primary" disabled={busy} onclick={saveOffers}>Save</button>
-  {:else}<p class="faint">You have no offers yet.</p>{/if}
-</section>
+    <button class="btn small primary" disabled={busy} onclick={saveOffers}>Save and continue</button>
+  </section>
+{/if}
 
-<section class="panel">
-  <h2>Closers</h2>
-  {#if manager}
-    <div class="invite">
-      <button class="btn primary small" disabled={busy} onclick={invite}><Icon name="link" size={14} />{link ? 'New invite link' : 'Invite link'}</button>
-      {#if data.team.invite_expires}<button class="btn small ghost" disabled={busy} onclick={async () => (await act('stop-invite')) && ((link = ''), invalidateAll())}>Turn off the link</button>{/if}
-      <span class="faint small">{data.team.invite_expires ? `A link is active until ${new Date(data.team.invite_expires).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}.` : 'No invite link is active.'} Anyone with it can join, and make an account if they need one.</span>
-    </div>
-    {#if link}<p class="linkbox"><code>{link}</code><button class="btn small" onclick={() => navigator.clipboard.writeText(link).then(() => toast('Copied'))}>Copy</button></p>{/if}
-  {/if}
-  <ul class="members">
-    {#each data.members as m (m.id)}
-      <li>
-        <span><b>{m.name}</b> <span class="faint small">{m.role}</span></span>
-        {#if m.id !== data.me && m.role !== 'owner'}
-          <span class="acts">
-            {#if owner}
-              {#if m.role === 'admin'}<button class="btn small ghost" disabled={busy} onclick={async () => (await act('role', { userId: m.id, role: 'member' })) && invalidateAll()}>Make member</button>
-              {:else}<button class="btn small ghost" disabled={busy} onclick={async () => (await act('role', { userId: m.id, role: 'admin' })) && invalidateAll()}>Make admin</button>{/if}
-            {/if}
-            {#if manager && (owner || m.role === 'member')}<button class="btn small ghost" disabled={busy} onclick={async () => (await act('remove', { userId: m.id }, `Remove ${m.name} from the team?`)) && invalidateAll()}>Remove</button>{/if}
-          </span>
-        {/if}
-      </li>
-    {/each}
-  </ul>
-</section>
-
-<section class="panel">
-  <h2>Team settings</h2>
-  {#if manager}
-    <form class="rename" onsubmit={async (e) => (e.preventDefault(), (await act('rename', { name: newName })) && (toast('Renamed'), invalidateAll()))}>
-      <label class="field">Team name<input bind:value={newName} maxlength="60" required /></label>
-      <button class="btn small" disabled={busy}>Rename</button>
+<div class="cols">
+  <div class="main">
+    <form class="panel composer" onsubmit={share}>
+      <Avatar profile={data.members.find((m) => m.id === data.me)?.profile} size={38} />
+      <div class="cbody">
+        <textarea bind:value={post} rows="2" maxlength="2000" placeholder="Share a win, a question or something you learned on a call"></textarea>
+        <div class="crow"><span class="faint small">Everyone in {data.team.name} sees it.</span><button class="btn small primary" disabled={busy || !post.trim()}>Post</button></div>
+      </div>
     </form>
-  {/if}
-  <div class="acts">
-    <button class="btn small ghost" disabled={busy} onclick={leave}>Leave team</button>
-    {#if owner}<button class="btn small danger" disabled={busy} onclick={del}>Delete team</button>{/if}
+
+    {#each data.feed as it (it.id)}
+      <article class="panel item" class:new={it.isNew}>
+        <header class="ih">
+          <Avatar profile={it.author} size={36} />
+          <span class="iw"><b>{it.author.name || it.author.username}</b><span class="faint small">{it.kind === 'review' ? 'put a call up for review' : 'posted'} · {relative(it.at)}</span></span>
+          {#if it.isNew}<span class="newtag">New</span>{/if}
+          {#if it.kind === 'post' && it.canDelete}
+            <button class="btn small ghost danger" onclick={async () => (await feed('delete-post', { postId: it.id }, 'Delete this post and its comments?')) && invalidateAll()} title="Delete post"><Icon name="trash" size={14} />Delete</button>
+          {/if}
+        </header>
+        {#if it.kind === 'post'}
+          <p class="text">{it.text}</p>
+          <div class="iacts">
+            <button class="react" class:on={it.liked} onclick={() => like(it)} aria-pressed={it.liked}><Icon name="spark" size={14} />{it.liked ? 'Liked' : 'Like'}{it.likes ? ` · ${it.likes}` : ''}</button>
+            <button class="react" onclick={() => showComments(it)}><Icon name="chat" size={14} />{it.comments.length ? `${it.comments.length} comment${it.comments.length === 1 ? '' : 's'}` : 'Comment'}</button>
+          </div>
+          {#if openComments.includes(it.id) || it.comments.length}
+            <ul class="comments">
+              {#each it.comments as c (c.id)}
+                <li>
+                  <Avatar profile={c.author} size={26} />
+                  <div class="cb"><b>{c.author.name || c.author.username}</b> <span class="faint small">{relative(c.at)}</span><p>{c.text}</p></div>
+                  {#if c.canDelete}<button class="btn small ghost danger" onclick={async () => (await feed('delete-comment', { commentId: c.id }, 'Delete this comment?')) && invalidateAll()} aria-label="Delete comment"><Icon name="trash" size={13} /></button>{/if}
+                </li>
+              {/each}
+            </ul>
+            <form class="reply" onsubmit={(e) => reply(e, it)}>
+              <input bind:value={comment[it.id]} maxlength="1000" placeholder="Write a comment" aria-label="Write a comment" />
+              <button class="btn small" disabled={busy || !comment[it.id]?.trim()}>Reply</button>
+            </form>
+          {/if}
+        {:else}
+          {@const r = it.call}
+          {@const o = CALL_OUTCOMES.find((x) => x.key === r.outcome)}
+          <a class="rcall" href="/teams/{data.team.id}/calls/{encodeURIComponent(r.callId)}">
+            <span class="ri"><Icon name="record" size={18} /></span>
+            <span class="rt"><span><b>{r.prospect}</b> · {when(r.start)}{#if o && r.outcome !== 'pending'} · {o.label}{/if}</span>{#if r.ask}<span class="rask">“{r.ask}”</span>{/if}<span class="faint small">{r.notes ? `${r.notes} note${r.notes === 1 ? '' : 's'}, last ${relative(r.lastNote)}` : 'No notes yet'}</span></span>
+            <span class="go">Listen and review</span>
+          </a>
+        {/if}
+      </article>
+    {:else}
+      <p class="faint empty">Nothing here yet. Post something, or put one of your calls up for review from its page (Team review).</p>
+    {/each}
   </div>
-</section>
+
+  <aside class="side">
+    <section class="panel">
+      <div class="head"><h2>Leaderboard</h2></div>
+      <nav class="periods" aria-label="Period">{#each PERIODS as [k, label]}<a href={url(k, data.sort)} class:on={data.period === k}>{label}</a>{/each}</nav>
+      <label class="rankby">Rank by
+        <select value={data.sort} onchange={(e) => goto(url(data.period, e.currentTarget.value), { noScroll: true, keepFocus: true })}>
+          {#each COLS as [k, label]}<option value={k}>{label}</option>{/each}
+        </select>
+      </label>
+      <ol class="board">
+        {#each ranked as m, i (m.id)}
+          <li class:mine={m.id === data.me}>
+            <span class="rk">{i + 1}</span><Avatar profile={m.profile} size={26} />
+            <span class="bn">{m.name}{#if !m.offers}<span class="faint small"> · no offers counted</span>{/if}</span>
+            <b class="num">{col[2](m)}</b>
+          </li>
+        {/each}
+      </ol>
+    </section>
+
+    <section class="panel">
+      <h2>Closers</h2>
+      <ul class="members">
+        {#each data.members as m (m.id)}
+          <li>
+            <Avatar profile={m.profile} size={28} />
+            <span class="mn"><b>{m.name}</b><span class="faint small">{m.role}</span></span>
+            {#if m.id !== data.me && m.role !== 'owner' && manager}
+              <span class="macts">
+                {#if owner}
+                  {#if m.role === 'admin'}<button class="btn small ghost" disabled={busy} onclick={async () => (await act('role', { userId: m.id, role: 'member' })) && invalidateAll()}>Make member</button>
+                  {:else}<button class="btn small ghost" disabled={busy} onclick={async () => (await act('role', { userId: m.id, role: 'admin' })) && invalidateAll()} title="Admins can invite, remove members, change the settings{s?.org ? ' and the organisation offer' : ''}">Make admin</button>{/if}
+                {/if}
+                {#if owner || m.role === 'member'}<button class="btn small ghost danger" disabled={busy} onclick={async () => (await act('remove', { userId: m.id }, `Remove ${m.name} from the team?`, 'Yes, remove')) && invalidateAll()} aria-label="Remove {m.name}"><Icon name="trash" size={13} /></button>{/if}
+              </span>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+      {#if manager}
+        <div class="invite">
+          <button class="btn primary small" disabled={busy || (s?.maxMembers && data.members.length >= s.maxMembers)} onclick={invite}><Icon name="link" size={14} />{link ? 'New invite link' : 'Invite link'}</button>
+          {#if data.team.invite_expires}<button class="btn small ghost" disabled={busy} onclick={async () => (await act('stop-invite')) && ((link = ''), invalidateAll())}>Turn off the link</button>{/if}
+        </div>
+        {#if s?.maxMembers && data.members.length >= s.maxMembers}<p class="faint small">The team is full ({s.maxMembers}). Raise the limit in Team settings to invite more.</p>{/if}
+        {#if link}<p class="linkbox"><code>{link}</code><button class="btn small" onclick={() => navigator.clipboard.writeText(link).then(() => toast('Copied'))}>Copy</button></p>{/if}
+      {/if}
+    </section>
+
+    {#if manager}
+      <section class="panel">
+        <h2>Team settings</h2>
+        <p class="faint small">Only the owner and admins see this.</p>
+        <form class="row" onsubmit={async (e) => (e.preventDefault(), (await act('rename', { name: newName })) && (toast('Renamed'), invalidateAll()))}>
+          <label class="field">Team name<input bind:value={newName} maxlength="60" required /></label>
+          <button class="btn small" disabled={busy}>Save</button>
+        </form>
+        <form class="row" onsubmit={async (e) => (e.preventDefault(), (await act('settings', { maxMembers })) && (toast('Saved'), invalidateAll()))}>
+          <label class="field">Most people in the team<input type="number" min="1" bind:value={maxMembers} placeholder="No limit" /></label>
+          <button class="btn small" disabled={busy}>Save</button>
+        </form>
+        {#if s?.org}<p class="faint small">The organisation's offer ({s.org.offerName}): change its packages, keywords, pre-call box and scoring from your copy in Offers. Changes reach everyone's copy straight away.</p>{/if}
+      </section>
+    {/if}
+
+    <details class="panel adv">
+      <summary>Advanced</summary>
+      <h3>Your offers in this team</h3>
+      <p class="faint small">Whose numbers count on the leaderboard. Archived offers never count.</p>
+      {#if data.myOffers.length}
+        <ul class="offers">
+          {#each data.myOffers as o (o.id)}
+            <li><label><input type="checkbox" checked={picked.includes(o.id) || o.org} disabled={o.org} onchange={() => toggle(o.id)} /> {o.name}{#if o.org}<span class="faint small"> (organisation offer)</span>{/if}</label></li>
+          {/each}
+        </ul>
+        <button class="btn small" disabled={busy} onclick={saveOffers}>Save</button>
+      {:else}<p class="faint small">You have no active offers.</p>{/if}
+      <div class="leave">
+        <button class="btn small ghost" disabled={busy} onclick={leave}>Leave team</button>
+        {#if owner}<button class="btn small ghost danger" disabled={busy} onclick={del}><Icon name="trash" size={14} />Delete team</button>{/if}
+      </div>
+    </details>
+  </aside>
+</div>
 
 <style>
   .back {
@@ -204,178 +280,327 @@
     content: '← ';
   }
   .top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 12px;
+    flex-wrap: wrap;
     margin-bottom: 18px;
+  }
+  .top h1 {
+    margin: 0;
   }
   .top p {
     margin: 6px 0 0;
-  }
-  .panel {
-    padding: 22px;
-    margin-bottom: 18px;
-  }
-  h2 {
-    margin: 0 0 6px;
-  }
-  .head {
     display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
     flex-wrap: wrap;
-    margin-bottom: 10px;
-  }
-  .periods {
-    display: flex;
-    gap: 4px;
-    flex-wrap: wrap;
-  }
-  .periods a {
-    padding: 5px 10px;
-    border-radius: 99px;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--ink-2);
-    text-decoration: none;
-    border: 1px solid var(--line-2);
-  }
-  .periods a.on {
-    background: var(--ink);
-    color: var(--raised, #fff);
-    border-color: var(--ink);
-  }
-  .lead {
-    display: flex;
-    gap: 6px;
+    gap: 8px;
     align-items: center;
-    margin: 0 0 10px;
   }
-  .tablewrap {
-    overflow-x: auto;
-  }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 14px;
-  }
-  th {
-    text-align: left;
+  .chip.org {
     font-size: 12px;
     font-weight: 700;
-    padding: 6px 8px;
-    border-bottom: 1px solid var(--line-2);
-    white-space: nowrap;
+    padding: 2px 10px;
+    border-radius: 99px;
+    background: color-mix(in srgb, var(--blue) 12%, transparent);
+    color: var(--blue);
   }
-  th a {
-    color: var(--ink-2);
-    text-decoration: none;
+  .panel {
+    padding: 18px;
   }
-  th a.on {
-    color: var(--ink);
-    text-decoration: underline;
+  h2 {
+    margin: 0 0 8px;
+    font-size: 18px;
   }
-  td {
-    padding: 9px 8px;
-    border-bottom: 1px solid var(--line-2);
-    white-space: nowrap;
-  }
-  .num {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-  td.sorted {
-    font-weight: 750;
-  }
-  .rank {
-    width: 2em;
-    color: var(--ink-3);
-    font-weight: 700;
-  }
-  tr.mine {
-    background: var(--blue-soft, #e1ecfb);
-  }
-  .who .small {
-    display: block;
+  h3 {
+    margin: 10px 0 4px;
+    font-size: 15px;
   }
   .small {
     font-size: 12.5px;
   }
-  .note {
-    margin: 10px 0 0;
-  }
-  .faint {
-    margin: 0 0 10px;
-  }
-  .reviews {
-    list-style: none;
-    margin: 6px 0 0;
-    padding: 0;
+  .setup {
+    margin-bottom: 18px;
+    border: 1.5px solid var(--blue);
     display: grid;
     gap: 8px;
+    justify-items: start;
   }
-  .reviews a {
-    display: grid;
-    gap: 2px;
-    padding: 10px 12px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    color: inherit;
-    text-decoration: none;
-  }
-  .reviews a:hover {
-    border-color: var(--blue);
-  }
-  .rask {
-    font-size: 14px;
-    color: var(--ink-2, var(--ink));
-    overflow-wrap: anywhere;
-  }
-  .reviews .small {
+  .setup p {
     margin: 0;
   }
-  .offers,
-  .members {
-    list-style: none;
-    margin: 0 0 12px;
-    padding: 0;
+  .cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 330px);
+    gap: 18px;
+    align-items: start;
+  }
+  .main,
+  .side {
+    display: grid;
+    gap: 14px;
+    min-width: 0;
+  }
+  /* writing a post */
+  .composer {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+  }
+  .cbody {
+    flex: 1;
+    min-width: 0;
     display: grid;
     gap: 8px;
   }
-  .offers label {
-    display: flex;
-    gap: 8px;
-    align-items: center;
+  .cbody textarea,
+  .reply input {
+    width: 100%;
+    font: inherit;
+    font-size: 14.5px;
+    padding: 9px 11px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--raised, #fff);
+    color: var(--ink);
+    resize: vertical;
   }
-  .members li {
+  .crow {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 8px;
-    flex-wrap: wrap;
   }
-  .acts {
+  /* the timeline */
+  .item {
+    display: grid;
+    gap: 10px;
+  }
+  .item.new {
+    box-shadow: inset 3px 0 0 var(--blue);
+  }
+  .ih {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .iw {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+  }
+  .newtag {
+    font-size: 11px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 99px;
+    background: var(--blue);
+    color: #fff;
+  }
+  .text {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  .iacts {
     display: flex;
     gap: 6px;
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+  }
+  .react {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--ink-2);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .react:hover {
+    background: var(--iron-soft);
+  }
+  .react.on {
+    color: var(--blue);
+  }
+  .comments {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+  }
+  .comments li {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+  }
+  .cb {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: var(--bg, #f4f6fa);
+    font-size: 13.5px;
+  }
+  .cb p {
+    margin: 2px 0 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .reply {
+    display: flex;
+    gap: 6px;
+  }
+  .rcall {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    color: inherit;
+    text-decoration: none;
+  }
+  .rcall:hover {
+    border-color: var(--blue);
+  }
+  .ri {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--red) 12%, transparent);
+    color: var(--red);
+    flex: none;
+  }
+  .rt {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+    font-size: 14px;
+  }
+  .rask {
+    font-style: italic;
+    color: var(--ink-2);
+  }
+  .go {
+    font-weight: 700;
+    font-size: 13px;
+    color: var(--blue);
+    white-space: nowrap;
+  }
+  .empty {
+    padding: 12px 4px;
+  }
+  /* side: leaderboard, closers, settings */
+  .periods {
+    display: flex;
     flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 8px;
+  }
+  .periods a {
+    padding: 4px 9px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink-2);
+    text-decoration: none;
+  }
+  .periods a.on {
+    background: var(--ink);
+    color: #fff;
+  }
+  .rankby {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 8px;
+  }
+  .rankby select {
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--raised, #fff);
+    color: var(--ink);
+    padding: 0 8px;
+    font: inherit;
+    font-size: 13px;
+  }
+  .board,
+  .members,
+  .offers {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+  }
+  .board li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 6px;
+    border-radius: 8px;
+  }
+  .board li.mine {
+    background: color-mix(in srgb, var(--blue) 9%, transparent);
+  }
+  .rk {
+    width: 18px;
+    text-align: center;
+    font-weight: 800;
+    color: var(--ink-3);
+    font-size: 13px;
+  }
+  .bn {
+    flex: 1;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .members li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .mn {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    font-size: 14px;
+  }
+  .macts {
+    display: inline-flex;
+    gap: 2px;
   }
   .invite {
     display: flex;
-    gap: 8px;
-    align-items: center;
     flex-wrap: wrap;
-    margin: 6px 0 12px;
-  }
-  .invite .faint {
-    margin: 0;
+    gap: 6px;
+    margin-top: 12px;
   }
   .linkbox {
     display: flex;
-    gap: 8px;
+    gap: 6px;
     align-items: center;
-    margin: 0 0 12px;
-    padding: 10px 12px;
-    border-radius: 10px;
-    background: var(--line-2);
-    overflow: hidden;
+    margin: 8px 0 0;
   }
   .linkbox code {
     flex: 1;
@@ -383,24 +608,44 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 13px;
+    font-size: 12px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: var(--bg, #f4f6fa);
   }
-  .rename {
+  .row {
     display: flex;
     gap: 8px;
-    align-items: end;
-    flex-wrap: wrap;
-    margin-bottom: 12px;
+    align-items: flex-end;
+    margin-top: 8px;
   }
-  .rename .field {
-    flex: 1 1 220px;
+  .row .field {
+    flex: 1;
+    min-width: 0;
   }
-  .btn.danger {
-    color: var(--red);
+  .adv summary {
+    cursor: pointer;
+    font-weight: 700;
   }
-  @media (max-width: 560px) {
-    .panel {
-      padding: 16px;
+  .offers label {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    font-size: 14px;
+  }
+  .offers {
+    margin: 6px 0 10px;
+  }
+  .leave {
+    display: flex;
+    gap: 6px;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  @media (max-width: 1100px) {
+    .cols {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>

@@ -21,7 +21,9 @@
   const blank = () => ({ name: '', industry: data.offer.industry, services: [{ name: '', price: '' }], keywords: data.offer.keywords, notes: '', roles: ['sdr', 'closing'], scoreOn: true, precallOn: false });
   // what's sent: the pre-call switch goes on the offer's setup (customise it from a lead)
   const body = (f, o) => {
-    const { precallOn, ...rest } = f;
+    // an organisation's offer you can't change: only your own choices (the roles) go
+    if (f.locked) return { roles: f.roles };
+    const { precallOn, locked, orgName, ...rest } = f;
     return { ...rest, precall: { ...(o?.precall || PRECALL_OFF), enabled: !!precallOn } };
   };
   // a service row: name and price (price can be left blank)
@@ -68,7 +70,7 @@
 
   function startEdit(o) {
     editing = o.id;
-    form = { scoreOn: o.scoreOn, precallOn: o.precall?.enabled, name: o.name, industry: o.industry, services: o.services.length ? o.services.map((x) => ({ name: x.name, price: x.price ?? '' })) : [{ name: '', price: '' }], keywords: o.keywords, notes: o.notes, roles: [...o.roles] };
+    form = { locked: !!(o.org && !o.org.canEdit), orgName: o.org?.name || '', scoreOn: o.scoreOn, precallOn: o.precall?.enabled, name: o.name, industry: o.industry, services: o.services.length ? o.services.map((x) => ({ name: x.name, price: x.price ?? '' })) : [{ name: '', price: '' }], keywords: o.keywords, notes: o.notes, roles: [...o.roles] };
   }
   async function save(e, o) {
     e.preventDefault();
@@ -97,9 +99,10 @@
 </datalist>
 
 {#snippet fields(f)}
-  <div class="row2">
-    <label class="field">Offer name<input bind:value={f.name} required maxlength="80" placeholder="12-week coaching program" /></label>
-    <label class="field">Industry<input bind:value={f.industry} list="industries" maxlength="80" placeholder="Fitness" /></label>
+  {#if f.locked}<p class="orgnote"><Icon name="shield" size={15} />{f.orgName} sets this offer's name, packages, keywords, notes, pre-call box and scoring. Only its owner and admins can change them. You choose your own roles on it.</p>{/if}
+  <div class="row2" class:locked={f.locked}>
+    <label class="field">Offer name<input disabled={f.locked} bind:value={f.name} required maxlength="80" placeholder="12-week coaching program" /></label>
+    <label class="field">Industry<input disabled={f.locked} bind:value={f.industry} list="industries" maxlength="80" placeholder="Fitness" /></label>
   </div>
   <fieldset class="roles">
     <legend>Your role on this offer</legend>
@@ -113,7 +116,7 @@
     </div>
     <p class="faint hint">Pick one or more. Each one adds its own tab for this offer.</p>
   </fieldset>
-  <fieldset class="services">
+  <fieldset class="services" class:locked={f.locked} disabled={f.locked}>
     <legend>Services and prices</legend>
     {#each f.services as s, i}
       <div class="svc">
@@ -125,16 +128,16 @@
     <button type="button" class="btn small ghost" onclick={() => addService(f)}><Icon name="plus" size={15} />Add a service</button>
     <p class="faint hint">Each package or service you sell on this offer, with its price in AUD. Leave a price blank if it varies.</p>
   </fieldset>
-  <label class="field">Calendar keywords
-    <input bind:value={f.keywords} placeholder="GamePlan Call, Discovery Call" />
+  <label class="field" class:locked={f.locked}>Calendar keywords
+    <input disabled={f.locked} bind:value={f.keywords} placeholder="GamePlan Call, Discovery Call" />
   </label>
-  <fieldset class="roles">
+  <fieldset class="roles" class:locked={f.locked} disabled={f.locked}>
     <legend>On each lead</legend>
     <label class="tick"><input type="checkbox" bind:checked={f.precallOn} />Pre-call box <span class="faint">(boxes, sums and call questions, plus the PDF and email. Customise it from a lead.)</span></label>
     <label class="tick"><input type="checkbox" bind:checked={f.scoreOn} />Prospect score</label>
   </fieldset>
   <p class="faint hint">Calendar events whose title contains one of the keywords become this offer's calls. Separate them with commas. If two offers share a keyword, new calls go to the offer you have open.</p>
-  <label class="field">Notes<textarea bind:value={f.notes} rows="3" placeholder="Pitch, payment plans, who you're dialling for…"></textarea></label>
+  <label class="field" class:locked={f.locked}>Notes<textarea disabled={f.locked} bind:value={f.notes} rows="3" placeholder="Pitch, payment plans, who you're dialling for…"></textarea></label>
 {/snippet}
 
 <header class="top">
@@ -172,7 +175,7 @@
       {:else}
         <div class="head">
           <div>
-            <h2>{o.name}{#if o.id === data.offer.id}<span class="chip t-blue now">Open now</span>{/if}</h2>
+            <h2>{o.name}{#if o.id === data.offer.id}<span class="chip t-blue now">Open now</span>{/if}{#if o.org}<span class="chip t-slate now" title={o.org.canEdit ? "You can change its details; changes reach everyone's copy" : "Set by the organisation; only its owner or admins can change the details"}>{#if !o.org.canEdit}<Icon name="lock" size={12} />{/if}{o.org.name}</span>{/if}</h2>
             <p class="muted meta">
               {[o.roles.map(roleLabel).join(' + '), o.industry || 'No industry set', priceSummary(o)].filter(Boolean).join(' · ')}
             </p>
@@ -218,6 +221,20 @@
 {/if}
 
 <style>
+  .orgnote {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--blue) 9%, transparent);
+    font-size: 13.5px;
+  }
+  .locked {
+    opacity: 0.55;
+    pointer-events: none;
+  }
   .tick {
     display: flex;
     gap: 8px;
@@ -337,6 +354,9 @@
   }
   .now {
     font-size: 11.5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
   }
   .meta {
     margin: 4px 0 0;

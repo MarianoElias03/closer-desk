@@ -181,6 +181,10 @@ db.transaction(() => {
       db.prepare('UPDATE offers SET precall = ? WHERE id IN (SELECT l.offer_id FROM lead_precall p JOIN leads l ON l.id = p.lead_id)').run(JSON.stringify(PRECALL_CLASSIC));
   }
   if (!hasColumn('offers', 'score_on')) db.exec('ALTER TABLE offers ADD COLUMN score_on INTEGER NOT NULL DEFAULT 1');
+  // an offer that came from an organisation (a team): its organisation's id, so the team can keep it in step
+  if (!hasColumn('offers', 'org_team_id')) db.exec('ALTER TABLE offers ADD COLUMN org_team_id INTEGER');
+  // the organisation a copy came from after its member left (joining again picks the same copy back up)
+  if (!hasColumn('offers', 'org_left')) db.exec('ALTER TABLE offers ADD COLUMN org_left INTEGER');
   if (!hasColumn('fathom', 'user_id')) db.exec('ALTER TABLE fathom ADD COLUMN user_id INTEGER');
   if (!hasColumn('calls', 'offer_id')) db.exec('ALTER TABLE calls ADD COLUMN offer_id INTEGER REFERENCES offers(id)');
   // a Zoom meeting Closer Desk made for the booking, and the guest emails on the Google event
@@ -365,6 +369,7 @@ const shapeOffer = (r) =>
       }
     })(),
     scoreOn: r.score_on !== 0,
+    orgTeamId: r.org_team_id ?? null,
     keywords: r.keywords,
     notes: r.notes,
     roles: parseRoles(r.roles),
@@ -377,7 +382,7 @@ export function listOffers({ includeArchived = true } = {}) {
   return db
     .prepare(`SELECT * FROM offers WHERE ${ownOffers('id')} ${includeArchived ? '' : 'AND archived = 0'} ORDER BY archived, opened_at DESC, id`)
     .all()
-    .map(shapeOffer);
+    .map((r) => ({ ...shapeOffer(r), org: r.org_team_id ? orgOf(r.id) : null }));
 }
 export const getOffer = (id) => shapeOffer(db.prepare(`SELECT * FROM offers WHERE id = ? AND ${ownOffers('id')}`).get(Number(id)));
 /** Whether the current user owns this offer (true outside a user). */
@@ -432,12 +437,43 @@ export function createOffer(o) {
   return getOffer(id);
 }
 
+// What an organisation sets on its offer; each member still picks their own roles and can archive it.
+export const ORG_FIELDS = ['name', 'industry', 'price', 'services', 'keywords', 'notes', 'precall', 'score_on'];
+
+/** The organisation an offer belongs to, whether you may change its parts, and its name. */
+export function orgOf(offerId) {
+  const o = db.prepare('SELECT org_team_id FROM offers WHERE id = ?').get(Number(offerId));
+  if (!o?.org_team_id) return null;
+  const t = db.prepare('SELECT id, name FROM teams WHERE id = ?').get(o.org_team_id);
+  if (!t) return null;
+  const role = db.prepare('SELECT role FROM team_members WHERE team_id = ? AND user_id = ?').get(t.id, Number(currentUser()))?.role;
+  return { id: t.id, name: t.name, canEdit: role === 'owner' || role === 'admin' };
+}
+/** The other members' copies of an organisation's offer: [{ id, user_id }]. */
+export const orgCopies = (teamId, exceptOfferId) =>
+  db.prepare('SELECT id, user_id FROM offers WHERE org_team_id = ? AND id != ?').all(Number(teamId), Number(exceptOfferId));
+
 export function updateOffer(id, patch) {
   const f = offerFields(patch);
   if ('name' in f && !f.name) throw new Error('Give the offer a name');
   const keys = Object.keys(f);
-  if (!getOffer(id)) throw new Error('Offer not found');
-  if (keys.length) db.prepare(`UPDATE offers SET ${keys.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...f, id: Number(id) });
+  const cur = getOffer(id);
+  if (!cur) throw new Error('Offer not found');
+  // an organisation's offer: only its owner or admins change what the organisation sets
+  const org = orgOf(id);
+  const orgKeys = keys.filter((k) => ORG_FIELDS.includes(k) && String(f[k] ?? '') !== String(db.prepare(`SELECT ${k} AS v FROM offers WHERE id = ?`).get(Number(id))?.v ?? ''));
+  if (org && orgKeys.length && !org.canEdit) throw new Error(`${org.name} sets this offer's details. Ask its owner or an admin to change them.`);
+  db.transaction(() => {
+    if (keys.length) db.prepare(`UPDATE offers SET ${keys.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...f, id: Number(id) });
+    // the organisation's changes reach every member's copy, and the template new members get
+    if (org && orgKeys.length) {
+      const set = db.prepare(`UPDATE offers SET ${orgKeys.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`);
+      for (const c of orgCopies(org.id, id)) set.run({ ...Object.fromEntries(orgKeys.map((k) => [k, f[k]])), id: c.id });
+      const row = db.prepare(`SELECT ${ORG_FIELDS.join(', ')} FROM offers WHERE id = ?`).get(Number(id));
+      const prev = JSON.parse(db.prepare('SELECT offer_template FROM teams WHERE id = ?').get(org.id)?.offer_template || '{}');
+      db.prepare('UPDATE teams SET offer_template = ? WHERE id = ?').run(JSON.stringify({ ...prev, ...row }), org.id);
+    }
+  })();
   return getOffer(id);
 }
 

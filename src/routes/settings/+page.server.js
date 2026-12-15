@@ -1,7 +1,8 @@
-import { db, ownOffers, ownRows, getSettings, isOwner } from '$lib/server/db.js';
+import { db, ownOffers, ownRows, getSettings, isOwner, currentUser } from '$lib/server/db.js';
 import { listForms, listRules, alertEmail, tallyReady } from '$lib/server/forms.js';
 import { mailAccounts } from '$lib/server/mail.js';
 import { subCount } from '$lib/server/push.js';
+import { mailOn } from '$lib/server/sysmail.js';
 export function load() {
   const n = (sql) => db.prepare(sql).get().n;
   const counts = {
@@ -31,5 +32,7 @@ export function load() {
     // Google sign-in is set up on this server (needed to connect a calendar)
     googleClient: !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.GOOGLE_REDIRECT_URI)
   };
-  return { counts, forms, keys };
+  // emails about your calls: on unless you've switched them off (they need a confirmed address and mail set up)
+  const notify = { reviewEmail: s['notify.reviewEmail'] !== '0', mailOn: mailOn(), verified: !!db.prepare('SELECT email_verified_at v FROM users WHERE id = ?').get(currentUser())?.v };
+  return { counts, forms, keys, notify };
 }

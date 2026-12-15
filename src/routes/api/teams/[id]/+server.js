@@ -1,5 +1,6 @@
 import { json, error } from '@sveltejs/kit';
-import { renameTeam, deleteTeam, newTeamInvite, stopTeamInvite, leaveTeam, kickMember, setRole, setTeamOffers } from '$lib/server/teams.js';
+import { renameTeam, deleteTeam, newTeamInvite, stopTeamInvite, leaveTeam, kickMember, setRole, setTeamOffers, setMaxMembers } from '$lib/server/teams.js';
+import { forgetTeamFeed } from '$lib/server/teamFeed.js';
 
 // Team changes (the guard has already checked you're a member). One action per request.
 export async function POST({ request, locals, params, url }) {
@@ -33,6 +34,10 @@ export async function POST({ request, locals, params, url }) {
         return json({ ok: true });
       case 'delete':
         deleteTeam(me, id);
+        forgetTeamFeed(id);
+        return json({ ok: true });
+      case 'settings':
+        setMaxMembers(me, id, b.maxMembers);
         return json({ ok: true });
       default:
         error(400, 'Unknown action');
