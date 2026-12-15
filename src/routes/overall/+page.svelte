@@ -1,4 +1,5 @@
 <script>
+  import { stack } from '$lib/stack.js';
   import { invalidateAll } from '$app/navigation';
   import MonthSwitch from '$lib/components/MonthSwitch.svelte';
   import Stat from '$lib/components/Stat.svelte';
@@ -122,7 +123,7 @@
 
   {#if rows.length}
     <div class="scroll">
-      <table>
+      <table use:stack>
         <thead>
           <tr class="groups">
             <th></th>

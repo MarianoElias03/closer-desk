@@ -1,4 +1,5 @@
 <script>
+  import { stack } from '$lib/stack.js';
   import { ddmm, dayLabel, money } from '$lib/fmt.js';
   import { toast } from '$lib/toast.svelte.js';
   import { invalidateAll } from '$app/navigation';
@@ -58,7 +59,7 @@
 </script>
 
 <div class="scroller">
-  <table>
+  <table use:stack>
     <thead>
       <tr>
         <th class="date">Date</th>

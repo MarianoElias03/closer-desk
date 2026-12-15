@@ -175,7 +175,7 @@
 
 <div class="page">
     <section class="panel">
-      <div class="head"><h2>Leaderboard</h2></div>
+      <div class="head lbhead"><h2>Leaderboard</h2>{#if manager}<a class="btn small" href="/teams/{data.team.id}/report"><Icon name="chart" size={14} />Team report</a>{/if}</div>
       <nav class="periods" aria-label="Period">{#each PERIODS as [k, label]}<a href={url(k, data.sort)} class:on={data.period === k}>{label}</a>{/each}</nav>
       <label class="rankby">Rank by
         <select value={data.sort} onchange={(e) => goto(url(data.period, e.currentTarget.value), { noScroll: true, keepFocus: true })}>
@@ -901,6 +901,16 @@
   a.plink:hover {
     text-decoration: underline;
   }
+  .lbhead {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .lbhead h2 {
+    margin: 0;
+  }
   .find {
     width: 100%;
     height: 36px;
@@ -991,6 +1001,9 @@
     background: var(--surface, #fff);
     border-left: 1px solid var(--line);
     box-shadow: -12px 0 32px rgb(10 15 30 / 0.12);
+    /* one column that never grows past the panel (nothing scrolls sideways) */
+    grid-template-columns: minmax(0, 1fr);
+    overflow-x: hidden;
   }
   .sh {
     display: flex;

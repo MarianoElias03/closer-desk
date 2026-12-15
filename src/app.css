@@ -327,3 +327,72 @@ button {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Wide tables on a phone or small tablet: each row becomes a card with labelled values (use:stack from
+   $lib/stack.js puts the labels on), so no table ever needs sideways scrolling. */
+@media (max-width: 900px) {
+  html table.stack,
+  html table.stack tbody,
+  html table.stack tfoot,
+  html table.stack tr,
+  html table.stack td {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  html table.stack thead {
+    display: none;
+  }
+  html table.stack tr {
+    margin: 0 0 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--line-2);
+    border-radius: 12px;
+    background: var(--raised);
+  }
+  html table.stack td {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    padding: 5px 0;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-width: none;
+  }
+  html table.stack td::before {
+    content: attr(data-label);
+    flex: none;
+    max-width: 50%;
+    text-align: left;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink-3);
+  }
+  html table.stack td[data-label='']::before {
+    content: none;
+  }
+  /* the first cell (usually who or what the row is) leads the card */
+  html table.stack td:first-child {
+    justify-content: flex-start;
+    text-align: left;
+    font-weight: 700;
+  }
+  html table.stack td:first-child::before {
+    content: none;
+  }
+  /* the box a table sat in no longer needs to scroll */
+  html .scroll:has(> table.stack),
+  html .tablewrap:has(> table.stack),
+  html .scroller:has(> table.stack) {
+    overflow: visible;
+  }
+}
+/* code and commands wrap instead of scrolling sideways */
+pre,
+pre code {
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere !important;
+}

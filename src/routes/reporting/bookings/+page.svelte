@@ -1,4 +1,5 @@
 <script>
+  import { stack } from '$lib/stack.js';
   import { openCall } from '$lib/callPicker.svelte.js';
   import { invalidateAll } from '$app/navigation';
   import MonthSwitch from '$lib/components/MonthSwitch.svelte';
@@ -181,7 +182,7 @@
     <p class="faint">Compare the calls you set with the ones that booked in directly.</p>
   </div>
   <div class="tablewrap">
-    <table>
+    <table use:stack>
       <thead>
         <tr><th></th>{#each SOURCES as s}<th class="t-{s.tone}"><i></i>{s.short}</th>{/each}</tr>
       </thead>

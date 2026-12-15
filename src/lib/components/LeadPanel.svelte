@@ -101,6 +101,9 @@
     background: var(--iron-soft);
     border-left: 1px solid var(--line);
     box-shadow: -12px 0 32px rgb(10 15 30 / 0.12);
+    /* one column that never grows past the panel (nothing scrolls sideways) */
+    grid-template-columns: minmax(0, 1fr);
+    overflow-x: hidden;
   }
   header {
     display: flex;

@@ -1,4 +1,5 @@
 <script>
+  import { stack } from '$lib/stack.js';
   import { slide, fade } from 'svelte/transition';
   import { page } from '$app/state';
   import { goto, invalidateAll } from '$app/navigation';
@@ -224,7 +225,7 @@
 
   {#if shown.length}
     <div class="scroll">
-      <table>
+      <table use:stack>
         <thead>
           <tr>
             {#each visible as col (col.key)}
@@ -559,7 +560,8 @@
     padding: 9px 12px;
     border-bottom: 1px solid var(--line-2);
     vertical-align: middle;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   tbody tr {
     cursor: pointer;

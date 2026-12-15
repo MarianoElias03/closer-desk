@@ -1,4 +1,5 @@
 <script>
+  import { stack } from '$lib/stack.js';
   import { invalidateAll } from '$app/navigation';
   import Icon from '$lib/components/Icon.svelte';
   import { money, relative } from '$lib/fmt.js';
@@ -52,6 +53,7 @@
 <header class="top">
   <h1>Admin</h1>
   <p class="muted">Everyone's numbers, what needs fixing, and the tools to fix it. Changes you make here are kept in the admin log.</p>
+  <a class="btn small primary" href="/admin/report"><Icon name="chart" size={14} />Platform report</a>
 </header>
 
 <section class="tiles">
@@ -81,7 +83,7 @@
     <p class="faint">This month, {data.month}. Open one for their offers, devices and errors, or view the app as them.</p>
   </div>
   <div class="tablewrap">
-    <table>
+    <table use:stack>
       <thead>
         <tr>
           <th>Closer</th>

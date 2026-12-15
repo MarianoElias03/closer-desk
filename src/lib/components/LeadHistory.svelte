@@ -123,7 +123,8 @@
       const r = await fetch(path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.message || 'Could not save');
-      toast(msg + calendarNote(j.calendar), j.calendar?.error ? 'error' : undefined);
+      // (no message when a recording upload follows: it says so itself)
+      if (msg != null || j.calendar?.error) toast((msg ?? 'Entry updated') + calendarNote(j.calendar), j.calendar?.error ? 'error' : undefined);
       await invalidateAll();
       return true;
     } catch (e) {
@@ -161,6 +162,7 @@
   }
   function startEdit(d) {
     editing = d.id;
+    newFile = null;
     const w = d.date ? wallClock(d.at, tz) : { date: today, time: '' };
     // old entries saved without a reason can still be edited; changing the outcome needs one
     form = { ...w, was: d.reason ? null : d.outcome || '', channel: d.channel, outcome: d.outcome || '', reason: d.reason, subject: d.subject, note: d.note, counted: d.counted };
@@ -168,7 +170,17 @@
   async function save(e, d) {
     e.preventDefault();
     const body = { ...form, counted: countable(form) && form.counted };
-    if (await send(`/api/leads/${lead.id}/dials/${d.id}`, 'PATCH', body, 'Entry updated')) editing = null;
+    // a recording picked while editing goes on this entry once it's saved
+    const file = form.channel === 'call' ? newFile : null;
+    busy = !!file;
+    try {
+      if (!(await send(`/api/leads/${lead.id}/dials/${d.id}`, 'PATCH', body, file ? null : 'Entry updated'))) return;
+      if (file && (await upload(d.id, file))) await invalidateAll();
+      newFile = null;
+      editing = null;
+    } finally {
+      busy = false;
+    }
   }
   // the note box grows with what you type (field-sizing where the browser has it, this otherwise)
   function grow(el) {
@@ -229,8 +241,8 @@
       placeholder={f.channel === 'call' ? 'Who you spoke to, what they said, when to call back' : f.channel === 'sms' ? 'The text you sent or got' : 'The body of the email'}
     ></textarea>
   </label>
-  {#if f.channel === 'call' && label === 'Add'}
-    <label class="field wide">Call recording (optional)
+  {#if f.channel === 'call' && (label === 'Add' || !lead.dials.find((x) => x.id === editing)?.files?.length)}
+    <label class="field wide">{label === 'Add' ? 'Call recording (optional)' : 'Add a call recording'}
       <input type="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.mp4,.mov,.amr,.ogg" onchange={(e) => (newFile = e.currentTarget.files?.[0] || null)} />
       <span class="faint hint">It plays on this entry{transcripts ? ', with a transcript' : ''}. MP3, M4A, WAV, MP4 and more, up to 2 GB.</span>
     </label>
@@ -352,7 +364,10 @@
 <style>
   .hist {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
+    /* the form below fits the space it's in (a side panel is narrow even on a big screen) */
+    container-type: inline-size;
   }
   .top {
     display: flex;
@@ -607,9 +622,9 @@
     color: var(--red);
     background: var(--red-soft);
   }
-  @media (max-width: 760px) {
+  @container (max-width: 640px) {
     .entry-form {
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     }
     .field.wide,
     .check {

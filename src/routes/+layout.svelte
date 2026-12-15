@@ -504,14 +504,8 @@
     nav a.desk {
       display: none;
     }
-    /* one row of report tabs that scrolls sideways */
-    .rtabs {
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      scrollbar-width: none;
-    }
+    /* report tabs wrap onto a second row rather than scroll sideways */
     .rtabs a {
-      flex: none;
       padding: 0 10px;
     }
   }
