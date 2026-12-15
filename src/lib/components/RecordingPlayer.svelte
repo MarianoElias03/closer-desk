@@ -54,6 +54,31 @@
 
   const tr = $derived(f.transcript);
   const segs = $derived(tr.status === 'done' ? tr.segments : []);
+
+  // ---- searching the transcript: matches are highlighted, Enter / the arrows step through them ----
+  let q = $state('');
+  let hit = $state(0); // which match is picked (0-based)
+  const needle = $derived(q.trim().toLowerCase());
+  const matches = $derived(needle.length < 2 ? [] : segs.map((s, i) => (s.text.toLowerCase().includes(needle) ? i : -1)).filter((i) => i >= 0));
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // a line split into [text, isMatch] pieces
+  const parts = (text) => (needle.length < 2 ? [[text, false]] : text.split(new RegExp(`(${esc(q.trim())})`, 'gi')).filter(Boolean).map((p) => [p, p.toLowerCase() === needle]));
+  function showMatch(n) {
+    if (!matches.length) return;
+    hit = (n + matches.length) % matches.length;
+    lastWheel = Date.now(); // follow-along leaves it alone for a moment
+    const line = box?.querySelector(`[data-i="${matches[hit]}"]`);
+    if (line) box.scrollTo({ top: Math.max(0, line.offsetTop - box.clientHeight / 3), behavior: 'smooth' });
+  }
+  $effect(() => {
+    needle;
+    hit = 0;
+    if (matches.length) queueMicrotask(() => showMatch(0));
+  });
+  function searchKeys(e) {
+    if (e.key === 'Enter') (e.preventDefault(), showMatch(hit + (e.shiftKey ? -1 : 1)));
+    else if (e.key === 'Escape') (e.preventDefault(), (q = ''));
+  }
   // the line being said now (the last one that has started)
   const cur = $derived.by(() => {
     let lo = 0,
@@ -231,6 +256,16 @@
     <div class="tr-head">
       <span class="k">Transcript</span>
       <span class="tr-acts">
+        <span class="find" class:has={needle.length >= 2}>
+          <Icon name="search" size={14} />
+          <input bind:value={q} onkeydown={searchKeys} placeholder="Search the call" aria-label="Search the transcript" />
+          {#if needle.length >= 2}
+            <span class="cnt num">{matches.length ? `${hit + 1} of ${matches.length}` : 'None'}</span>
+            <button class="nav" onclick={() => showMatch(hit - 1)} disabled={!matches.length} aria-label="Previous match"><Icon name="left" size={13} /></button>
+            <button class="nav" onclick={() => showMatch(hit + 1)} disabled={!matches.length} aria-label="Next match"><Icon name="right" size={13} /></button>
+            <button class="nav" onclick={() => (q = '')} aria-label="Clear search"><Icon name="x" size={13} /></button>
+          {/if}
+        </span>
         <label class="follow"><input type="checkbox" bind:checked={follow} />Follow along</label>
         <button class="btn small ghost" onclick={copyText}>Copy</button>
       </span>
@@ -238,8 +273,8 @@
     <div class="tr" bind:this={box} onwheel={() => (lastWheel = Date.now())} ontouchmove={() => (lastWheel = Date.now())}>
       {#if segs.length}
         {#each segs as seg, i}
-          <button class="line" class:now={i === cur} class:said={i < cur} data-i={i} onclick={() => jump(seg.start)} title="Play from here">
-            <span class="ts num">{clock(seg.start)}</span>{#if seg.speaker}<span class="spk sp-{seg.speaker.charCodeAt(0) % 5}" class:same={i > 0 && segs[i - 1].speaker === seg.speaker} title="Speaker {seg.speaker}">{seg.speaker}</span>{/if}<span>{seg.text}</span>
+          <button class="line" class:now={i === cur} class:said={i < cur} class:found={matches[hit] === i} data-i={i} onclick={() => jump(seg.start)} title="Play from here">
+            <span class="ts num">{clock(seg.start)}</span>{#if seg.speaker}<span class="spk sp-{seg.speaker.charCodeAt(0) % 5}" class:same={i > 0 && segs[i - 1].speaker === seg.speaker} title="Speaker {seg.speaker}">{seg.speaker}</span>{/if}<span>{#each parts(seg.text) as [p, m]}{#if m}<mark>{p}</mark>{:else}{p}{/if}{/each}</span>
           </button>
         {/each}
       {:else}
@@ -488,6 +523,8 @@
   }
   .tr-head {
     display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
     justify-content: space-between;
     align-items: center;
   }
@@ -495,8 +532,71 @@
     font-weight: 700;
     font-size: 13px;
   }
+  /* searching the transcript */
+  .find {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 30px;
+    padding: 0 6px 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--raised, #fff);
+    color: var(--ink-3);
+  }
+  .find:focus-within {
+    border-color: var(--blue);
+  }
+  .find input {
+    width: 120px;
+    border: 0;
+    outline: none;
+    background: none;
+    font: inherit;
+    font-size: 13px;
+    color: var(--ink);
+  }
+  .find.has input {
+    width: 90px;
+  }
+  .cnt {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .nav {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--ink-2);
+    cursor: pointer;
+  }
+  .nav:hover:not(:disabled) {
+    background: var(--iron-soft);
+  }
+  .nav:disabled {
+    opacity: 0.4;
+  }
+  .line :global(mark) {
+    background: #fde68a;
+    color: inherit;
+    border-radius: 3px;
+    padding: 0 1px;
+  }
+  .line.found {
+    box-shadow: inset 3px 0 0 #f59e0b;
+  }
+  .line.found :global(mark) {
+    background: #f59e0b;
+    color: #111;
+  }
   .tr-acts {
     display: inline-flex;
+    flex-wrap: wrap;
     gap: 10px;
     align-items: center;
   }
