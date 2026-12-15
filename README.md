@@ -10,15 +10,42 @@ Built with an AI coding agent, then deployed to my homelab in a container of its
 
 ## What it does
 
+### Dialling and leads
+
 - **One-tap dial counter.** Five big buttons for the outcome of each dial: no answer, booked, not interested, callback, wrong number. Keys 1 to 5 work mid-session, and Z undoes. Totals, spoken-with and pick-up rate update as you go.
 - **Daily logs for dialling and closing.** One editable row per day, in the same layout as the spreadsheet it replaced. Totals and rates are worked out with the same formulas the sheet used, so the numbers match.
+- **Leads with a full history.** Every contact, note, booked call and recording sits on the lead's timeline. A side panel opens a lead from any list, with a note box, and booked calls make a lead by themselves.
+- **Pre-call box and prospect score.** Each offer can have its own pre-call checklist, sums and questions, plus a PDF and email to send before the call. Either can be switched off per offer.
+
+### Calls
+
 - **Calls pulled from Google Calendar.** Any event whose title matches your keywords (for example "Discovery Call") becomes a call, with the lead's name, phone, email and join link.
-- **Fathom recordings attached to each call.** Recordings are matched by meeting link, title or guest email. Each call shows the AI summary and action items, with a link to watch.
-- **Outcomes per call, rolled into the day.** Log no-show, closed, not interested, callback or unqualified on each call. One click copies them into that day's closing tally.
+- **Fathom recordings attached to each call.** Recordings are matched by meeting link, title or guest email. Each call shows the AI summary and action items, with a link to watch. You can also attach your own recordings.
+- **A quick panel for every call.** Clicking a call in a list opens a side panel with the call, the outcome buttons and the lead's history, so you can mark it off without leaving the list. **Open call page** goes to the full page.
+- **A page for every call.** One recording at a time, with a transcript that follows along and can be searched, the call review, and everything you can change. Press **Note** while a recording plays to mark that moment. Someone with several calls gets a "Calls with ..." list to jump between them.
+- **Transcripts with who's speaking.** AssemblyAI gives real word timings and speaker labels. Any OpenAI-compatible Whisper API works too.
+- **Outcomes per call, rolled into the day.** Log no-show, closed, not interested, callback or unqualified, each with its reason. A close records the package sold and the cash collected (cents included), using the services and prices set on the offer.
 - **Week calendar.** Each call is coloured by its outcome, so you can see at a glance which calls are still unlogged.
-- **A page for every call.** Clicking a call opens its own page. It shows the recordings with a transcript that follows along, the call review, and everything you can change. Press **Note** while a recording plays to mark that moment.
-- **Share links.** A read-only link to a call, so a coach can listen without an account. It shows the recordings, transcript, review and your notes, but never contact details, form answers, cash or your call notes. You can make a new link or stop the link at any time.
+
+### Reporting
+
+- **One Reporting tab** with Dialling, Closing, Bookings (where calls came from, and pre-call forms to look at), Closer flow (how your calls score phase by phase) and Feedback.
+- **Feedback.** Notes and reviews other people leave on your calls, with Acknowledge all. A bubble on Reporting and a banner on the call show what's new. You also get an email saying who reviewed which call, never what they wrote, at most one an hour per call. It can be switched off in Settings.
+
+### Sharing and teams
+
+- **Share links.** A read-only link to one recording, so a coach can listen without an account. Guests can leave notes under a screen name (each author gets their own colour) and score the call against your closer flow. The link never shows contact details, form answers, cash or your call notes. You can make a new link or stop it at any time.
+- **Teams.** A leaderboard of everyone's calls, closes and cash (only the totals from the offers each person picks), then a timeline where members post, like and comment, and calls put up for review. A bubble on Teams shows what's new.
 - **Team review.** Put a call up for review in a team. Teammates can listen and leave feedback at moments in the recording, and you get a notification for each note.
+- **Organisations.** A team built around one of your offers. Everyone who joins gets their own copy of it, while their leads and calls stay their own. The packages, keywords, pre-call box and scoring are locked for closers. Only the owner and admins can change them, and their changes reach every copy. Someone who leaves keeps their copy, and gets it back if they rejoin.
+- **Team settings.** Everyone picks which of their offers count. The owner and admins also set the name and the most people allowed, and manage closers. Only the owner can make admins or delete the team.
+
+### Accounts
+
+- **Sign-up with email or Google**, 6-digit email codes, forgot password, and per-account limits on storage and transcripts.
+- **Profiles** with a photo or icon, a name and a bio, shown to your team.
+- **Your own AI.** Make a personal access key in Settings to connect an assistant over MCP, read only or read and write. **Download my data** exports everything on your account.
+- **A public homepage and Docs page** for people who aren't signed in.
 
 ![Call details with the Fathom summary](docs/call-recording.png)
 
@@ -68,28 +95,43 @@ Production build: `npm run build`, then `node build`. Set `PORT`, `HOST` and `DA
 | Variable | Purpose |
 | --- | --- |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | Read your primary Google Calendar |
+| `GOOGLE_REDIRECT_URI` | Turns on "Continue with Google" and Connect Google in Settings. It ends in `/api/google/callback` |
+| `GOOGLE_MAIL_SYNC` | Set to `0` to ask Google only for sending mail, not reading it (reading needs Google's paid security review for other people's accounts) |
+| `APP_URL` | The site's public address, used for links in emails, invites and share links (falls back to `ORIGIN`) |
 | `FATHOM_API_KEY` | Pull recordings, summaries and action items |
+| `TALLY_API_KEY` | Pull pre-call form answers from Tally |
 | `OWNER_NAME` | Name used in the greeting on the Today page |
+| `FIRST_OFFER_NAME`, `FIRST_OFFER_INDUSTRY` | Name and industry of the offer made on first start (default "My offer") |
+| `PRECALL_VIDEO` | The video link sent with pre-call info until one is set in Settings |
 | `DATA_DIR` | Where the SQLite database lives (default `./data`) |
+| `ASSEMBLYAI_API_KEY` | Transcribe call recordings with AssemblyAI: real word timings and who's speaking. Used ahead of Whisper when set |
+| `ASSEMBLYAI_LANGUAGE` | Spoken language for AssemblyAI (default `en`) |
 | `WHISPER_URL`, `WHISPER_MODEL` | Transcribe call recordings with any OpenAI-compatible API: your own Whisper server, Groq (`https://api.groq.com/openai/v1`, `whisper-large-v3`) or OpenAI (`https://api.openai.com/v1`, `whisper-1`). Leave empty to switch transcripts off. Needs `ffmpeg`. |
 | `WHISPER_API_KEY` | Key for a hosted transcription service (not needed for your own server) |
 | `WHISPER_LANGUAGE` | Spoken language of the calls (default `en`) |
 | `SIGNUP_MODE` | Who can make an account: `open` (default), `invite` or `closed`. The admin can change it in Admin, and that choice stays through restarts |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Sends sign-up codes and password resets (Gmail: `smtp.gmail.com`, port 465, an app password). Without it emails only go to the log |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE` | Sends sign-up codes, password resets and call review emails (Gmail: `smtp.gmail.com`, port 465, an app password). Without it emails only go to the log |
+| `MAIL_FROM` | The sender people see, for example `Closer Desk <hello@example.com>` |
 | `GMAIL_SERVICE_ACCOUNT`, `GMAIL_SENDER` | Sends those emails through the Gmail API instead (a Workspace service account key with domain-wide delegation for `gmail.send`). Use this where the host blocks mail ports, like DigitalOcean |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` | Cloudflare Turnstile bot check on sign-up and forgot password |
 | `LIMIT_STORAGE_GB`, `LIMIT_TRANSCRIBE_HOURS` | Per-account limits on stored recordings and monthly transcripts (default 5 GB and 10 hours; the first account has none) |
 | `OPERATOR_NAME`, `CONTACT_EMAIL` | Who runs the site, shown on the terms and privacy pages |
 | `NO_SYNC` | Set to turn off the 10-minute background sync |
-| `CLOSER_MCP_TOKEN` | Turns on the MCP endpoint for AI assistants (at least 24 characters) |
+| `CLOSER_MCP_TOKEN` | The server's own key for the MCP endpoint, for the first account (at least 24 characters). Personal access keys work without it |
+| `LEGAL_UPDATED` | The "last updated" date on the terms and privacy pages |
+
+For testing, `MAIL_STUB=1` and `AUTOMATION_MAIL_STUB=1` log emails instead of sending them, and `NO_AUTOMATIONS=1` stops the automation timer.
 
 The keywords that decide which calendar events count as sales calls are set in the app, under Settings.
 
 ## Sign-in
 
-Every page and API needs a sign-in. The first time you open Closer Desk it asks you to create the
-account (only possible while there are none). Settings > Account lists every signed-in device, signs
-one out, and changes the password (which signs the others out). `/mcp` keeps its own Bearer token.
+The homepage, Docs, terms and privacy pages, and share links are public. Everything else needs a
+sign-in. The first account is made on first open, and becomes the admin. After that, people sign up
+with an email and a 6-digit code, or with Google, depending on the sign-up mode. Team and account
+invite links let people in even when sign-up is invite only. Settings > Account lists every signed-in
+device, signs one out, and changes the password (which signs the others out). `/mcp` uses its own
+Bearer keys.
 
 ## Android app
 
@@ -114,19 +156,26 @@ it as a GitHub Release, so Obtainium can install and update it. Local compile:
 
 ## For AI assistants (MCP)
 
-Closer Desk serves an [MCP](https://modelcontextprotocol.io) endpoint at `/mcp` (Streamable HTTP), so an assistant can read and update the CRM. Set `CLOSER_MCP_TOKEN` and connect with the header `Authorization: Bearer <token>`. The tools are part of the app, so they change with the code on every deploy, and the server reports the commit it was built from.
+Closer Desk serves an [MCP](https://modelcontextprotocol.io) endpoint at `/mcp` (Streamable HTTP), so an assistant can read and update the CRM. Connect with the header `Authorization: Bearer <key>`, using either:
+
+- **a personal access key** made in Settings. It works on that person's account only, and is read only unless they made it read and write. What it changes shows as "by <key name>".
+- **the server's `CLOSER_MCP_TOKEN`**, which works on the first account.
+ The tools are part of the app, so they change with the code on every deploy, and the server reports the commit it was built from.
 
 | Tool | What it does |
 | --- | --- |
 | `crm_overview` | Offers, lead counts per list, rules |
 | `search_leads` | Find leads by list, text, channel or missing field |
 | `get_lead` | One lead with notes, research columns, booked call and history |
+| `search_calls` | Sales calls between two dates: who, when, the outcome and why, the package and cash |
+| `get_call` | One call in full, with transcripts, timestamped notes and reviews |
 | `update_lead`, `update_leads` | Change fields on one or many leads (bulk fills only fill blanks by default) |
 | `add_lead`, `import_leads` | Add leads, with duplicate checks |
-| `log_contact` | Add a call, SMS or email to a lead's history |
+| `log_contact`, `log_contacts` | Add calls, SMS or emails to leads' histories (batches skip ones already logged) |
+| `check_consent`, `set_consent` | Check a lead hasn't asked you to stop, and record when they do |
 | `dialling_stats` | A month's Dialling numbers |
 | `recent_changes` | What was changed through the endpoint |
 
 Only calls you made can count on the Dialling numbers, and only when the assistant is told to count them. There is no delete tool. Every write is recorded in the `api_log` table.
 
-All names, phone numbers and figures in the screenshots are made up.
+All names, phone numbers and figures in the screenshots are made up. The screenshots are from an earlier version, so some screens have changed since.
