@@ -23,15 +23,18 @@
     gap: 6px;
     align-content: start;
     min-width: 0;
+    /* big numbers shrink to fit a narrow column (e.g. $3,249.51 on a phone) */
+    container-type: inline-size;
   }
   .value {
-    font-size: 34px;
+    font-size: min(34px, 17cqi);
+    white-space: nowrap;
   }
   .lg .value {
-    font-size: clamp(34px, 3.6vw, 52px);
+    font-size: min(clamp(34px, 3.6vw, 52px), 17cqi);
   }
   .sm .value {
-    font-size: 24px;
+    font-size: min(24px, 17cqi);
   }
   .label {
     font-size: 13px;

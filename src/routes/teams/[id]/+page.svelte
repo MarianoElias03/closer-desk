@@ -10,6 +10,7 @@
   import { money, pct, relative } from '$lib/fmt.js';
   import { CALL_OUTCOMES } from '$lib/stats.js';
   import { toast } from '$lib/toast.svelte.js';
+  import { dayKey, addDays, wallIso } from '$lib/time.js';
 
   let { data } = $props();
   const s = $derived(data.settings);
@@ -27,6 +28,35 @@
     picked = data.myOffers.filter((o) => o.counted).map((o) => o.id);
   });
   const fresh = $derived(data.feed.filter((x) => x.isNew).length);
+  // scheduling a call with everyone: on your own Google Calendar, with Meet or Zoom from your connections
+  const mo = $derived(data.meetingOptions);
+  const zone = $derived(data.tz);
+  const invitees = $derived(data.members.filter((m) => m.id !== data.me).length);
+  let planning = $state(false);
+  let mt = $state({ title: 'Team call', day: '', time: '10:00', minutes: 30, video: '', calendar: '', agenda: '' });
+  function startPlanning() {
+    mt = { title: 'Team call', day: addDays(dayKey(Date.now(), zone), 1), time: '10:00', minutes: 30, video: mo.meet ? 'meet' : mo.zoom ? 'zoom' : '', calendar: mo.calendars[0]?.acct ?? '', agenda: '' };
+    planning = true;
+  }
+  async function schedule(e) {
+    e.preventDefault();
+    if (!mt.video) return;
+    const j = await call('/meetings', 'schedule', { title: mt.title, agenda: mt.agenda, start: wallIso(mt.day, mt.time, zone), minutes: Number(mt.minutes), video: mt.video, calendar: mt.calendar });
+    if (!j) return;
+    planning = false;
+    toast(j.invited ? `Scheduled. Calendar invites went to ${j.invited} ${j.invited === 1 ? 'person' : 'people'}.` : 'Scheduled. It\'s on the timeline.');
+    for (const w of j.warns || []) toast(w, 'error');
+    invalidateAll();
+  }
+  async function cancelMeet(m) {
+    const j = await call('/meetings', 'cancel', { meetingId: m.id }, `Cancel ${m.title}? Everyone invited gets a cancellation from Google.`, 'Yes, cancel it');
+    if (!j) return;
+    toast('Cancelled');
+    for (const w of j.warns || []) toast(w, 'error');
+    invalidateAll();
+  }
+  const whenLong = (iso) => new Date(iso).toLocaleString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: zone });
+  const live = (m) => Date.parse(m.start) - 10 * 60e3 < Date.now() && Date.now() < Date.parse(m.end);
   const full = $derived(!!s?.maxMembers && data.members.length >= s.maxMembers);
   let settingsOpen = $state(false);
   const keys = (e) => settingsOpen && e.key === 'Escape' && !e.target.closest('input, textarea, select') && (settingsOpen = false);
@@ -157,6 +187,63 @@
       </ol>
     </section>
 
+  <section class="panel">
+    <div class="mhead">
+      <h2>Team calls</h2>
+      {#if !planning}<button class="btn small primary" onclick={startPlanning}><Icon name="calendar" size={14} />Schedule a call</button>{/if}
+    </div>
+    {#if planning}
+      <form class="plan" onsubmit={schedule}>
+        <label class="field wide">What's it about<input bind:value={mt.title} maxlength="120" required /></label>
+        <div class="prow">
+          <label class="field">Day<input type="date" bind:value={mt.day} min={dayKey(Date.now(), zone)} required /></label>
+          <label class="field">Time<input type="time" bind:value={mt.time} required /></label>
+          <label class="field">Length
+            <select bind:value={mt.minutes}>{#each [15, 30, 45, 60, 90, 120] as n}<option value={n}>{n < 60 ? `${n} min` : `${n / 60} hr${n > 60 ? 's' : ''}`}</option>{/each}</select>
+          </label>
+        </div>
+        <fieldset class="vids">
+          <legend>Video</legend>
+          <label class="vid" class:off={!mo.meet} class:on={mt.video === 'meet'}>
+            <input type="radio" name="video" value="meet" bind:group={mt.video} disabled={!mo.meet} />
+            <span><b>Google Meet</b><small>{mo.meet ? 'A Meet link on the calendar invite' : 'Connect a Google calendar in Settings first'}</small></span>
+          </label>
+          <label class="vid" class:off={!mo.zoom} class:on={mt.video === 'zoom'}>
+            <input type="radio" name="video" value="zoom" bind:group={mt.video} disabled={!mo.zoom} />
+            <span><b>Zoom</b><small>{mo.zoom ? 'A new meeting on your Zoom account' : 'Connect Zoom in Settings first'}</small></span>
+          </label>
+        </fieldset>
+        {#if mo.calendars.length > 1}
+          <label class="field wide">Put it on<select bind:value={mt.calendar}>{#each mo.calendars as c (c.acct)}<option value={c.acct}>{c.label}</option>{/each}</select></label>
+        {/if}
+        <label class="field wide">Agenda <span class="faint">(optional)</span><textarea bind:value={mt.agenda} rows="2" maxlength="2000" placeholder="What you'll go over"></textarea></label>
+        <p class="faint small">
+          {#if mo.calendars.length}Everyone else in {data.team.name} ({invitees} {invitees === 1 ? 'person' : 'people'}) gets a calendar invite at their confirmed email, and it goes on the timeline with a notification.{:else if mo.zoom}No Google calendar is connected, so there's no calendar invite: the Zoom link goes on the timeline, with a notification to everyone.{/if}
+          Times are in {zone.replace(/_/g, ' ')}.
+        </p>
+        {#if !mo.meet && !mo.zoom}<p class="small warnline">Connect a Google calendar or Zoom in <a href="/settings">Settings</a> to schedule calls.</p>{/if}
+        <div class="pacts">
+          <button type="button" class="btn small ghost" onclick={() => (planning = false)}>Cancel</button>
+          <button class="btn small primary" disabled={busy || !mt.video}>Schedule and invite</button>
+        </div>
+      </form>
+    {/if}
+    {#if data.meetings.length}
+      <ul class="meets">
+        {#each data.meetings as m (m.id)}
+          <li>
+            <span class="mi"><Icon name="video" size={16} /></span>
+            <span class="mt"><b>{m.title}</b><span class="faint small">{whenLong(m.start)} · {m.video === 'zoom' ? 'Zoom' : 'Google Meet'} · by {data.members.find((x) => x.id === m.organiserId)?.name || 'someone'}</span></span>
+            {#if m.joinUrl}<a class="btn small" class:primary={live(m)} href={m.joinUrl} target="_blank" rel="noopener">Join</a>{/if}
+            {#if m.canCancel}<button class="btn small ghost danger" disabled={busy} onclick={() => cancelMeet(m)} aria-label="Cancel {m.title}"><Icon name="trash" size={13} /></button>{/if}
+          </li>
+        {/each}
+      </ul>
+    {:else if !planning}
+      <p class="faint small">No calls coming up. Schedule one and everyone gets an invite.</p>
+    {/if}
+  </section>
+
   <h2 class="sec">Timeline</h2>
     <form class="panel composer" onsubmit={share}>
       <Avatar profile={data.members.find((m) => m.id === data.me)?.profile} size={38} />
@@ -170,7 +257,7 @@
       <article class="panel item" class:new={it.isNew}>
         <header class="ih">
           <Avatar profile={it.author} size={36} />
-          <span class="iw"><b>{it.author.name || it.author.username}</b><span class="faint small">{it.kind === 'review' ? 'put a call up for review' : 'posted'} · {relative(it.at)}</span></span>
+          <span class="iw"><b>{it.author.name || it.author.username}</b><span class="faint small">{it.kind === 'review' ? 'put a call up for review' : it.kind === 'meeting' ? 'scheduled a team call' : 'posted'} · {relative(it.at)}</span></span>
           {#if it.isNew}<span class="newtag">New</span>{/if}
           {#if it.kind === 'post' && it.canDelete}
             <button class="btn small ghost danger" onclick={async () => (await feed('delete-post', { postId: it.id }, 'Delete this post and its comments?')) && invalidateAll()} title="Delete post"><Icon name="trash" size={14} />Delete</button>
@@ -197,6 +284,13 @@
               <button class="btn small" disabled={busy || !comment[it.id]?.trim()}>Reply</button>
             </form>
           {/if}
+        {:else if it.kind === 'meeting'}
+          {@const m = it.meeting}
+          <div class="rcall">
+            <span class="ri mtg"><Icon name="video" size={18} /></span>
+            <span class="rt"><span><b>{m.title}</b> · {whenLong(m.start)}</span>{#if m.agenda}<span class="rask">{m.agenda}</span>{/if}<span class="faint small">{m.video === 'zoom' ? 'Zoom' : 'Google Meet'}{m.invited ? `, invites sent to ${m.invited}` : ''}</span></span>
+            {#if m.joinUrl && Date.parse(m.end) > Date.now()}<a class="go" href={m.joinUrl} target="_blank" rel="noopener">Join</a>{/if}
+          </div>
         {:else}
           {@const r = it.call}
           {@const o = CALL_OUTCOMES.find((x) => x.key === r.outcome)}
@@ -211,23 +305,22 @@
       <p class="faint empty">Nothing here yet. Post something, or put one of your calls up for review from its page (Team review).</p>
     {/each}
 
-  <section class="panel">
-    <h2>Invites</h2>
-    <p class="spots">
-      <span><b>{data.members.length}{s?.maxMembers ? ` of ${s.maxMembers}` : ''}</b>&nbsp;closer{data.members.length === 1 ? '' : 's'}{s?.maxMembers ? '' : ', no limit'}.</span>
-      {#if full}<span class="fulltag">Full</span>{:else if s?.maxMembers}{s.maxMembers - data.members.length} spot{s.maxMembers - data.members.length === 1 ? '' : 's'} left.{/if}
-    </p>
-    {#if manager}
+  {#if s?.canInvite}
+    <!-- only people who can send invites see this (the owner picks who in Team settings) -->
+    <section class="panel">
+      <h2>Invites</h2>
+      <p class="spots">
+        <span><b>{data.members.length}{s?.maxMembers ? ` of ${s.maxMembers}` : ''}</b>&nbsp;closer{data.members.length === 1 ? '' : 's'}{s?.maxMembers ? '' : ', no limit'}.</span>
+        {#if full}<span class="fulltag">Full</span>{:else if s?.maxMembers}{s.maxMembers - data.members.length} spot{s.maxMembers - data.members.length === 1 ? '' : 's'} left.{/if}
+      </p>
       <div class="invite">
         <button class="btn primary small" disabled={busy || full} onclick={invite}><Icon name="link" size={14} />{link ? 'New invite link' : 'Invite link'}</button>
         {#if data.team.invite_expires}<button class="btn small ghost" disabled={busy} onclick={async () => (await act('stop-invite')) && ((link = ''), invalidateAll())}>Turn off the link</button>{/if}
       </div>
-      {#if full}<p class="faint small">Raise the limit in Team settings to invite more.</p>{:else if data.team.invite_expires && !link}<p class="faint small">A link is live. Make a new one to copy it again (the old one stops working).</p>{/if}
+      {#if full}<p class="faint small">{manager ? 'Raise the limit in Team settings to invite more.' : 'The team is full.'}</p>{:else if data.team.invite_expires && !link}<p class="faint small">A link is live. Make a new one to copy it again (the old one stops working).</p>{/if}
       {#if link}<p class="linkbox"><code>{link}</code><button class="btn small" onclick={() => navigator.clipboard.writeText(link).then(() => toast('Copied'))}>Copy</button></p>{/if}
-    {:else}
-      <p class="faint small">{full ? 'The team is full.' : data.team.invite_expires ? 'Invites are open. Ask the owner or an admin for the link.' : 'Invites are closed right now. The owner or an admin can open them.'}</p>
-    {/if}
-  </section>
+    </section>
+  {/if}
 
   <button class="btn setbtn" onclick={() => (settingsOpen = true)}><Icon name="settings" size={16} />Team settings</button>
 </div>
@@ -264,6 +357,14 @@
           <label class="field">Most people in the team<input type="number" min="1" bind:value={maxMembers} placeholder="No limit" /></label>
           <button class="btn small" disabled={busy}>Save</button>
         </form>
+        {#if owner}
+          <fieldset class="imode">
+            <legend>Who can send invite links</legend>
+            {#each [['open', 'Open', 'Anyone in the team'], ['restricted', 'Restricted', 'You, admins and the people you pick below'], ['closed', 'Closed', 'Only you']] as [k, label, hint]}
+              <label class:on={s.inviteMode === k}><input type="radio" name="imode" checked={s.inviteMode === k} disabled={busy} onchange={async () => (await act('invite-mode', { mode: k })) && (toast(`Invites: ${label.toLowerCase()}`), invalidateAll())} /><span><b>{label}</b><small>{hint}</small></span></label>
+            {/each}
+          </fieldset>
+        {/if}
         {#if s?.org}<p class="faint small">The organisation's offer ({s.org.offerName}): change its packages, keywords, pre-call box and scoring from your copy in <a href="/offers">Offers</a>. Changes reach everyone's copy straight away.</p>{/if}
       </section>
 
@@ -274,7 +375,10 @@
           {#each data.members as m (m.id)}
             <li>
               <Avatar profile={m.profile} size={28} />
-              <span class="mn"><b>{m.name}</b><span class="faint small">{m.role}</span></span>
+              <span class="mn"><b>{m.name}</b><span class="faint small">{m.role}{m.role === 'member' && s?.inviteMode === 'restricted' && m.canInvite ? ' · can invite' : ''}</span></span>
+              {#if m.role === 'member' && s?.inviteMode === 'restricted'}
+                <button class="btn small ghost" disabled={busy} onclick={async () => (await act('member-invite', { userId: m.id, on: !m.canInvite })) && invalidateAll()}>{m.canInvite ? 'Stop invites' : 'Let invite'}</button>
+              {/if}
               {#if m.id !== data.me && m.role !== 'owner'}
                 <span class="macts">
                   {#if owner}
@@ -470,7 +574,7 @@
     min-width: 0;
     padding: 6px 10px;
     border-radius: 10px;
-    background: var(--bg, #f4f6fa);
+    background: var(--iron-soft);
     font-size: 13.5px;
   }
   .cb p {
@@ -542,7 +646,7 @@
   }
   .periods a.on {
     background: var(--ink);
-    color: #fff;
+    color: var(--chalk);
   }
   .rankby {
     display: flex;
@@ -633,7 +737,7 @@
     font-size: 12px;
     padding: 6px 8px;
     border-radius: 8px;
-    background: var(--bg, #f4f6fa);
+    background: var(--iron-soft);
   }
   .row {
     display: flex;
@@ -660,6 +764,156 @@
     margin-top: 14px;
     padding-top: 12px;
     border-top: 1px solid var(--line);
+  }
+  .mhead {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .mhead h2 {
+    margin: 0;
+  }
+  .plan {
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+    margin-bottom: 10px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+  .prow {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 8px;
+  }
+  .plan textarea {
+    width: 100%;
+    font: inherit;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--raised, #fff);
+    color: var(--ink);
+    resize: vertical;
+  }
+  .vids {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 8px;
+  }
+  .vids legend {
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  .vid {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 10px 12px;
+    border: 1.5px solid var(--line);
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  .vid.on {
+    border-color: var(--blue);
+    background: var(--blue-soft);
+  }
+  .vid.off {
+    opacity: 0.5;
+    cursor: not-allowed;
+    background: var(--iron-soft);
+  }
+  .vid span {
+    display: grid;
+    gap: 2px;
+  }
+  .vid small {
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+  .vid input {
+    margin-top: 3px;
+  }
+  .warnline {
+    margin: 0;
+    color: var(--red);
+  }
+  .pacts {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .meets {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+  }
+  .meets li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .mi {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: var(--blue-soft);
+    color: var(--blue);
+    flex: none;
+  }
+  .mt {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+  }
+  .ri.mtg {
+    background: var(--blue-soft);
+    color: var(--blue);
+  }
+  .imode {
+    border: 0;
+    margin: 12px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+  }
+  .imode legend {
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+  .imode label {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 8px 10px;
+    border: 1.5px solid var(--line);
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  .imode label.on {
+    border-color: var(--blue);
+    background: var(--blue-soft);
+  }
+  .imode span {
+    display: grid;
+  }
+  .imode small {
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+  .imode input {
+    margin-top: 3px;
   }
   .spots {
     margin: 0;

@@ -27,6 +27,7 @@
   --slate-soft: #e4e7ee;
 
   --on-yellow: #1a2433;
+  --yellow-ink: #8a6400; /* yellow text that reads on a light background */
   --focus: #2563c9;
   --shadow: 0 1px 0 rgba(26, 36, 51, 0.04), 0 8px 24px -12px rgba(26, 36, 51, 0.18);
 
@@ -63,6 +64,7 @@
     --iron-soft: #222b38;
     --slate-soft: #232a3a;
     --focus: #79a8f5;
+    --yellow-ink: #f5c431;
     --shadow: 0 1px 0 rgba(0, 0, 0, 0.2), 0 10px 28px -14px rgba(0, 0, 0, 0.6);
     color-scheme: dark;
   }

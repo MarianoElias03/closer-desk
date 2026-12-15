@@ -41,6 +41,10 @@ if (!tcol('teams', 'max_members')) db.exec('ALTER TABLE teams ADD COLUMN max_mem
 // an organisation: the offer each member gets a copy of (its details as JSON), and the owner's offer it came from
 if (!tcol('teams', 'offer_template')) db.exec('ALTER TABLE teams ADD COLUMN offer_template TEXT');
 if (!tcol('teams', 'source_offer_id')) db.exec('ALTER TABLE teams ADD COLUMN source_offer_id INTEGER');
+// who can send invite links: 'open' (anyone in it), 'restricted' (the owner, admins and members given
+// it) or 'closed' (the owner only). Teams made before this keep working as they did (owner and admins).
+if (!tcol('teams', 'invite_mode')) db.exec("ALTER TABLE teams ADD COLUMN invite_mode TEXT NOT NULL DEFAULT 'restricted'");
+if (!tcol('team_members', 'can_invite')) db.exec('ALTER TABLE team_members ADD COLUMN can_invite INTEGER NOT NULL DEFAULT 0');
 // whether a member has picked which offers count for the team (people already in a team have)
 if (!tcol('team_members', 'setup_done')) {
   db.exec('ALTER TABLE team_members ADD COLUMN setup_done INTEGER NOT NULL DEFAULT 0');
@@ -65,6 +69,33 @@ const canManage = (teamId, userId) => ['owner', 'admin'].includes(memberRow(team
 function mustManage(teamId, userId) {
   if (!canManage(teamId, userId)) throw new Error('Only the team owner or an admin can do that');
 }
+export const INVITE_MODES = ['open', 'restricted', 'closed'];
+/** Whether this member may make or turn off the team's invite link. */
+export function canInvite(teamId, userId) {
+  const m = memberRow(teamId, userId);
+  if (!m) return false;
+  const mode = db.prepare('SELECT invite_mode FROM teams WHERE id = ?').get(Number(teamId))?.invite_mode || 'restricted';
+  if (m.role === 'owner') return true;
+  if (mode === 'closed') return false;
+  if (mode === 'open') return true;
+  return m.role === 'admin' || !!m.can_invite;
+}
+function mustInvite(teamId, userId) {
+  if (!canInvite(teamId, userId)) throw new Error("You can't send invites for this team. Ask its owner.");
+}
+/** The owner picks who can send invite links. */
+export function setInviteMode(userId, teamId, mode) {
+  if (memberRow(teamId, userId)?.role !== 'owner') throw new Error('Only the team owner can change who sends invites');
+  if (!INVITE_MODES.includes(mode)) throw new Error('Pick open, restricted or closed');
+  db.prepare('UPDATE teams SET invite_mode = ? WHERE id = ?').run(mode, Number(teamId));
+}
+/** In a restricted team, the owner or an admin lets a member send invites (or stops them). */
+export function setMemberInvite(byId, teamId, userId, on) {
+  mustManage(teamId, byId);
+  const m = memberRow(teamId, userId);
+  if (!m) throw new Error('Not in this team');
+  db.prepare('UPDATE team_members SET can_invite = ? WHERE team_id = ? AND user_id = ?').run(on ? 1 : 0, Number(teamId), Number(userId));
+}
 const cleanName = (n) => {
   const v = String(n || '').trim().slice(0, 60);
   if (!v) throw new Error('Give the team a name');
@@ -84,7 +115,7 @@ export function myTeams(userId) {
 
 /** The team's settings and whether you can change them (the owner, and admins the owner made). */
 export function teamSettings(teamId, userId) {
-  const t = db.prepare('SELECT id, name, max_members, offer_template, source_offer_id FROM teams WHERE id = ?').get(Number(teamId));
+  const t = db.prepare('SELECT id, name, max_members, offer_template, source_offer_id, invite_mode FROM teams WHERE id = ?').get(Number(teamId));
   if (!t) return null;
   const me = memberRow(teamId, userId);
   let offer = null;
@@ -95,6 +126,8 @@ export function teamSettings(teamId, userId) {
     maxMembers: t.max_members ?? null,
     members: db.prepare('SELECT count(*) n FROM team_members WHERE team_id = ?').get(Number(teamId)).n,
     canManage: canManage(teamId, userId),
+    inviteMode: t.invite_mode || 'restricted',
+    canInvite: canInvite(teamId, userId),
     role: me?.role || null,
     setupDone: !!me?.setup_done,
     org: offer ? { offerName: offer.name } : null
@@ -193,13 +226,13 @@ export function deleteTeam(userId, teamId) {
 
 /** A new invite link for the team (the old one stops working). Returns the token. */
 export function newTeamInvite(userId, teamId) {
-  mustManage(teamId, userId);
+  mustInvite(teamId, userId);
   const token = randomBytes(18).toString('base64url');
   db.prepare('UPDATE teams SET invite_hash = ?, invite_expires = ? WHERE id = ?').run(sha(token), new Date(Date.now() + INVITE_DAYS * 864e5).toISOString(), Number(teamId));
   return { token, days: INVITE_DAYS };
 }
 export function stopTeamInvite(userId, teamId) {
-  mustManage(teamId, userId);
+  mustInvite(teamId, userId);
   db.prepare('UPDATE teams SET invite_hash = NULL, invite_expires = NULL WHERE id = ?').run(Number(teamId));
 }
 /** The team an invite link is for, or null. */
@@ -305,7 +338,7 @@ export function teamBoard(teamId, from, to) {
   if (!team) return null;
   const members = db
     .prepare(
-      `SELECT m.user_id AS id, m.role, m.joined_at, u.name, u.username,
+      `SELECT m.user_id AS id, m.role, m.can_invite, m.joined_at, u.name, u.username,
               (SELECT count(*) FROM team_offers x JOIN offers o ON o.id = x.offer_id WHERE x.team_id = m.team_id AND o.user_id = m.user_id AND o.archived = 0) AS offers
        FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = ? AND u.disabled = 0`
     )
@@ -318,6 +351,7 @@ export function teamBoard(teamId, from, to) {
       id: mb.id,
       name: mb.name || mb.username,
       role: mb.role,
+      canInvite: !!mb.can_invite,
       offers: mb.offers,
       calls: close.calls,
       showed: close.showed,

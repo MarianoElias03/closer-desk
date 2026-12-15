@@ -57,6 +57,7 @@ export const CHECKS = {
   '/api/teams/[id]': (p) => isMember(p.id, currentUser()),
   // the timeline: members only (which post or comment is checked inside, against this team)
   '/api/teams/[id]/feed': (p) => isMember(p.id, currentUser()),
+  '/api/teams/[id]/meetings': (p) => isMember(p.id, currentUser()),
   // a call up for review in the team: members only, and only while it's up
   '/teams/[id]/calls/[callId]': (p) => canSeeTeamCall(p.id, p.callId, currentUser()),
   '/api/teams/[id]/calls/[callId]': (p) => canSeeTeamCall(p.id, p.callId, currentUser()),

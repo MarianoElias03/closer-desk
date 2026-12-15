@@ -106,7 +106,7 @@
     cursor: default;
   }
   .ph:not(:disabled):hover {
-    background: var(--line-1, rgba(0, 0, 0, 0.04));
+    background: var(--iron-soft);
   }
   .lbl {
     font-size: 13.5px;

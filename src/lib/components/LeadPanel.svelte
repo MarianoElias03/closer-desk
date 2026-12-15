@@ -98,7 +98,7 @@
     align-content: start;
     gap: 14px;
     padding: 16px 18px 28px;
-    background: var(--bg, #f4f6fa);
+    background: var(--iron-soft);
     border-left: 1px solid var(--line);
     box-shadow: -12px 0 32px rgb(10 15 30 / 0.12);
   }

@@ -1,6 +1,7 @@
 import { json, error } from '@sveltejs/kit';
-import { renameTeam, deleteTeam, newTeamInvite, stopTeamInvite, leaveTeam, kickMember, setRole, setTeamOffers, setMaxMembers } from '$lib/server/teams.js';
+import { renameTeam, deleteTeam, newTeamInvite, stopTeamInvite, leaveTeam, kickMember, setRole, setTeamOffers, setMaxMembers, setInviteMode, setMemberInvite } from '$lib/server/teams.js';
 import { forgetTeamFeed } from '$lib/server/teamFeed.js';
+import { forgetTeamMeetings } from '$lib/server/teamMeetings.js';
 
 // Team changes (the guard has already checked you're a member). One action per request.
 export async function POST({ request, locals, params, url }) {
@@ -17,6 +18,12 @@ export async function POST({ request, locals, params, url }) {
         const base = (process.env.APP_URL || process.env.ORIGIN || url.origin).replace(/\/$/, '');
         return json({ link: `${base}/teams/join?t=${token}`, days });
       }
+      case 'invite-mode':
+        setInviteMode(me, id, b.mode);
+        return json({ ok: true });
+      case 'member-invite':
+        setMemberInvite(me, id, b.userId, !!b.on);
+        return json({ ok: true });
       case 'stop-invite':
         stopTeamInvite(me, id);
         return json({ ok: true });
@@ -35,6 +42,7 @@ export async function POST({ request, locals, params, url }) {
       case 'delete':
         deleteTeam(me, id);
         forgetTeamFeed(id);
+        forgetTeamMeetings(id);
         return json({ ok: true });
       case 'settings':
         setMaxMembers(me, id, b.maxMembers);

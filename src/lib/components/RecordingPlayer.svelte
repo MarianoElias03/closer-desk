@@ -614,7 +614,7 @@
     overflow-y: auto;
     padding: 6px;
     border-radius: 10px;
-    background: var(--bg, #f4f6fa);
+    background: var(--iron-soft);
     font-size: 14px;
     line-height: 1.5;
   }

@@ -156,7 +156,7 @@
     margin: 0;
     padding: 8px 10px;
     border-radius: 8px;
-    background: var(--bg, #f4f6fa);
+    background: var(--iron-soft);
     font-size: 12.5px;
     overflow-x: auto;
     white-space: nowrap;

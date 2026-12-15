@@ -216,7 +216,7 @@
     cursor: pointer;
   }
   tbody tr:hover {
-    background: var(--line-1, rgba(0, 0, 0, 0.03));
+    background: var(--iron-soft);
   }
   .num {
     text-align: center;

@@ -60,7 +60,7 @@
     white-space: nowrap;
   }
   .cb {
-    color: var(--yellow-ink, #8a6400);
+    color: var(--yellow-ink);
     font-weight: 600;
   }
   .cb.missing {

@@ -228,7 +228,7 @@ claude mcp add --transport http closer-desk \
     height: 32px;
     border-radius: 50%;
     background: var(--ink);
-    color: #fff;
+    color: var(--chalk);
     font-size: 12px;
   }
   .bar {
@@ -311,7 +311,7 @@ claude mcp add --transport http closer-desk \
     gap: 6px;
     padding: 10px 12px;
     border-radius: 12px;
-    background: var(--bg, #f4f6fa);
+    background: var(--iron-soft);
   }
   .rv {
     display: grid;
@@ -443,7 +443,7 @@ claude mcp add --transport http closer-desk \
     height: 32px;
     border-radius: 50%;
     background: var(--ink);
-    color: #fff;
+    color: var(--chalk);
     font-weight: 800;
   }
   /* ---- developers ---- */

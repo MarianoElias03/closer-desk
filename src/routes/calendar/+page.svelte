@@ -285,7 +285,7 @@
     transform: translateX(-50%);
     z-index: 40;
     background: var(--ink);
-    color: #fff;
+    color: var(--chalk);
     padding: 8px 14px;
     border-radius: 999px;
     font-weight: 700;

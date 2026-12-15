@@ -2,6 +2,7 @@ import { db } from './db.js';
 import { profileOf } from './profile.js';
 import { teamCalls } from './callShare.js';
 import './teams.js'; // makes team_reads
+import { allMeetings } from './teamMeetings.js';
 
 /**
  * A team's timeline: posts members write (with likes and comments) and calls put up for review, newest
@@ -68,6 +69,8 @@ export function teamFeed(teamId, userId, limit = 60) {
   });
   for (const r of teamCalls(teamId))
     items.push({ kind: 'review', id: `call-${r.callId}`, at: r.nominatedAt, author: who(r.ownerId), call: r, isNew: r.ownerId !== Number(userId) && r.nominatedAt > seen });
+  for (const m of allMeetings(teamId, userId))
+    items.push({ kind: 'meeting', id: `meeting-${m.id}`, at: m.createdAt, author: who(m.organiserId), meeting: m, isNew: m.organiserId !== Number(userId) && m.createdAt > seen });
   return items.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).slice(0, limit);
 }
 
@@ -117,7 +120,8 @@ export function unreadTeams(userId) {
     .prepare(
       `SELECT m.team_id,
               (SELECT count(*) FROM team_posts p WHERE p.team_id = m.team_id AND p.user_id != m.user_id AND p.created_at > COALESCE(r.seen_at, '')) +
-              (SELECT count(*) FROM team_calls c WHERE c.team_id = m.team_id AND c.user_id != m.user_id AND c.created_at > COALESCE(r.seen_at, '')) AS n
+              (SELECT count(*) FROM team_calls c WHERE c.team_id = m.team_id AND c.user_id != m.user_id AND c.created_at > COALESCE(r.seen_at, '')) +
+              (SELECT count(*) FROM team_meetings x WHERE x.team_id = m.team_id AND x.user_id != m.user_id AND x.created_at > COALESCE(r.seen_at, '')) AS n
          FROM team_members m LEFT JOIN team_reads r ON r.team_id = m.team_id AND r.user_id = m.user_id
         WHERE m.user_id = ?`
     )

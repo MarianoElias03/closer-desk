@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { teamBoard, myTeamOffers, periodRange, teamSettings } from '$lib/server/teams.js';
 import { teamFeed } from '$lib/server/teamFeed.js';
+import { upcomingMeetings, meetingOptions } from '$lib/server/teamMeetings.js';
 import { profileOf } from '$lib/server/profile.js';
 import { teamCalls } from '$lib/server/callShare.js';
 import { getSettings } from '$lib/server/db.js';
@@ -23,6 +24,9 @@ export function load({ params, url, locals }) {
     reviews: teamCalls(params.id),
     settings: teamSettings(params.id, locals.dataUserId),
     feed: teamFeed(params.id, locals.dataUserId),
+    meetings: upcomingMeetings(params.id, locals.dataUserId),
+    meetingOptions: meetingOptions(),
+    tz: getSettings().timezone,
     period,
     sort,
     from,

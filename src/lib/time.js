@@ -60,3 +60,14 @@ export function weekStart(key) {
   const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   return addDays(key, -((dow + 6) % 7));
 }
+
+/** UTC ISO instant for a wall-clock time (YYYY-MM-DD and HH:MM) in tz. */
+export function wallIso(key, hm, tz) {
+  const [y, m, d] = key.split('-').map(Number);
+  const [h, mi] = String(hm).split(':').map(Number);
+  const guess = Date.UTC(y, m - 1, d, h, mi);
+  // the offset at the instant itself (twice, so a daylight-saving change in between settles)
+  let t = guess - tzOffset(guess, tz) * 60000;
+  t = guess - tzOffset(t, tz) * 60000;
+  return new Date(t).toISOString();
+}

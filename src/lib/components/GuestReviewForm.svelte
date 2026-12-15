@@ -122,7 +122,7 @@
   .guide {
     font-size: 13px;
     color: var(--ink-2);
-    background: var(--bg, #f4f6fa);
+    background: var(--iron-soft);
     border-radius: 8px;
     padding: 8px 10px;
   }
