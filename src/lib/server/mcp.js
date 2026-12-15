@@ -26,6 +26,9 @@ import {
 import { FILTERS, listLeads, STAGES, entryLabel, wallClock, REASONS } from '../leads.js';
 import { sdrSummary } from '../stats.js';
 import { dayKey, monthBounds } from '../time.js';
+import { callsRange, getCall, currentUser } from './db.js';
+import { listFiles } from './callFiles.js';
+import { notesFor, guestReviewsFor } from './callShare.js';
 
 export const VERSION = (() => {
   try {
@@ -43,6 +46,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS api_log (
   args TEXT NOT NULL,
   result TEXT NOT NULL
 )`);
+// whose change it was (each account's keys see only their own); older rows are the server owner's
+if (!db.prepare('PRAGMA table_info(api_log)').all().some((c) => c.name === 'user_id')) db.exec('ALTER TABLE api_log ADD COLUMN user_id INTEGER');
 
 const tz = () => getSettings().timezone;
 const today = () => dayKey(Date.now(), tz());
@@ -557,12 +562,104 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { limit: { type: 'number', default: 20, maximum: 200 } } },
     run(a) {
       return db
-        .prepare('SELECT at, tool, offer_id, args, result FROM api_log ORDER BY id DESC LIMIT ?')
-        .all(Math.min(Number(a.limit) || 20, 200))
+        .prepare('SELECT at, tool, offer_id, args, result FROM api_log WHERE user_id IS ? OR (user_id IS NULL AND ? = 1) ORDER BY id DESC LIMIT ?')
+        .all(currentUser(), isOwnerUser() ? 1 : 0, Math.min(Number(a.limit) || 20, 200))
         .map((r) => ({ ...r, args: JSON.parse(r.args), result: JSON.parse(r.result) }));
+    }
+  },
+  {
+    name: 'search_calls',
+    description:
+      'Sales calls on an offer between two dates (default: the last 30 days and the next 14): who, when, the outcome and why, the package sold, cash collected, whether it has a recording and review. Read only.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        offer: { type: ['string', 'number'], description: 'Offer name or id. Defaults to the first offer where you take calls.' },
+        from: { type: 'string', description: 'YYYY-MM-DD' },
+        to: { type: 'string', description: 'YYYY-MM-DD (inclusive)' },
+        outcome: { type: 'string', enum: ['pending', 'no_show', 'closed', 'not_interested', 'callback', 'unqualified'] },
+        query: { type: 'string', description: 'Part of the name, email or phone' }
+      }
+    },
+    run(a) {
+      const offers = listOffers({ includeArchived: false });
+      const o = a.offer == null || a.offer === '' ? offers.find((x) => x.roles.includes('closing')) || offers[0] : pickOffer(a.offer);
+      if (!o) throw new Error('No offers yet');
+      const day = 864e5;
+      const from = a.from ? new Date(`${a.from}T00:00:00Z`).getTime() - day : Date.now() - 30 * day;
+      const to = a.to ? new Date(`${a.to}T00:00:00Z`).getTime() + 2 * day : Date.now() + 14 * day;
+      const q = String(a.query || '').toLowerCase();
+      const calls = callsRange(o.id, new Date(from).toISOString(), new Date(to).toISOString())
+        .filter((c) => !a.outcome || c.outcome === a.outcome)
+        .filter((c) => !q || [c.prospect, c.email, c.phone].some((x) => String(x || '').toLowerCase().includes(q)))
+        .slice(-300);
+      return {
+        offer: o.name,
+        count: calls.length,
+        calls: calls.map((c) => ({
+          call_id: c.id,
+          prospect: c.prospect,
+          start: c.start,
+          kind: c.kind,
+          outcome: c.outcome,
+          reason: c.subOutcome || undefined,
+          package: c.service || undefined,
+          cash: c.cash || 0,
+          callback_date: c.callbackDate || undefined,
+          recordings: c.files,
+          reviewed: !!c.review
+        }))
+      };
+    }
+  },
+  {
+    name: 'get_call',
+    description:
+      "One call in full: outcome, package and cash, your notes, each recording's transcript (timed lines, with speakers when known), the timestamped notes on the recordings, and the call reviews scored against the closer flow. Read only. Transcripts can hold personal details: keep them private.",
+    inputSchema: { type: 'object', properties: { call_id: { type: 'string' } }, required: ['call_id'] },
+    run(a) {
+      const c = getCall(String(a.call_id || ''));
+      if (!c) throw new Error('No call with that id on your offers');
+      const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+      return {
+        call_id: c.id,
+        prospect: c.prospect,
+        email: c.email,
+        phone: c.phone,
+        start: c.start,
+        end: c.end,
+        kind: c.kind,
+        outcome: c.outcome,
+        reason: c.subOutcome || undefined,
+        package: c.service || undefined,
+        cash: c.cash || 0,
+        notes: c.notes || undefined,
+        recordings: listFiles(c.id)
+          .filter((f) => f.kind !== 'file')
+          .map((f) => ({
+            name: f.name,
+            transcript:
+              f.transcript.status === 'done'
+                ? f.transcript.segments.length
+                  ? f.transcript.segments.map((x) => `[${clock(x.start)}]${x.speaker ? ` ${x.speaker}:` : ''} ${x.text}`).join('\n')
+                  : f.transcript.text
+                : `(${f.transcript.status || 'no transcript'})`
+          })),
+        recording_notes: notesFor(c.id).map((n) => ({ at_seconds: n.at, by: n.author, note: n.text })),
+        review: c.review || undefined,
+        guest_reviews: guestReviewsFor(c.id).map((r) => ({ by: r.reviewer, scores: r.scores, notes: r.notes, summary: r.summary }))
+      };
     }
   }
 ];
+// the server owner's account sees the older changes logged before accounts were told apart
+const isOwnerUser = () => {
+  try {
+    return db.prepare('SELECT MIN(id) id FROM users').get()?.id === currentUser();
+  } catch {
+    return false;
+  }
+};
 
 function applyUpdate(offerId, l, a) {
   const patch = toPatch(a.set || {});
@@ -597,9 +694,11 @@ const PROTOCOL = '2025-06-18';
 const ok = (id, result) => ({ jsonrpc: '2.0', id, result });
 const fail = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
 
-function callTool(name, args) {
+function callTool(name, args, canWrite = true) {
   const tool = TOOLS.find((t) => t.name === name);
   if (!tool) return { content: [{ type: 'text', text: `Unknown tool ${name}` }], isError: true };
+  if (tool.write && !canWrite)
+    return { content: [{ type: 'text', text: 'This key is read only. Make a "read and write" key in Closer Desk (Settings > AI and data access) to change things.' }], isError: true };
   try {
     const result = tool.write ? db.transaction(() => tool.run(args || {}))() : tool.run(args || {});
     if (tool.write) {
@@ -608,12 +707,13 @@ function callTool(name, args) {
         offerId = pickOffer(args?.offer).id;
       } catch {}
       const short = JSON.stringify(result).length > 4000 ? { summary: Object.fromEntries(Object.entries(result).filter(([, v]) => typeof v !== 'object')) } : result;
-      db.prepare('INSERT INTO api_log(at, tool, offer_id, args, result) VALUES(?, ?, ?, ?, ?)').run(
+      db.prepare('INSERT INTO api_log(at, tool, offer_id, args, result, user_id) VALUES(?, ?, ?, ?, ?, ?)').run(
         new Date().toISOString(),
         name,
         offerId,
         JSON.stringify(args || {}).slice(0, 20000),
-        JSON.stringify(short)
+        JSON.stringify(short),
+        currentUser()
       );
     }
     return { content: [{ type: 'text', text: JSON.stringify(result, null, 1) }], structuredContent: result };
@@ -622,7 +722,8 @@ function callTool(name, args) {
   }
 }
 
-export function handleRpc(msg) {
+/** One JSON-RPC message. canWrite: false for a read-only key (tools that change things are hidden and refused). */
+export function handleRpc(msg, { canWrite = true } = {}) {
   if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(msg?.id ?? null, -32600, 'Invalid request');
   const { id, method, params } = msg;
   if (id === undefined) return null; // notification, e.g. notifications/initialized
@@ -638,9 +739,11 @@ export function handleRpc(msg) {
     case 'ping':
       return ok(id, {});
     case 'tools/list':
-      return ok(id, { tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
+      return ok(id, {
+        tools: TOOLS.filter((t) => canWrite || !t.write).map(({ name, description, inputSchema, write }) => ({ name, description, inputSchema, annotations: { readOnlyHint: !write } }))
+      });
     case 'tools/call':
-      return ok(id, callTool(params?.name, params?.arguments));
+      return ok(id, callTool(params?.name, params?.arguments, canWrite));
     default:
       return fail(id, -32601, `Method not found: ${method}`);
   }

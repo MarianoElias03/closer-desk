@@ -1,4 +1,5 @@
 <script>
+  import ApiAccess from '$lib/components/ApiAccess.svelte';
   import { page } from '$app/state';
   import { invalidateAll } from '$app/navigation';
   import Icon from '$lib/components/Icon.svelte';
@@ -147,6 +148,8 @@
     </dl>
     <p class="muted small">Totals across every offer.</p>
   </section>
+
+  <ApiAccess />
 </div>
 
 <style>
