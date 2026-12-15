@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { goto, invalidateAll } from '$app/navigation';
   import Icon from './Icon.svelte';
+  import { openLead } from '$lib/leadPanel.svelte.js';
   import {
     FILTERS,
     SORTS,
@@ -112,7 +113,7 @@
 
   function openRow(e, l) {
     if (e.target.closest('a, button, input, select')) return;
-    goto(`/leads/${l.id}${query}`);
+    openLead(l.id, `/leads/${l.id}${query}`);
   }
 
   const callOutcome = (k) => CALL_OUTCOMES.find((o) => o.key === k) || CALL_OUTCOMES[0];
@@ -243,7 +244,7 @@
                   {#if col.key === 'score'}
                     <span class="sc num" class:none={l.score == null}>{l.score ?? '–'}</span>
                   {:else if col.key === 'name'}
-                    <a class="nm" href="/leads/{l.id}{query}">{leadName(l)}</a>{#if l.doNotContact?.length}<span class="dnc" title={consentLabel(l.doNotContact)}>{l.doNotContact.length === 3 ? 'DNC' : l.doNotContact.map((c) => (c === 'call' ? 'no call' : c === 'sms' ? 'no SMS' : 'no email')).join(', ')}</span>{/if}
+                    <a class="nm" href="/leads/{l.id}{query}" onclick={(e) => !(e.metaKey || e.ctrlKey || e.shiftKey) && (e.preventDefault(), openLead(l.id, `/leads/${l.id}${query}`))}>{leadName(l)}</a>{#if l.doNotContact?.length}<span class="dnc" title={consentLabel(l.doNotContact)}>{l.doNotContact.length === 3 ? 'DNC' : l.doNotContact.map((c) => (c === 'call' ? 'no call' : c === 'sms' ? 'no SMS' : 'no email')).join(', ')}</span>{/if}
                   {:else if col.key === 'contact'}
                     {l.contact}
                   {:else if col.key === 'phone'}

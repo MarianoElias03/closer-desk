@@ -9,7 +9,8 @@
   import { CALL_OUTCOMES, closeReasonOptions } from '$lib/stats.js';
 
   // call: the call; outcome: the one being logged; onsaved / oncancel: after saving or backing out
-  let { call, outcome, tz, onsaved = () => {}, oncancel = () => {} } = $props();
+  // onsave(body): save it some other way (a lead closed from its page); returns true when saved
+  let { call, outcome, tz, onsaved = () => {}, oncancel = () => {}, onsave = null } = $props();
 
   const label = $derived(CALL_OUTCOMES.find((o) => o.key === outcome)?.label || outcome);
   const options = $derived(closeReasonOptions(outcome, page.data.closeReasons || {}).slice(0, 12));
@@ -52,13 +53,14 @@
     if (isClose && (cash === '' || !(Number(cash) >= 0))) return toast('Put in the cash collected', 'error');
     busy = true;
     try {
-      const r = await fetch(`/api/calls/${encodeURIComponent(call.id)}`, {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ outcome, subOutcome: reason, ...(isCb ? { callbackDate: date, callbackTime: time || null } : {}), ...(isClose ? { service, cash: Number(cash) } : {}) })
-      });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.message || 'Could not save it');
+      const body = { outcome, subOutcome: reason, ...(isCb ? { callbackDate: date, callbackTime: time || null } : {}), ...(isClose ? { service, cash: Number(cash) } : {}) };
+      if (onsave) {
+        if (!(await onsave(body))) return;
+      } else {
+        const r = await fetch(`/api/calls/${encodeURIComponent(call.id)}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.message || 'Could not save it');
+      }
       const sold = isClose ? `, ${service ? `${service}, ` : ''}${money(Number(cash))} collected` : '';
       const when = isCb ? `, call back ${new Date(date + 'T00:00:00Z').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}${time ? ` ${hm12(time)}` : ''}` : '';
       toast(`${call.prospect}: ${label.toLowerCase()}, ${reason[0].toLowerCase()}${reason.slice(1)}${when}${sold}`);

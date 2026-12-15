@@ -385,7 +385,7 @@ function scan(a) {
     if (rows.length) db.prepare('UPDATE automations SET dial_cursor = ? WHERE id = ?').run(rows.at(-1).id, a.id);
   } else if (a.trigger === 'lead_added') {
     // added by hand, the dialler or Alfred; a spreadsheet import never emails a whole list
-    const rows = db.prepare('SELECT * FROM leads WHERE id > ? ORDER BY id').all(raw.lead_cursor);
+    const rows = db.prepare('SELECT * FROM leads WHERE id > ? ORDER BY id').all(raw.lead_cursor).filter((l) => l.source !== 'booking'); // made from a booked call
     const imported = db.prepare("SELECT 1 FROM lead_activity WHERE lead_id = ? AND kind = 'import' LIMIT 1");
     for (const l of rows) if (offerOk(a, l.offer_id) && !imported.get(l.id)) queue(a, { event_key: `lead:${l.id}`, lead_id: l.id, due_at: addMinutes(l.created_at > now ? l.created_at : now, a.waitMinutes) });
     if (rows.length) db.prepare('UPDATE automations SET lead_cursor = ? WHERE id = ?').run(rows.at(-1).id, a.id);

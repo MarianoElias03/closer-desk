@@ -98,7 +98,7 @@ export const STAGES = {
 export const stageOf = (l) => STAGES[l.stage] || STAGES.new;
 
 const DIALABLE = ['new', 'no_answer', 'callback'];
-export const isDue = (l, today) => !!l.followUp && l.followUp <= today && DIALABLE.includes(l.stage);
+export const isDue = (l, today) => l.source !== 'booking' && !!l.followUp && l.followUp <= today && DIALABLE.includes(l.stage);
 
 export const FILTERS = [
   { key: 'queue', label: 'To dial', test: (l, today) => inQueue(l, today) },
@@ -113,6 +113,8 @@ export const FILTERS = [
 /** Ready to ring today: never called, no answer, or a callback whose date has come. */
 export function inQueue(l, today) {
   if (!DIALABLE.includes(l.stage)) return false;
+  // made from a booking, not a cold lead: never in the call queue (even if the call is cancelled)
+  if (l.source === 'booking') return false;
   // asked not to be called: never in the call queue
   if (l.doNotContact?.includes('call')) return false;
   if (l.followUp) return l.followUp <= today;

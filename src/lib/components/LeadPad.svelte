@@ -9,6 +9,8 @@
   import { dayLabel } from '$lib/fmt.js';
   import { addDays } from '$lib/time.js';
   import { toast } from '$lib/toast.svelte.js';
+  import { page } from '$app/state';
+  import OutcomeForm from './OutcomeForm.svelte';
 
   /**
    * Note box, the five outcome pads (keys 1 to 5), then the reason (second disposition) for the
@@ -17,7 +19,20 @@
    */
   let { lead, today, onlogged, reasons = {}, busy = $bindable(false), mode = 'sdr', canBook = true } = $props();
   // dialling offers get the five call outcomes; DM setting offers get the DM ones
-  const PADS = $derived(mode === 'dm' ? DM_PAD : SDR_OUTCOMES);
+  // offers where you take the calls also get Closed: the package, the cash, and the call it goes on
+  const canClose = $derived(mode !== 'dm' && (page.data.offer?.roles || []).includes('closing'));
+  const PADS = $derived(mode === 'dm' ? DM_PAD : canClose ? [...SDR_OUTCOMES, { key: 'closed', label: 'Closed', tone: 'green' }] : SDR_OUTCOMES);
+  // the close form works on a call; this stands in for the lead's (made when it's saved, if they have none)
+  const closeCall = $derived({ id: lead.call?.id || '', offerId: lead.offerId ?? page.data.offer?.id, outcome: 'pending', prospect: leadName(lead), subOutcome: '', service: '', cash: 0 });
+  async function saveClose(body) {
+    const r = await fetch(`/api/leads/${lead.id}/close`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, note }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.message || 'Could not log the close');
+    note = '';
+    pending = null;
+    await invalidateAll();
+    return true;
+  }
 
   let note = $state('');
   let pending = $state(null); // outcome key waiting for its reason
@@ -121,6 +136,7 @@
   function onkey(e) {
     if (e.target.closest('input, textarea, select, [contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (document.querySelector('[role="dialog"]')) return;
+    if (pending === 'closed') return; // the close form has its own keys
     if (pending) {
       const i = Number(e.key) - 1;
       if (i >= 0 && i < options.length) {
@@ -181,7 +197,11 @@
     {/each}
   </div>
 
-  {#if pending}
+  {#if pending === 'closed'}
+    <div transition:slide={{ duration: 180 }}>
+      <OutcomeForm call={closeCall} outcome="closed" tz={page.data.tz} onsave={saveClose} oncancel={() => (pending = null)} />
+    </div>
+  {:else if pending}
     {@const tone = PADS.find((o) => o.key === pending)?.tone ?? 'none'}
     <div class="why t-{tone}" transition:slide={{ duration: 180 }}>
       {#if pending === 'callback'}

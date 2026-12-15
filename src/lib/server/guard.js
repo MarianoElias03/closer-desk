@@ -37,6 +37,8 @@ export const CHECKS = {
   '/api/leads/[id]/dials/[dialId]': (p) => lead(p.id) && has('SELECT 1 FROM lead_dials WHERE id = ? AND lead_id = ?', Number(p.dialId), Number(p.id)),
   '/api/leads/[id]/email': (p) => lead(p.id),
   '/api/leads/[id]/history': (p) => lead(p.id),
+  '/api/leads/[id]/notes': (p) => lead(p.id),
+  '/api/leads/[id]/close': (p) => lead(p.id),
   '/api/leads/[id]/precall.pdf': (p) => lead(p.id),
   '/api/leads/[id]/precall/send': (p) => lead(p.id),
   '/api/leads/[id]/precall': (p) => lead(p.id),

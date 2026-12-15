@@ -7,6 +7,7 @@
   import CallEntries from '$lib/components/CallEntries.svelte';
   import { callEntries } from '$lib/callPicker.svelte.js';
   import { page } from '$app/state';
+  import { openLead } from '$lib/leadPanel.svelte.js';
   import { CALL_OUTCOMES } from '$lib/stats.js';
   import { time, dayLabel, duration, relative } from '$lib/fmt.js';
   import { dayKey } from '$lib/time.js';
@@ -102,7 +103,7 @@
 <p class="back"><a href="/closing#calls" onclick={(e) => history.length > 1 && (e.preventDefault(), history.back())}>Back</a></p>
 <header class="top">
   <span class="kind">{call.kind}</span>
-  <h1>{call.prospect}</h1>
+  <h1>{call.prospect}{#if data.leadId}<button class="btn small leadbtn" onclick={() => openLead(data.leadId)}><Icon name="users" size={14} />Lead</button>{/if}</h1>
   <p class="muted">
     {dayLabel(dayKey(call.start, tz), { weekday: 'long', day: 'numeric', month: 'long' })}, {time(call.start, tz)} for {duration(call.start, call.end)}
     {#if outcome && call.outcome !== 'pending'}<span class="chip t-{outcome.tone}">{outcome.label}{call.subOutcome ? `: ${call.subOutcome}` : ''}</span>{/if}
@@ -229,6 +230,17 @@
   }
   h1 {
     margin: 2px 0 6px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+  }
+  .leadbtn {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    font-family: inherit;
+    letter-spacing: 0;
   }
   .top p {
     margin: 0;

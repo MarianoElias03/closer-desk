@@ -19,7 +19,7 @@
   );
   const entries = $derived(show === 'updates' ? acts : show ? all.filter((d) => d.channel === show) : merged);
   const byChannel = $derived(Object.fromEntries(CHANNELS.map((c) => [c.key, all.filter((d) => d.channel === c.key).length])));
-  const ACT_ICON = { edit: 'edit', notes: 'edit', details: 'edit', created: 'plus', import: 'upload', precall: 'dollar', pdf: 'upload', 'pdf-view': 'external', mail: 'mail', call: 'video', calendar: 'calendar', score: 'chart' };
+  const ACT_ICON = { note: 'chat', callrec: 'handshake', edit: 'edit', notes: 'edit', details: 'edit', created: 'plus', import: 'upload', precall: 'dollar', pdf: 'upload', 'pdf-view': 'external', mail: 'mail', call: 'video', calendar: 'calendar', score: 'chart' };
   const actLong = (a) => a.detail && (a.detail.length > 160 || a.detail.split('\n').length > 3);
   const outcome = entryType;
   // only calls you made can go in the Dialling numbers, and DM outcomes in the DM Setting numbers
@@ -196,9 +196,9 @@
           <i class="dot"></i>
           {#if d.act}
             <div class="what">
-              <span class="when"><Icon name={ACT_ICON[d.kind] || 'edit'} size={12} />Update, {whenLabel(d.at, tz)}{d.actor ? `, by ${d.actor}` : ''}</span>
-              <span class="act-text">{d.text}</span>
-              {#if d.detail && d.kind === 'notes'}
+              <span class="when"><Icon name={ACT_ICON[d.kind] || 'edit'} size={12} />{d.kind === 'note' ? 'Note' : d.kind === 'callrec' ? 'Call' : 'Update'}, {whenLabel(d.at, tz)}{d.actor ? `, by ${d.actor}` : ''}</span>
+              <span class="act-text" class:strong={d.kind === 'note' || d.kind === 'callrec'}>{d.text}{#if d.href}&nbsp;<a class="open-call" href={d.href}>Open call</a>{/if}</span>
+              {#if d.detail && ['notes', 'note', 'callrec'].includes(d.kind)}
                 <div class="body" class:folded={actLong(d) && !unfolded.includes(`a${d.id}`)}>{d.detail}</div>
                 {#if actLong(d)}<button class="more" onclick={() => flip(`a${d.id}`)}>{unfolded.includes(`a${d.id}`) ? 'Show less' : 'Show all'}</button>{/if}
               {/if}
@@ -430,6 +430,14 @@
     height: 8px;
     left: -5px;
     top: 13px;
+  }
+  .act-text.strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .open-call {
+    font-weight: 600;
+    font-size: 12.5px;
   }
   .act-text {
     color: var(--ink-2);

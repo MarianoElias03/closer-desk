@@ -5,6 +5,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import Toasts from '$lib/components/Toasts.svelte';
   import CallPicker from '$lib/components/CallPicker.svelte';
+  import LeadPanel from '$lib/components/LeadPanel.svelte';
   import { toast } from '$lib/toast.svelte.js';
   import { relative } from '$lib/fmt.js';
   import OfferSwitcher from '$lib/components/OfferSwitcher.svelte';
@@ -139,7 +140,7 @@
 {/if}
 
 <Toasts />
-{#if data.user}<CallPicker tz={data.tz} />{/if}
+{#if data.user}<CallPicker tz={data.tz} /><LeadPanel />{/if}
 
 <style>
   .shell {

@@ -509,6 +509,7 @@ const CALL_SELECT = `
   SELECT c.*, f.title AS f_title, f.url AS f_url, f.share_url AS f_share_url, f.summary AS f_summary,
          f.action_items AS f_action_items, f.start AS f_start,
          (SELECT l.id FROM leads l WHERE l.call_id = c.id LIMIT 1) AS lead_id,
+         (SELECT l.id FROM leads l WHERE l.call_id = c.id AND l.source != 'booking' LIMIT 1) AS lead_sdr,
          (SELECT count(*) FROM call_files cf WHERE cf.call_id = c.id) AS file_count,
          (SELECT json_object('id', fa.id, 'submittedAt', fa.submitted_at, 'tag', fa.tag, 'tagWhy', fa.tag_why, 'status', fa.status, 'matchedBy', fa.matched_by, 'answers', json(fa.answers))
             FROM form_answers fa WHERE fa.call_id = c.id ORDER BY fa.submitted_at DESC LIMIT 1) AS form_j,
@@ -594,7 +595,7 @@ function shapeCall(r) {
     callbackTime: r.callback_time || null,
     subOutcome: r.sub_outcome || '',
     service: r.service || '',
-    bookedBy: r.booked_by || (r.lead_id || r.meeting_id ? 'me' : 'direct'),
+    bookedBy: r.booked_by || (r.lead_sdr || r.meeting_id ? 'me' : 'direct'),
     bookedByGuess: !r.booked_by,
     form: (() => {
       try {
@@ -983,6 +984,11 @@ db.exec(`CREATE TABLE IF NOT EXISTS lead_activity (
   at TEXT NOT NULL
 )`);
 db.exec('CREATE INDEX IF NOT EXISTS lead_activity_lead ON lead_activity(lead_id)');
+// leads made from a booked call (source 'booking'): not something you dialled, so they never count as
+// your booking, never go in the dial queue and never set off "a lead is added" automations.
+if (!hasColumn('leads', 'source')) db.exec("ALTER TABLE leads ADD COLUMN source TEXT NOT NULL DEFAULT ''");
+// every booked call that's been given its lead, so a lead you delete isn't made again
+db.exec(`CREATE TABLE IF NOT EXISTS auto_lead_calls (call_id TEXT PRIMARY KEY, lead_id INTEGER, at TEXT NOT NULL)`);
 
 /** Who is making changes right now (e.g. Alfred over MCP). Wrap work in actor.run('Alfred', fn). */
 export const actor = new AsyncLocalStorage();
@@ -1009,6 +1015,63 @@ export function logActivity(leadId, kind, text, { detail = '', merge = 0 } = {})
 
 export const leadActivity = (leadId) =>
   db.prepare('SELECT * FROM lead_activity WHERE lead_id = ? ORDER BY at, id').all(Number(leadId)).map((r) => ({ id: r.id, kind: r.kind, text: r.text, detail: r.detail, actor: r.actor, at: r.at }));
+
+/**
+ * A lead's calls for its timeline: every call with that person in the lead's offer (same mobile, email
+ * or name, or the call linked to the lead), with its outcome, package, cash and the notes on it. Shaped
+ * like activity entries (kind 'callrec') so the history shows them among everything else by time.
+ */
+export function leadCallEntries(lead) {
+  const pk = phoneKey(lead.phone || '');
+  const em = String(lead.email || '').trim().toLowerCase();
+  const names = [lead.contact, lead.business].map((x) => String(x || '').trim().toLowerCase()).filter((x) => x.length >= 3);
+  const linked = lead.call?.id ?? lead.call_id;
+  const rows = db
+    .prepare(`SELECT * FROM calls WHERE offer_id = ? AND status != 'cancelled' ORDER BY start`)
+    .all(lead.offerId ?? lead.offer_id)
+    .filter(
+      (c) =>
+        c.id === linked ||
+        (pk && phoneKey(c.phone || '') === pk) ||
+        (em && String(c.email || '').trim().toLowerCase() === em) ||
+        names.includes(String(c.prospect || '').trim().toLowerCase())
+    );
+  let recNotes = () => [];
+  try {
+    const q = db.prepare(
+      `SELECT n.at_sec, n.text, coalesce(n.guest_name, nullif(u.name, ''), u.username, 'Someone') AS who
+         FROM call_notes n LEFT JOIN users u ON u.id = n.user_id WHERE n.call_id = ? ORDER BY n.file_id, coalesce(n.at_sec, 1e12)`
+    );
+    recNotes = (id) => q.all(id);
+  } catch {} // no recording notes table yet
+  const clock = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+  const LABEL = { no_show: 'No show', closed: 'Closed', not_interested: 'Not interested', callback: 'Callback', unqualified: 'Unqualified' };
+  return rows.map((c) => {
+    const out =
+      c.outcome && c.outcome !== 'pending'
+        ? `${LABEL[c.outcome] || c.outcome}${c.sub_outcome ? `, ${c.sub_outcome}` : ''}`
+        : Date.parse(c.start) > Date.now()
+          ? 'Coming up'
+          : 'No outcome yet';
+    const sold = c.outcome === 'closed' ? `. ${c.service ? `${c.service}, ` : ''}$${Number(c.cash || 0).toLocaleString('en-AU', { maximumFractionDigits: 2 })} collected` : '';
+    const notes = recNotes(c.id).map((n) => `${n.at_sec != null ? `[${clock(n.at_sec)}] ` : ''}${n.who}: ${n.text}`);
+    const detail = [c.notes ? `Call notes: ${c.notes}` : '', ...notes].filter(Boolean).join('\n');
+    return { id: `call-${c.id}`, kind: 'callrec', text: `${c.kind || 'Call'}: ${out}${sold}`, detail, actor: '', at: c.start, href: `/calls/${encodeURIComponent(c.id)}` };
+  });
+}
+/** Activity plus the person's calls, oldest first (the history shows newest first). */
+export const leadTimeline = (lead) => [...leadActivity(lead.id), ...leadCallEntries(lead)].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+
+/** A note you write on a lead: the first line is the headline, the rest shows under it. */
+export function addLeadNote(leadId, text) {
+  const t = String(text || '').trim().slice(0, 2000);
+  if (!t) throw new Error('Write the note first');
+  const first = t.split('\n')[0];
+  const head = first.slice(0, 300);
+  // a long first line carries on in the body; otherwise the body is the lines after it
+  const rest = first.length > 300 ? t.slice(300) : t.slice(first.length).trim();
+  logActivity(leadId, 'note', head, { detail: rest });
+}
 
 const FIELD_NAME = { business: 'Business', contact: 'Name', phone: 'Mobile', email: 'Email', suburb: 'Suburb', category: 'Category', score: 'Score' };
 
@@ -1131,6 +1194,8 @@ function shapeColdLead(r, dials) {
     extra: JSON.parse(r.extra || '[]'),
     call,
     stage,
+    source: r.source || '',
+    offerId: r.offer_id,
     // the reason given with the outcome that set the status
     reason: call && !call.cancelled && call.outcome && call.outcome !== 'pending' ? '' : last?.reason || '',
     doNotContact: parseDnc(r.dnc),
@@ -1341,6 +1406,7 @@ export function importColdLeads(offerId, rows) {
  */
 export function linkLeadCalls() {
   const n = matchLeadCalls();
+  ensureBookingLeads();
   syncCallFollowUps();
   return n;
 }
@@ -1379,7 +1445,8 @@ function matchLeadCalls() {
     .all()
     .filter((l) => l.booked_on);
   if (!leads.length) return 0;
-  const taken = new Set(db.prepare('SELECT call_id FROM leads WHERE call_id IS NOT NULL').all().map((r) => r.call_id));
+  // a lead made from the booking gives the call up to the lead you dialled (and is folded into it)
+  const taken = new Set(db.prepare("SELECT call_id FROM leads WHERE call_id IS NOT NULL AND source != 'booking'").all().map((r) => r.call_id));
   const calls = db.prepare(`SELECT id, title, prospect, email, phone, start FROM calls WHERE status != 'cancelled' AND ${ownOffers()} ORDER BY start`).all();
   // the follow-up becomes the call's day straight away, so the next follow-up sync only logs real moves
   const set = db.prepare('UPDATE leads SET call_id = ?, follow_up = ?, updated_at = ? WHERE id = ?');
@@ -1396,6 +1463,7 @@ function matchLeadCalls() {
       open.find((c) => names.some((n) => `${c.title} ${c.prospect}`.toLowerCase().includes(n)));
     if (hit) {
       taken.add(hit.id);
+      for (const b of db.prepare("SELECT id FROM leads WHERE call_id = ? AND source = 'booking'").all(hit.id)) foldLead(b.id, l.id);
       set.run(hit.id, dayKey(hit.start, tz), new Date().toISOString(), l.id);
       move.run(l.offer_id, hit.id);
       logActivity(l.id, 'call', `Matched to the booked call ${hit.title ? `"${hit.title}" ` : ''}on ${niceWhen(hit.start)} from your calendar`);
@@ -1403,6 +1471,71 @@ function matchLeadCalls() {
     }
   }
   return linked;
+}
+
+/** Move a booking-made lead's history onto another lead and remove it. */
+function foldLead(fromId, intoId) {
+  db.prepare('UPDATE lead_activity SET lead_id = ? WHERE lead_id = ?').run(intoId, fromId);
+  db.prepare('UPDATE auto_lead_calls SET lead_id = ? WHERE lead_id = ?').run(intoId, fromId);
+  db.prepare("DELETE FROM leads WHERE id = ? AND source = 'booking'").run(fromId);
+}
+
+/** The lead a person on a call belongs to in that offer: same mobile, then email, then name. */
+export function leadForPerson(offerId, { phone, email, name }) {
+  const pk = phoneKey(phone || '');
+  const em = String(email || '').trim().toLowerCase();
+  const nm = String(name || '').trim().toLowerCase();
+  return (
+    (pk && db.prepare('SELECT * FROM leads WHERE offer_id = ? AND phone_key = ? ORDER BY id LIMIT 1').get(offerId, pk)) ||
+    (em && db.prepare("SELECT * FROM leads WHERE offer_id = ? AND lower(trim(email)) = ? AND email != '' ORDER BY id LIMIT 1").get(offerId, em)) ||
+    (nm.length >= 3 && db.prepare("SELECT * FROM leads WHERE offer_id = ? AND (lower(trim(contact)) = ? OR lower(trim(business)) = ?) ORDER BY id LIMIT 1").get(offerId, nm, nm)) ||
+    null
+  );
+}
+
+/**
+ * Every booked call gets a lead: the person's lead if they already have one in that offer, otherwise a
+ * new one from what the booking says (name, email, mobile). Calls from the last 60 days and coming up,
+ * on offers where you take the calls. Never logs a dial, so Dialling and "who booked it" don't change.
+ */
+export function ensureBookingLeads() {
+  const since = new Date(Date.now() - 60 * 864e5).toISOString();
+  const calls = db
+    .prepare(
+      `SELECT c.* FROM calls c JOIN offers o ON o.id = c.offer_id
+        WHERE c.status != 'cancelled' AND c.start >= ? AND (',' || o.roles || ',') LIKE '%,closing,%' AND ${ownOffers('c.offer_id')}
+          AND c.id NOT IN (SELECT call_id FROM auto_lead_calls) ORDER BY c.start`
+    )
+    .all(since);
+  const mark = db.prepare('INSERT OR IGNORE INTO auto_lead_calls(call_id, lead_id, at) VALUES(?, ?, ?)');
+  let made = 0;
+  for (const c of calls) {
+    const now = new Date().toISOString();
+    const own = db.prepare('SELECT id FROM leads WHERE call_id = ?').get(c.id);
+    if (own) {
+      mark.run(c.id, own.id, now);
+      continue;
+    }
+    if (!c.prospect && !c.email && !c.phone) continue;
+    const found = leadForPerson(c.offer_id, { phone: c.phone, email: c.email, name: c.prospect });
+    db.transaction(() => {
+      if (found) {
+        // their own booking lead follows their latest call
+        const cur = found.call_id && db.prepare('SELECT start, status FROM calls WHERE id = ?').get(found.call_id);
+        if (found.source === 'booking' && (!cur || cur.status === 'cancelled' || cur.start < c.start)) db.prepare('UPDATE leads SET call_id = ?, updated_at = ? WHERE id = ?').run(c.id, now, found.id);
+        logActivity(found.id, 'call', `Booked a ${c.kind || 'call'} for ${niceWhen(c.start)}`);
+        mark.run(c.id, found.id, now);
+      } else {
+        const f = leadFields({ contact: c.prospect || '', email: c.email || '', phone: c.phone || '' });
+        const id = insertLead(c.offer_id, f);
+        db.prepare("UPDATE leads SET source = 'booking', call_id = ? WHERE id = ?").run(c.id, id);
+        logActivity(id, 'created', `Added from a booked ${c.kind || 'call'} on ${niceWhen(c.start)}`);
+        mark.run(c.id, id, now);
+        made++;
+      }
+    })();
+  }
+  return made;
 }
 
 export function linkableCalls(offerId, fromIso) {
