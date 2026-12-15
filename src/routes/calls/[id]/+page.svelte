@@ -6,6 +6,8 @@
   import CallReview from '$lib/components/CallReview.svelte';
   import CallDetails from '$lib/components/CallDetails.svelte';
   import CallEntries from '$lib/components/CallEntries.svelte';
+  import CallTypeSwitch from '$lib/components/CallTypeSwitch.svelte';
+  import GuestReviewForm from '$lib/components/GuestReviewForm.svelte';
   import { callEntries } from '$lib/callPicker.svelte.js';
   import { page } from '$app/state';
   import { openLead } from '$lib/leadPanel.svelte.js';
@@ -15,6 +17,26 @@
   import { toast } from '$lib/toast.svelte.js';
 
   let { data } = $props();
+  // dialling or closing call; closing calls can be reviewed against your closer flow here
+  let reviewing = $state(false);
+  async function setType(type) {
+    const r = await fetch(`/api/calls/${encodeURIComponent(data.call.id)}/type`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type }) });
+    if (!r.ok) return toast('Could not change it', 'error');
+    toast(type === 'closing' ? 'Marked as a closing call' : 'Marked as a dialling call');
+    await invalidateAll();
+  }
+  async function saveOwnReview(body) {
+    const r = await fetch(`/api/calls/${encodeURIComponent(data.call.id)}/review`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ scores: body.scores, notes: body.notes, summary: body.summary, reviewer: body.name }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      toast(j.message || 'Could not save the review', 'error');
+      return false;
+    }
+    toast('Review saved');
+    reviewing = false;
+    await invalidateAll();
+    return true;
+  }
   const call = $derived(data.call);
   const tz = $derived(data.tz);
   const outcome = $derived(CALL_OUTCOMES.find((o) => o.key === call.outcome));
@@ -161,10 +183,25 @@
       <p class="faint small hint">Press <b>Note</b> while it plays to mark a moment. Notes show as dots on the bar, a colour for each person; anyone you share it with sees them and can add their own.</p>
     </section>
 
-    {#if call.review}
+    <section class="panel">
+      <CallTypeSwitch type={call.callType} onchange={setType} />
+    </section>
+
+    {#if call.callType === 'closing'}
       <section class="panel">
-        <h2>Call review</h2>
-        {#key call.id}<CallReview review={call.review} />{/key}
+        <div class="grhead">
+          <h2>Call review</h2>
+          {#if !reviewing && data.flow.length}<button class="btn small primary" onclick={() => (reviewing = true)}><Icon name="chart" size={14} />{call.review ? 'Review again' : 'Review this call'}</button>{/if}
+        </div>
+        {#if reviewing}
+          <GuestReviewForm flow={data.flow} name={page.data.user?.profile?.name || page.data.user?.username || ''} onsave={saveOwnReview} oncancel={() => (reviewing = false)} />
+        {:else if call.review}
+          {#key call.id}<CallReview review={call.review} />{/key}
+        {:else if data.flow.length}
+          <p class="faint small">Score each part of the call against your closer flow, with a note on why.</p>
+        {:else}
+          <p class="faint small">Set up your closer flow under Reporting, Closer flow, to score calls against it.</p>
+        {/if}
       </section>
     {/if}
     {#each data.guestReviews as r (r.id)}
@@ -293,6 +330,7 @@
     justify-content: space-between;
     align-items: center;
     gap: 8px;
+    flex-wrap: wrap;
   }
   .grhead h2 {
     margin: 0;

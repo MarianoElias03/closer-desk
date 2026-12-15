@@ -52,22 +52,52 @@ export function saveReview(callId, r) {
   ).run(callId, JSON.stringify(c.scores), JSON.stringify(c.notes), c.summary, JSON.stringify(c.wins), JSON.stringify(c.fixes), c.reviewer, new Date().toISOString());
   return c;
 }
+/** A review of a call in a lead's history (one marked as a closing call), kept as 'dial:<id>'. */
+export function saveDialReview(dialId, r) {
+  const c = clean(r);
+  if (!Object.keys(c.scores).length) throw new Error('A review needs at least one score');
+  db.prepare(
+    `INSERT INTO call_reviews(call_id, scores, notes, summary, wins, fixes, reviewer, reviewed_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(call_id) DO UPDATE SET scores = excluded.scores, notes = excluded.notes, summary = excluded.summary,
+       wins = excluded.wins, fixes = excluded.fixes, reviewer = excluded.reviewer, reviewed_at = excluded.reviewed_at`
+  ).run(`dial:${Number(dialId)}`, JSON.stringify(c.scores), JSON.stringify(c.notes), c.summary, JSON.stringify(c.wins), JSON.stringify(c.fixes), c.reviewer, new Date().toISOString());
+  return c;
+}
+export const removeDialReview = (dialId) => db.prepare('DELETE FROM call_reviews WHERE call_id = ?').run(`dial:${Number(dialId)}`).changes;
+/** A review as the page shows it, or null. */
+export function reviewOf(key) {
+  const r = db.prepare('SELECT * FROM call_reviews WHERE call_id = ?').get(String(key));
+  if (!r) return null;
+  const j = (v, d) => {
+    try {
+      return JSON.parse(v);
+    } catch {
+      return d;
+    }
+  };
+  return { scores: j(r.scores, {}), notes: j(r.notes, {}), summary: r.summary, wins: j(r.wins, []), fixes: j(r.fixes, []), reviewer: r.reviewer, reviewedAt: r.reviewed_at };
+}
 export const removeReview = (callId) => (getCall(callId) ? db.prepare('DELETE FROM call_reviews WHERE call_id = ?').run(callId).changes : 0);
 
 /** Reviewed calls of an offer, newest call first. */
 export function reviewsFor(offerId) {
   return db
     .prepare(
-      `SELECT c.id, c.prospect, c.start, c.outcome, c.sub_outcome, cr.scores, cr.summary
+      `SELECT c.id, c.prospect, c.start, c.outcome, c.sub_outcome, cr.scores, cr.summary, NULL AS lead_id
          FROM call_reviews cr JOIN calls c ON c.id = cr.call_id
-        WHERE c.offer_id = ? ORDER BY c.start DESC`
+        WHERE c.offer_id = ? AND c.call_type != 'sdr'
+       UNION ALL
+       SELECT cr.call_id AS id, COALESCE(NULLIF(l.contact, ''), l.business, 'Lead') AS prospect, d.at AS start, 'pending' AS outcome, d.label AS sub_outcome, cr.scores, cr.summary, l.id AS lead_id
+         FROM call_reviews cr JOIN lead_dials d ON cr.call_id = 'dial:' || d.id JOIN leads l ON l.id = d.lead_id
+        WHERE l.offer_id = ? AND d.call_type = 'closing'
+        ORDER BY start DESC`
     )
-    .all(offerId)
+    .all(offerId, offerId)
     .map((r) => {
       let scores = {};
       try {
         scores = JSON.parse(r.scores);
       } catch {}
-      return { id: r.id, prospect: r.prospect, start: r.start, outcome: r.outcome, subOutcome: r.sub_outcome || '', summary: r.summary, scores, overall: overall(scores) };
+      return { id: r.id, href: r.lead_id ? `/leads/${r.lead_id}/calls/${String(r.id).slice(5)}` : `/calls/${encodeURIComponent(r.id)}`, prospect: r.prospect, start: r.start, outcome: r.outcome, subOutcome: r.sub_outcome || '', summary: r.summary, scores, overall: overall(scores) };
     });
 }

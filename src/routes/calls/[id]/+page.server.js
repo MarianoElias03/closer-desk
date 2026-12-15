@@ -4,6 +4,7 @@ import { formForOffer } from '$lib/server/forms.js';
 import { shareFor, callTeams, notesFor, guestReviewsFor } from '$lib/server/callShare.js';
 import { listFiles } from '$lib/server/callFiles.js';
 import { newFeedbackOn } from '$lib/server/feedback.js';
+import { getFlow } from '$lib/server/reviews.js';
 
 // One call on its own page: recordings with their transcripts and notes, the review, everything you can
 // change, and who it's shared with. The guard has checked it's yours.
@@ -29,6 +30,8 @@ export function load({ params, url, locals }) {
     leadId: call.leadId ?? leadForPerson(call.offerId, { phone: call.phone, email: call.email, name: call.prospect })?.id ?? null,
     me: locals.dataUserId,
     // new notes or reviews from someone else, not acknowledged yet
-    feedback: newFeedbackOn(locals.dataUserId, call.id)
+    feedback: newFeedbackOn(locals.dataUserId, call.id),
+    // your closer flow's parts, to review the call against (closing calls)
+    flow: (getFlow()?.phases || []).map((p) => ({ key: p.key, goal: p.goal, steps: p.steps }))
   };
 }

@@ -366,6 +366,7 @@
                     <div class="player" transition:slide={{ duration: 160 }}><RecordingPlayer {f} {transcripts} ontranscribe={() => transcribe(f)} /></div>
                   {/if}
                 {/each}
+                <a class="btn small ghost openpage" href="/leads/{lead.id}/calls/{d.id}"><Icon name="external" size={13} />Open call page</a>
                 {#if upFor === d.id}
                   <span class="faint small">Uploading the recording, {upPct}%</span>
                 {:else if !d.files?.length && 'files' in d}

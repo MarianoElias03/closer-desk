@@ -24,6 +24,7 @@ export const CHECKS = {
   '/api/calls/[id]/files': (p) => call(p.id),
   '/api/calls/[id]/files/[fileId]': (p) => call(p.id) && has('SELECT 1 FROM call_files WHERE id = ? AND call_id = ?', Number(p.fileId), p.id),
   '/api/calls/[id]/review': (p) => call(p.id),
+  '/api/calls/[id]/type': (p) => call(p.id),
   '/api/calls/[id]/share': (p) => call(p.id),
   '/api/calls/[id]/notes': (p) => call(p.id),
   '/api/calls/[id]/guest-reviews': (p) => call(p.id),
@@ -40,6 +41,10 @@ export const CHECKS = {
   '/api/leads/[id]/dials': (p) => lead(p.id),
   '/api/leads/[id]/dials/[dialId]': (p) => lead(p.id) && has('SELECT 1 FROM lead_dials WHERE id = ? AND lead_id = ?', Number(p.dialId), Number(p.id)),
   '/api/leads/[id]/dials/[dialId]/files': (p) => lead(p.id) && has('SELECT 1 FROM lead_dials WHERE id = ? AND lead_id = ?', Number(p.dialId), Number(p.id)),
+  '/api/leads/[id]/dials/[dialId]/type': (p) => lead(p.id) && has('SELECT 1 FROM lead_dials WHERE id = ? AND lead_id = ?', Number(p.dialId), Number(p.id)),
+  '/api/leads/[id]/dials/[dialId]/review': (p) => lead(p.id) && has('SELECT 1 FROM lead_dials WHERE id = ? AND lead_id = ?', Number(p.dialId), Number(p.id)),
+  // a call in a lead's history, on its own page
+  '/leads/[id]/calls/[dialId]': (p) => lead(p.id) && has('SELECT 1 FROM lead_dials WHERE id = ? AND lead_id = ?', Number(p.dialId), Number(p.id)),
   '/api/leads/[id]/dials/[dialId]/files/[fileId]': (p) =>
     lead(p.id) && has('SELECT 1 FROM lead_dials WHERE id = ? AND lead_id = ?', Number(p.dialId), Number(p.id)) && has('SELECT 1 FROM call_files WHERE id = ? AND call_id = ?', Number(p.fileId), `dial:${Number(p.dialId)}`),
   '/api/leads/[id]/email': (p) => lead(p.id),

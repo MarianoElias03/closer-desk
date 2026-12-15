@@ -197,6 +197,8 @@ export function sharedCall(token) {
     call,
     notes: notesFor(s.call_id, null).filter((n) => n.fileId == null || s.file_id == null || n.fileId === s.file_id),
     guestReviews: guestReviewsFor(s.call_id, s.file_id),
+    // a dialling call isn't scored against the closer flow, so guests aren't asked to
+    closing: db.prepare('SELECT call_type FROM calls WHERE id = ?').get(s.call_id)?.call_type !== 'sdr',
     // what a guest scores against: each phase's goal and steps from the closer's flow
     flow: asUser(s.user_id, () => (getFlow()?.phases || []).map((p) => ({ key: p.key, goal: p.goal, steps: p.steps })))
   };
@@ -224,6 +226,7 @@ export const guestReviewsFor = (callId, fileId = null) =>
 export function addGuestReview(token, b) {
   const s = liveShare(token);
   if (!s) throw new Error('This link has stopped working');
+  if (db.prepare('SELECT call_type FROM calls WHERE id = ?').get(s.call_id)?.call_type === 'sdr') throw new Error("This is a dialling call, so it isn't scored against the closer flow");
   const name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
   if (!name) throw new Error('Pick a screen name first');
   const c = cleanReview({ scores: b.scores, notes: b.notes, summary: b.summary });

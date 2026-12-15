@@ -65,9 +65,9 @@
         </thead>
         <tbody>
           {#each data.reviews as r (r.id)}
-            <tr onclick={() => open(r.id)}>
+            <tr onclick={() => (r.href.startsWith('/calls/') ? open(r.id) : goto(r.href))}>
               <td class="who">
-                <a href="/calls/{encodeURIComponent(r.id)}" onclick={(e) => e.stopPropagation()}>{r.prospect}</a>
+                <a href={r.href} onclick={(e) => e.stopPropagation()}>{r.prospect}</a>
                 <span class="faint small">{day(r.start)} · {oLabel(r.outcome)}{r.subOutcome ? `: ${r.subOutcome}` : ''}</span>
               </td>
               {#each PHASES as p}

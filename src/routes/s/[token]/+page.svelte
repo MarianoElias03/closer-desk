@@ -81,6 +81,7 @@
     {/if}
   </p>
   <CallViewer call={data.call} notes={data.notes} onaddnote={addNote} askName={!name} />
+  {#if data.closing !== false}
   <section class="panel reviews">
     <div class="rhead">
       <h2>Your review</h2>
@@ -92,6 +93,7 @@
       <p class="faint small">Score each part of the call out of 10 with a note on why. {data.call.closer || 'The closer'} sees it with the call.</p>
     {/if}
   </section>
+  {/if}
   {#each data.guestReviews as r (r.id)}
     <section class="panel"><h2 class="gh">Review by {r.reviewer}</h2><CallReview review={r} flowLink={false} /></section>
   {/each}

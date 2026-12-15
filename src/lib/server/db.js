@@ -697,6 +697,7 @@ function shapeCall(r) {
     callbackTime: r.callback_time || null,
     subOutcome: r.sub_outcome || '',
     service: r.service || '',
+    callType: r.call_type === 'sdr' ? 'sdr' : 'closing',
     bookedBy: r.booked_by || (r.lead_sdr || r.meeting_id ? 'me' : 'direct'),
     bookedByGuess: !r.booked_by,
     form: (() => {
@@ -1026,6 +1027,10 @@ CREATE INDEX IF NOT EXISTS lead_dials_lead ON lead_dials(lead_id);
 if (!hasColumn('lead_dials', 'prev_follow_up')) db.exec('ALTER TABLE lead_dials ADD COLUMN prev_follow_up TEXT');
 // how the contact happened: everything before this column existed was a phone call
 if (!hasColumn('lead_dials', 'channel')) db.exec("ALTER TABLE lead_dials ADD COLUMN channel TEXT NOT NULL DEFAULT 'call'");
+// what kind of call it was: 'sdr' (dialling, the default for calls in a lead's history) or 'closing'
+// (scored against your closer flow); calendar calls are closing calls unless you say otherwise
+if (!hasColumn('lead_dials', 'call_type')) db.exec("ALTER TABLE lead_dials ADD COLUMN call_type TEXT NOT NULL DEFAULT 'sdr'");
+if (!hasColumn('calls', 'call_type')) db.exec("ALTER TABLE calls ADD COLUMN call_type TEXT NOT NULL DEFAULT 'closing'");
 // emails keep a subject line (the note is the body), and an id from the mail system so importing
 // the same message twice doesn't add it twice
 if (!hasColumn('lead_dials', 'subject')) db.exec("ALTER TABLE lead_dials ADD COLUMN subject TEXT NOT NULL DEFAULT ''");
