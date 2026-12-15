@@ -2,10 +2,13 @@
   import { ask } from '$lib/confirm.svelte.js';
   import { slide } from 'svelte/transition';
   import { invalidateAll } from '$app/navigation';
+  import { page } from '$app/state';
   import Icon from './Icon.svelte';
   import { ENTRY_TYPES, entryType, entryLabel, CHANNELS, channelOf, whenLabel, wallClock, sinceLabel, reasonOptions, calendarNote, typesFor, DM_KEYS } from '$lib/leads.js';
   import { toast } from '$lib/toast.svelte.js';
   import RecordingPlayer from './RecordingPlayer.svelte';
+  import OutcomeForm from './OutcomeForm.svelte';
+  import { wallIso } from '$lib/time.js';
   import { addDays } from '$lib/time.js';
 
   // transcripts: the server can make transcripts of recordings
@@ -135,6 +138,19 @@
     }
   }
 
+  // Closed from the history form: it goes on the lead's call (made for that day and time if they
+  // have none), with the package and cash, so it counts on Closing
+  const closeCall = $derived({ id: lead.call?.id || '', offerId: lead.offerId ?? page.data.offer?.id, outcome: 'pending', prospect: lead.contact || lead.business || 'Lead', subOutcome: '', service: '', cash: 0 });
+  async function saveClose(body) {
+    const at = draft.date ? wallIso(draft.date, draft.time || '12:00', tz) : null;
+    const r = await fetch(`/api/leads/${lead.id}/close`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, note: draft.note, at }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.message || 'Could not log the close');
+    adding = false;
+    draft = blankDraft();
+    await invalidateAll();
+    return true;
+  }
   async function add(e) {
     e.preventDefault();
     const body = { ...draft, counted: countable(draft) && draft.counted };
@@ -217,10 +233,11 @@
   <label class="field">What happened
     <select bind:value={f.outcome}>
       {#each typesFor(f.channel) as o}<option value={o.key}>{entryLabel(o.key, f.channel)}</option>{/each}
+      {#if label === 'Add' && f.channel !== 'dm'}<option value="closed">Closed</option>{/if}
       <option value="">{f.channel === 'call' ? 'Other (note only)' : entryLabel('', f.channel)}</option>
     </select>
   </label>
-  {#if f.outcome}
+  {#if f.outcome && f.outcome !== 'closed'}
     <label class="field wide">Reason
       <input required={f.outcome !== (f.was ?? null)} bind:value={f.reason} list="{listId}-{f.outcome}" placeholder={reasonOptions(f.outcome, reasons).slice(0, 3).join(', ') || 'More detail'} maxlength="80" />
       <datalist id="{listId}-{f.outcome}">{#each reasonOptions(f.outcome, reasons) as r}<option value={r}></option>{/each}</datalist>
@@ -241,6 +258,9 @@
       placeholder={f.channel === 'call' ? 'Who you spoke to, what they said, when to call back' : f.channel === 'sms' ? 'The text you sent or got' : 'The body of the email'}
     ></textarea>
   </label>
+  {#if f.outcome === 'closed'}
+    <p class="field wide faint small">Pick why, the package and the cash below. It counts on Closing like any other close, on {f.date === today ? 'today' : f.date}.</p>
+  {:else}
   {#if f.channel === 'call' && (label === 'Add' || !lead.dials.find((x) => x.id === editing)?.files?.length)}
     <label class="field wide">{label === 'Add' ? 'Call recording (optional)' : 'Add a call recording'}
       <input type="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.mp4,.mov,.amr,.ogg" onchange={(e) => (newFile = e.currentTarget.files?.[0] || null)} />
@@ -256,6 +276,7 @@
     <button type="button" class="btn small ghost" onclick={cancel}>Cancel</button>
     <button class="btn small primary" disabled={busy}><Icon name="check" size={14} />{busy && upPct != null ? `Uploading the recording, ${upPct}%` : label}</button>
   </div>
+  {/if}
 {/snippet}
 
 <div class="hist">
@@ -274,6 +295,12 @@
     <form class="entry-form" transition:slide={{ duration: 180 }} onsubmit={add}>
       {@render fields(draft, 'Add', () => (adding = false))}
     </form>
+    {#if draft.outcome === 'closed'}
+      <!-- the close itself: why, the package and the cash (the same as Closed on the outcome pad) -->
+      <div class="closebox">
+        {#key draft.date}<OutcomeForm call={closeCall} outcome="closed" {tz} onsave={saveClose} oncancel={() => (draft.outcome = '')} />{/key}
+      </div>
+    {/if}
   {/if}
 
   {#if merged.length && Object.values(byChannel).filter(Boolean).length + (acts.length ? 1 : 0) > 1}
@@ -621,6 +648,12 @@
   .ico.del:hover {
     color: var(--red);
     background: var(--red-soft);
+  }
+  .closebox {
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1.5px solid var(--green);
+    background: var(--surface);
   }
   @container (max-width: 640px) {
     .entry-form {
