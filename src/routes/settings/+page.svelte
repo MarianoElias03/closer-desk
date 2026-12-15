@@ -145,7 +145,7 @@
       <div><dt>Dialling days</dt><dd class="score">{data.counts.sdrDays}</dd></div>
       <div><dt>Closing days</dt><dd class="score">{data.counts.closeDays}</dd></div>
     </dl>
-    <p class="muted small">Totals across every offer. Your October and November rows were imported from the CB Fitness sheet. The sheet itself is not changed.</p>
+    <p class="muted small">Totals across every offer.</p>
   </section>
 </div>
 
@@ -271,9 +271,17 @@
   }
   .counts {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
     gap: 14px;
     margin: 0 0 12px;
+  }
+  /* a label that wraps to two lines doesn't push its number out of line with the others */
+  .counts > div {
+    display: flex;
+    flex-direction: column;
+  }
+  .counts dd {
+    margin-top: auto !important;
   }
   .counts dt {
     font-size: 12.5px;
@@ -282,6 +290,7 @@
   }
   .counts dd {
     margin: 6px 0 0;
+    padding-top: 6px;
     font-size: 28px;
   }
   .small {
