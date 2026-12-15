@@ -1,7 +1,9 @@
 <script>
-  // A team: its timeline (posts with likes and comments, and calls up for review) in the middle, with the
-  // leaderboard, the closers and the settings beside it. A new member picks which offers count first.
+  // A team: the leaderboard, then its timeline (posts with likes and comments, and calls up for review),
+  // then invites. Team settings open in a side panel: everyone picks which of their offers count; the
+  // owner and admins also get the name, member limit and closers. A new member picks offers first.
   import { ask } from '$lib/confirm.svelte.js';
+  import { fade, fly } from 'svelte/transition';
   import { goto, invalidateAll } from '$app/navigation';
   import Icon from '$lib/components/Icon.svelte';
   import Avatar from '$lib/components/Avatar.svelte';
@@ -25,6 +27,9 @@
     picked = data.myOffers.filter((o) => o.counted).map((o) => o.id);
   });
   const fresh = $derived(data.feed.filter((x) => x.isNew).length);
+  const full = $derived(!!s?.maxMembers && data.members.length >= s.maxMembers);
+  let settingsOpen = $state(false);
+  const keys = (e) => settingsOpen && e.key === 'Escape' && !e.target.closest('input, textarea, select') && (settingsOpen = false);
 
   const PERIODS = [
     ['week', 'Week'],
@@ -102,6 +107,8 @@
   const when = (iso) => new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
 </script>
 
+<svelte:window onkeydown={keys} />
+
 <svelte:head><title>{data.team.name} · Closer Desk</title></svelte:head>
 
 <p class="back"><a href="/teams">Teams</a></p>
@@ -120,7 +127,7 @@
   <!-- the first time in a team: which offers count for it -->
   <section class="panel setup">
     <h2>Welcome to {data.team.name}</h2>
-    <p>Pick which of your offers count for this team. Only their totals show on the leaderboard (calls, closes, cash, dials), never your leads or calls. You can change this later under Advanced.</p>
+    <p>Pick which of your offers count for this team. Only their totals show on the leaderboard (calls, closes, cash, dials), never your leads or calls. You can change this later in Team settings.</p>
     <ul class="offers">
       {#each data.myOffers as o (o.id)}
         <li><label><input type="checkbox" checked={picked.includes(o.id) || o.org} disabled={o.org} onchange={() => toggle(o.id)} /> {o.name}{#if o.org}<span class="faint small"> (this organisation's offer, always counts)</span>{/if}</label></li>
@@ -130,8 +137,27 @@
   </section>
 {/if}
 
-<div class="cols">
-  <div class="main">
+<div class="page">
+    <section class="panel">
+      <div class="head"><h2>Leaderboard</h2></div>
+      <nav class="periods" aria-label="Period">{#each PERIODS as [k, label]}<a href={url(k, data.sort)} class:on={data.period === k}>{label}</a>{/each}</nav>
+      <label class="rankby">Rank by
+        <select value={data.sort} onchange={(e) => goto(url(data.period, e.currentTarget.value), { noScroll: true, keepFocus: true })}>
+          {#each COLS as [k, label]}<option value={k}>{label}</option>{/each}
+        </select>
+      </label>
+      <ol class="board">
+        {#each ranked as m, i (m.id)}
+          <li class:mine={m.id === data.me}>
+            <span class="rk">{i + 1}</span><Avatar profile={m.profile} size={26} />
+            <span class="bn">{m.name}{#if !m.offers}<span class="faint small"> · no offers counted</span>{/if}</span>
+            <b class="num">{col[2](m)}</b>
+          </li>
+        {/each}
+      </ol>
+    </section>
+
+  <h2 class="sec">Timeline</h2>
     <form class="panel composer" onsubmit={share}>
       <Avatar profile={data.members.find((m) => m.id === data.me)?.profile} size={38} />
       <div class="cbody">
@@ -184,61 +210,52 @@
     {:else}
       <p class="faint empty">Nothing here yet. Post something, or put one of your calls up for review from its page (Team review).</p>
     {/each}
-  </div>
 
-  <aside class="side">
-    <section class="panel">
-      <div class="head"><h2>Leaderboard</h2></div>
-      <nav class="periods" aria-label="Period">{#each PERIODS as [k, label]}<a href={url(k, data.sort)} class:on={data.period === k}>{label}</a>{/each}</nav>
-      <label class="rankby">Rank by
-        <select value={data.sort} onchange={(e) => goto(url(data.period, e.currentTarget.value), { noScroll: true, keepFocus: true })}>
-          {#each COLS as [k, label]}<option value={k}>{label}</option>{/each}
-        </select>
-      </label>
-      <ol class="board">
-        {#each ranked as m, i (m.id)}
-          <li class:mine={m.id === data.me}>
-            <span class="rk">{i + 1}</span><Avatar profile={m.profile} size={26} />
-            <span class="bn">{m.name}{#if !m.offers}<span class="faint small"> · no offers counted</span>{/if}</span>
-            <b class="num">{col[2](m)}</b>
-          </li>
-        {/each}
-      </ol>
-    </section>
+  <section class="panel">
+    <h2>Invites</h2>
+    <p class="spots">
+      <span><b>{data.members.length}{s?.maxMembers ? ` of ${s.maxMembers}` : ''}</b>&nbsp;closer{data.members.length === 1 ? '' : 's'}{s?.maxMembers ? '' : ', no limit'}.</span>
+      {#if full}<span class="fulltag">Full</span>{:else if s?.maxMembers}{s.maxMembers - data.members.length} spot{s.maxMembers - data.members.length === 1 ? '' : 's'} left.{/if}
+    </p>
+    {#if manager}
+      <div class="invite">
+        <button class="btn primary small" disabled={busy || full} onclick={invite}><Icon name="link" size={14} />{link ? 'New invite link' : 'Invite link'}</button>
+        {#if data.team.invite_expires}<button class="btn small ghost" disabled={busy} onclick={async () => (await act('stop-invite')) && ((link = ''), invalidateAll())}>Turn off the link</button>{/if}
+      </div>
+      {#if full}<p class="faint small">Raise the limit in Team settings to invite more.</p>{:else if data.team.invite_expires && !link}<p class="faint small">A link is live. Make a new one to copy it again (the old one stops working).</p>{/if}
+      {#if link}<p class="linkbox"><code>{link}</code><button class="btn small" onclick={() => navigator.clipboard.writeText(link).then(() => toast('Copied'))}>Copy</button></p>{/if}
+    {:else}
+      <p class="faint small">{full ? 'The team is full.' : data.team.invite_expires ? 'Invites are open. Ask the owner or an admin for the link.' : 'Invites are closed right now. The owner or an admin can open them.'}</p>
+    {/if}
+  </section>
 
-    <section class="panel">
-      <h2>Closers</h2>
-      <ul class="members">
-        {#each data.members as m (m.id)}
-          <li>
-            <Avatar profile={m.profile} size={28} />
-            <span class="mn"><b>{m.name}</b><span class="faint small">{m.role}</span></span>
-            {#if m.id !== data.me && m.role !== 'owner' && manager}
-              <span class="macts">
-                {#if owner}
-                  {#if m.role === 'admin'}<button class="btn small ghost" disabled={busy} onclick={async () => (await act('role', { userId: m.id, role: 'member' })) && invalidateAll()}>Make member</button>
-                  {:else}<button class="btn small ghost" disabled={busy} onclick={async () => (await act('role', { userId: m.id, role: 'admin' })) && invalidateAll()} title="Admins can invite, remove members, change the settings{s?.org ? ' and the organisation offer' : ''}">Make admin</button>{/if}
-                {/if}
-                {#if owner || m.role === 'member'}<button class="btn small ghost danger" disabled={busy} onclick={async () => (await act('remove', { userId: m.id }, `Remove ${m.name} from the team?`, 'Yes, remove')) && invalidateAll()} aria-label="Remove {m.name}"><Icon name="trash" size={13} /></button>{/if}
-              </span>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-      {#if manager}
-        <div class="invite">
-          <button class="btn primary small" disabled={busy || (s?.maxMembers && data.members.length >= s.maxMembers)} onclick={invite}><Icon name="link" size={14} />{link ? 'New invite link' : 'Invite link'}</button>
-          {#if data.team.invite_expires}<button class="btn small ghost" disabled={busy} onclick={async () => (await act('stop-invite')) && ((link = ''), invalidateAll())}>Turn off the link</button>{/if}
-        </div>
-        {#if s?.maxMembers && data.members.length >= s.maxMembers}<p class="faint small">The team is full ({s.maxMembers}). Raise the limit in Team settings to invite more.</p>{/if}
-        {#if link}<p class="linkbox"><code>{link}</code><button class="btn small" onclick={() => navigator.clipboard.writeText(link).then(() => toast('Copied'))}>Copy</button></p>{/if}
-      {/if}
+  <button class="btn setbtn" onclick={() => (settingsOpen = true)}><Icon name="settings" size={16} />Team settings</button>
+</div>
+
+{#if settingsOpen}
+  <button class="scrim" aria-label="Close" onclick={() => (settingsOpen = false)} transition:fade={{ duration: 150 }}></button>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="Team settings" transition:fly={{ x: 420, duration: 220 }}>
+    <header class="sh">
+      <h2>Team settings</h2>
+      <button class="btn small ghost" onclick={() => (settingsOpen = false)} aria-label="Close"><Icon name="x" size={16} /></button>
+    </header>
+
+    <section>
+      <h3>Your offers in this team</h3>
+      <p class="faint small">Whose numbers count on the leaderboard. Only totals are shared, never your leads or calls. Archived offers never count.</p>
+      {#if data.myOffers.length}
+        <ul class="offers">
+          {#each data.myOffers as o (o.id)}
+            <li><label><input type="checkbox" checked={picked.includes(o.id) || o.org} disabled={o.org} onchange={() => toggle(o.id)} /> {o.name}{#if o.org}<span class="faint small"> (organisation offer, always counts)</span>{/if}</label></li>
+          {/each}
+        </ul>
+        <button class="btn small" disabled={busy} onclick={saveOffers}>Save</button>
+      {:else}<p class="faint small">You have no active offers.</p>{/if}
     </section>
 
     {#if manager}
-      <section class="panel">
-        <h2>Team settings</h2>
-        <p class="faint small">Only the owner and admins see this.</p>
+      <section>
+        <h3>Team</h3>
         <form class="row" onsubmit={async (e) => (e.preventDefault(), (await act('rename', { name: newName })) && (toast('Renamed'), invalidateAll()))}>
           <label class="field">Team name<input bind:value={newName} maxlength="60" required /></label>
           <button class="btn small" disabled={busy}>Save</button>
@@ -247,29 +264,38 @@
           <label class="field">Most people in the team<input type="number" min="1" bind:value={maxMembers} placeholder="No limit" /></label>
           <button class="btn small" disabled={busy}>Save</button>
         </form>
-        {#if s?.org}<p class="faint small">The organisation's offer ({s.org.offerName}): change its packages, keywords, pre-call box and scoring from your copy in Offers. Changes reach everyone's copy straight away.</p>{/if}
+        {#if s?.org}<p class="faint small">The organisation's offer ({s.org.offerName}): change its packages, keywords, pre-call box and scoring from your copy in <a href="/offers">Offers</a>. Changes reach everyone's copy straight away.</p>{/if}
+      </section>
+
+      <section>
+        <h3>Closers</h3>
+        <p class="faint small">{owner ? 'Admins can invite, remove members and change these settings' + (s?.org ? ' and the organisation offer' : '') + '.' : 'Only the owner can make admins.'}</p>
+        <ul class="members">
+          {#each data.members as m (m.id)}
+            <li>
+              <Avatar profile={m.profile} size={28} />
+              <span class="mn"><b>{m.name}</b><span class="faint small">{m.role}</span></span>
+              {#if m.id !== data.me && m.role !== 'owner'}
+                <span class="macts">
+                  {#if owner}
+                    {#if m.role === 'admin'}<button class="btn small ghost" disabled={busy} onclick={async () => (await act('role', { userId: m.id, role: 'member' })) && invalidateAll()}>Make member</button>
+                    {:else}<button class="btn small ghost" disabled={busy} onclick={async () => (await act('role', { userId: m.id, role: 'admin' })) && invalidateAll()}>Make admin</button>{/if}
+                  {/if}
+                  {#if owner || m.role === 'member'}<button class="btn small ghost danger" disabled={busy} onclick={async () => (await act('remove', { userId: m.id }, `Remove ${m.name} from the team?`, 'Yes, remove')) && invalidateAll()} aria-label="Remove {m.name}"><Icon name="trash" size={13} /></button>{/if}
+                </span>
+              {/if}
+            </li>
+          {/each}
+        </ul>
       </section>
     {/if}
 
-    <details class="panel adv">
-      <summary>Advanced</summary>
-      <h3>Your offers in this team</h3>
-      <p class="faint small">Whose numbers count on the leaderboard. Archived offers never count.</p>
-      {#if data.myOffers.length}
-        <ul class="offers">
-          {#each data.myOffers as o (o.id)}
-            <li><label><input type="checkbox" checked={picked.includes(o.id) || o.org} disabled={o.org} onchange={() => toggle(o.id)} /> {o.name}{#if o.org}<span class="faint small"> (organisation offer)</span>{/if}</label></li>
-          {/each}
-        </ul>
-        <button class="btn small" disabled={busy} onclick={saveOffers}>Save</button>
-      {:else}<p class="faint small">You have no active offers.</p>{/if}
-      <div class="leave">
-        <button class="btn small ghost" disabled={busy} onclick={leave}>Leave team</button>
-        {#if owner}<button class="btn small ghost danger" disabled={busy} onclick={del}><Icon name="trash" size={14} />Delete team</button>{/if}
-      </div>
-    </details>
-  </aside>
-</div>
+    <section class="leave">
+      <button class="btn small ghost" disabled={busy} onclick={leave}>Leave team</button>
+      {#if owner}<button class="btn small ghost danger" disabled={busy} onclick={del}><Icon name="trash" size={14} />Delete team</button>{/if}
+    </section>
+  </div>
+{/if}
 
 <style>
   .back {
@@ -329,17 +355,13 @@
   .setup p {
     margin: 0;
   }
-  .cols {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(260px, 330px);
-    gap: 18px;
-    align-items: start;
-  }
-  .main,
-  .side {
+  .page {
     display: grid;
     gap: 14px;
-    min-width: 0;
+    max-width: 820px;
+  }
+  .sec {
+    margin: 10px 0 0;
   }
   /* writing a post */
   .composer {
@@ -623,10 +645,6 @@
     flex: 1;
     min-width: 0;
   }
-  .adv summary {
-    cursor: pointer;
-    font-weight: 700;
-  }
   .offers label {
     display: flex;
     gap: 8px;
@@ -643,9 +661,63 @@
     padding-top: 12px;
     border-top: 1px solid var(--line);
   }
-  @media (max-width: 1100px) {
-    .cols {
-      grid-template-columns: minmax(0, 1fr);
-    }
+  .spots {
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .fulltag {
+    font-size: 11px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 99px;
+    background: var(--red-soft);
+    color: var(--red);
+  }
+  .setbtn {
+    justify-self: start;
+  }
+  /* team settings: a side panel */
+  .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    border: 0;
+    padding: 0;
+    background: rgb(10 15 30 / 0.35);
+    cursor: default;
+  }
+  .sheet {
+    position: fixed;
+    z-index: 61;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(440px, 100vw);
+    overflow-y: auto;
+    display: grid;
+    align-content: start;
+    gap: 14px;
+    padding: 16px 18px 28px;
+    background: var(--surface, #fff);
+    border-left: 1px solid var(--line);
+    box-shadow: -12px 0 32px rgb(10 15 30 / 0.12);
+  }
+  .sh {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .sh h2 {
+    margin: 0;
+  }
+  .sheet section {
+    border-top: 1px solid var(--line-2);
+    padding-top: 12px;
+  }
+  .sheet section h3 {
+    margin-top: 0;
   }
 </style>
