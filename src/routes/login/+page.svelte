@@ -60,7 +60,8 @@
         go('/dashboard');
       } else if (mode === 'signup') {
         await post('/api/auth/signup', { first, last, username: handle, email, password, terms, invite: data.invite?.token, team: data.team?.token, turnstile: human });
-        go(data.team ? `/verify?next=${encodeURIComponent('/teams')}` : '/verify');
+        // after confirming: back to the team, or to the shared offer they came to add
+        go(data.team ? `/verify?next=${encodeURIComponent('/teams')}` : data.next?.startsWith('/offers/join') ? `/verify?next=${encodeURIComponent(data.next)}` : '/verify');
       } else {
         await post('/api/auth/forgot', { email, turnstile: human });
         sent = true;

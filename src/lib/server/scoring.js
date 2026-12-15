@@ -1,4 +1,4 @@
-import { db, getSettings, setSetting, logActivity, asOwnerOf, orgOf, orgCopies } from './db.js';
+import { db, getSettings, setSetting, logActivity, asOwnerOf, orgOf, orgCopies, sharedOf, sharedCopies } from './db.js';
 
 /**
  * Prospect score out of 5, built from categories (Website, Google reviews, ...). Each category is
@@ -252,7 +252,15 @@ export function saveCategories(offerId, { categories }) {
   // an organisation's offer: its owner or admins set the scoring, and it reaches every member's copy
   const org = orgOf(offerId);
   if (org && !org.canEdit) throw new Error(`${org.name} sets this offer's scoring. Ask its owner or an admin to change it.`);
+  const shared = sharedOf(offerId);
+  if (shared) throw new Error(`${shared.name} shared this offer and sets its scoring. Ask them to change it.`);
   saveScoring(offerId, sc);
+  // a shared offer: everyone's copy gets the owner's scoring
+  {
+    const val = JSON.stringify({ v: 2, categories: sc.categories });
+    const put = db.prepare('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+    for (const c of sharedCopies(offerId)) put.run(`u:${c.user_id}:${key(c.id)}`, val);
+  }
   if (org) {
     const val = JSON.stringify({ v: 2, categories: sc.categories });
     const put = db.prepare('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');

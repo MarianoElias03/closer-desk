@@ -8,7 +8,8 @@ import './offerDelete.js'; // makes offer_stats_archive
  * deleted offers) and the team report (a team's owner and admins: its members, counting only the offers
  * each member chose for the team, the same as its leaderboard). Numbers only: never a lead or a call.
  *
- * scope: { kind: 'platform' } or { kind: 'team', teamId }
+ * scope: { kind: 'platform' }, { kind: 'team', teamId } or { kind: 'offer', offerId } (a shared offer:
+ * its owner and everyone using a copy, each counting only that offer)
  * period: 'month' (this month), '30d', '90d' or 'all'
  */
 export const PERIODS = ['month', '30d', '90d', 'all'];
@@ -47,15 +48,24 @@ export function report(scope, period = 'month', tz = 'Australia/Brisbane') {
   const fromIso = `${from}T00:00:00Z`;
   // (all time ends in 9999: comparing as text, a year 10000 would sort first)
   const toIso = to.startsWith('9999') ? '9999-12-31T23:59:59Z' : `${addDays(to, 1)}T00:00:00Z`;
-  const team = scope.kind === 'team';
+  const team = scope.kind === 'team' || scope.kind === 'offer';
+  const shared = scope.kind === 'offer';
   // who's in it, and which of their offers count
-  const people = team
+  const people = shared
+    ? db
+        .prepare(
+          "SELECT u.id, u.username, COALESCE(NULLIF(u.name, ''), u.username) AS name, u.created_at FROM offers o JOIN users u ON u.id = o.user_id WHERE (o.id = ? OR o.shared_from = ?) AND u.disabled = 0"
+        )
+        .all(Number(scope.offerId), Number(scope.offerId))
+    : team
     ? db
         .prepare("SELECT u.id, u.username, COALESCE(NULLIF(u.name, ''), u.username) AS name, u.created_at FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = ? AND u.disabled = 0")
         .all(Number(scope.teamId))
     : db.prepare("SELECT id, username, COALESCE(NULLIF(name, ''), username) AS name, created_at FROM users WHERE disabled = 0").all();
   const offersOf = (uid) =>
-    team
+    shared
+      ? db.prepare('SELECT * FROM offers WHERE (id = ? OR shared_from = ?) AND user_id = ?').all(Number(scope.offerId), Number(scope.offerId), uid)
+      : team
       ? db.prepare('SELECT o.* FROM team_offers x JOIN offers o ON o.id = x.offer_id WHERE x.team_id = ? AND o.user_id = ?').all(Number(scope.teamId), uid)
       : db.prepare('SELECT * FROM offers WHERE user_id = ?').all(uid);
   const inList = (ids) => (ids.length ? `(${ids.join(',')})` : '(NULL)');

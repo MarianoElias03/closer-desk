@@ -24,7 +24,7 @@
   const body = (f, o) => {
     // an organisation's offer you can't change: only your own choices (the roles) go
     if (f.locked) return { roles: f.roles, isPublic: !!f.isPublic };
-    const { precallOn, locked, orgName, ...rest } = f;
+    const { precallOn, locked, orgName, sharedCopy, ...rest } = f;
     return { ...rest, precall: { ...(o?.precall || PRECALL_OFF), enabled: !!precallOn } };
   };
   // a service row: name and price (price can be left blank)
@@ -71,7 +71,7 @@
 
   function startEdit(o) {
     editing = o.id;
-    form = { locked: !!(o.org && !o.org.canEdit), orgName: o.org?.name || '', scoreOn: o.scoreOn, precallOn: o.precall?.enabled, name: o.name, industry: o.industry, services: o.services.length ? o.services.map((x) => ({ name: x.name, price: x.price ?? '' })) : [{ name: '', price: '' }], keywords: o.keywords, notes: o.notes, roles: [...o.roles], isPublic: o.isPublic };
+    form = { locked: !!((o.org && !o.org.canEdit) || o.shared), orgName: o.org?.name || o.shared?.name || '', sharedCopy: !!o.shared, scoreOn: o.scoreOn, precallOn: o.precall?.enabled, name: o.name, industry: o.industry, services: o.services.length ? o.services.map((x) => ({ name: x.name, price: x.price ?? '' })) : [{ name: '', price: '' }], keywords: o.keywords, notes: o.notes, roles: [...o.roles], isPublic: o.isPublic };
   }
   async function save(e, o) {
     e.preventDefault();
@@ -112,7 +112,7 @@
 </datalist>
 
 {#snippet fields(f)}
-  {#if f.locked}<p class="orgnote"><Icon name="shield" size={15} />{f.orgName} sets this offer's name, packages, keywords, notes, pre-call box and scoring. Only its owner and admins can change them. You choose your own roles on it.</p>{/if}
+  {#if f.locked}<p class="orgnote"><Icon name="shield" size={15} />{f.orgName} {f.sharedCopy ? 'shared this offer and sets' : 'sets'} its name, packages, keywords, notes, pre-call box and scoring. Only {f.sharedCopy ? 'they' : 'its owner and admins'} can change them. You choose your own roles on it.</p>{/if}
   <div class="row2" class:locked={f.locked}>
     <label class="field">Offer name<input disabled={f.locked} bind:value={f.name} required maxlength="80" placeholder="12-week coaching program" /></label>
     <label class="field">Industry<input disabled={f.locked} bind:value={f.industry} list="industries" maxlength="80" placeholder="Fitness" /></label>
@@ -189,7 +189,7 @@
       {:else}
         <div class="head">
           <div>
-            <h2>{o.name}{#if o.id === data.offer.id}<span class="chip t-blue now">Open now</span>{/if}{#if o.isPublic}<span class="chip t-green now" title="Shows on your profile">Public</span>{/if}{#if o.org}<span class="chip t-slate now" title={o.org.canEdit ? "You can change its details; changes reach everyone's copy" : "Set by the organisation; only its owner or admins can change the details"}>{#if !o.org.canEdit}<Icon name="lock" size={12} />{/if}{o.org.name}</span>{/if}</h2>
+            <h2>{o.name}{#if o.id === data.offer.id}<span class="chip t-blue now">Open now</span>{/if}{#if o.isPublic}<span class="chip t-green now" title="Shows on your profile">Public</span>{/if}{#if o.org}<span class="chip t-slate now" title={o.org.canEdit ? "You can change its details; changes reach everyone's copy" : "Set by the organisation; only its owner or admins can change the details"}>{#if !o.org.canEdit}<Icon name="lock" size={12} />{/if}{o.org.name}</span>{/if}{#if o.shared}<span class="chip t-slate now" title="Shared by {o.shared.name}; only they can change its details"><Icon name="lock" size={12} />From {o.shared.name}</span>{/if}{#if o.sharing?.copies}<span class="chip t-blue now" title="People using your offer">Shared with {o.sharing.copies}</span>{/if}</h2>
             <p class="muted meta">
               {[o.roles.map(roleLabel).join(' + '), o.industry || 'No industry set', priceSummary(o)].filter(Boolean).join(' · ')}
             </p>
@@ -197,6 +197,7 @@
           <div class="acts">
             {#if o.id !== data.offer.id}<button class="btn small" onclick={() => openIt(o)}>Open</button>{/if}
             <button class="btn small ghost" onclick={() => startEdit(o)}><Icon name="edit" size={15} />Edit</button>
+            {#if o.sharing && !o.org}<a class="btn small ghost" href="/offers/{o.id}/shared" title="Let other closers use this offer, and see everyone's numbers on it"><Icon name="link" size={15} />{o.sharing.copies ? 'Shared' : 'Share'}</a>{/if}
             {#if active.length > 1}<button class="btn small ghost" onclick={() => setArchived(o, true)} title="Hide from the switcher. Numbers are kept."><Icon name="archive" size={15} />Archive</button>{/if}
           </div>
         </div>

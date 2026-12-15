@@ -5,7 +5,8 @@
   import { money, pct } from '$lib/fmt.js';
 
   // r: from report(); base: this page's address; platform: the site-wide one (shows deleted offers)
-  let { r, base, platform = false } = $props();
+  // offer: a shared offer's page (everyone using it), rather than a team's
+  let { r, base, platform = false, offer = false } = $props();
   const PERIODS = [
     ['month', 'This month'],
     ['30d', 'Last 30 days'],
@@ -51,7 +52,7 @@
   <section class="panel">
     <h2>Leads</h2>
     <dl>
-      <div><dt>Leads {platform ? 'on the platform' : 'in the team'}</dt><dd class="num">{r.leads.total}</dd></div>
+      <div><dt>Leads {platform ? 'on the platform' : offer ? 'on this offer' : 'in the team'}</dt><dd class="num">{r.leads.total}</dd></div>
       <div><dt>Added in this period</dt><dd class="num">{r.leads.added}</dd></div>
       <div><dt>Average added per person</dt><dd class="num">{one(r.leads.perPerson)}</dd></div>
       <div><dt>Average per active person</dt><dd class="num">{one(r.leads.perActive)}</dd></div>
@@ -61,7 +62,7 @@
     <h2>Offers and packages</h2>
     <dl>
       {#if platform}<div><dt>Offers ever created</dt><dd class="num">{r.offers.everCreated}</dd></div>{/if}
-      <div><dt>{platform ? 'Offers now' : 'Offers counted for the team'}</dt><dd class="num">{r.offers.now} ({r.offers.active} active)</dd></div>
+      <div><dt>{platform ? 'Offers now' : offer ? 'Copies in use (yours included)' : 'Offers counted for the team'}</dt><dd class="num">{r.offers.now} ({r.offers.active} active)</dd></div>
       {#if platform}<div><dt>Deleted offers</dt><dd class="num">{r.offers.deleted}</dd></div>{/if}
       <div><dt>Average packages per offer</dt><dd class="num">{one(r.offers.avgPackages)}</dd></div>
       <div><dt>Average package price</dt><dd class="num">{r.offers.avgPackagePrice == null ? '–' : money(r.offers.avgPackagePrice)}</dd></div>
@@ -124,7 +125,7 @@
       </tbody>
     </table>
   </div>
-  <p class="faint small">Avg call uses recordings where there are some, otherwise the booked length. Offers in brackets are archived.{platform ? '' : " Only the offers each person counts for this team are included."}</p>
+  <p class="faint small">Avg call uses recordings where there are some, otherwise the booked length. Offers in brackets are archived.{platform ? '' : offer ? " Each person's numbers are from this offer only." : " Only the offers each person counts for this team are included."}</p>
 </section>
 
 <style>

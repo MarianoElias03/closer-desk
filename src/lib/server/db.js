@@ -185,6 +185,10 @@ db.transaction(() => {
   if (!hasColumn('offers', 'org_team_id')) db.exec('ALTER TABLE offers ADD COLUMN org_team_id INTEGER');
   // the organisation a copy came from after its member left (joining again picks the same copy back up)
   if (!hasColumn('offers', 'org_left')) db.exec('ALTER TABLE offers ADD COLUMN org_left INTEGER');
+  // a shared offer: a copy someone added from the owner's share link points at the owner's offer, whose
+  // details it follows (see sharedOffers.js)
+  if (!hasColumn('offers', 'shared_from')) db.exec('ALTER TABLE offers ADD COLUMN shared_from INTEGER');
+  if (!hasColumn('offers', 'share_hash')) db.exec('ALTER TABLE offers ADD COLUMN share_hash TEXT');
   // a public offer shows on your profile with its numbers; private (the default) shows to nobody
   if (!hasColumn('offers', 'is_public')) db.exec('ALTER TABLE offers ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0');
   // when it was archived (for the offer history on your profile)
@@ -377,6 +381,7 @@ const shapeOffer = (r) =>
     })(),
     scoreOn: r.score_on !== 0,
     orgTeamId: r.org_team_id ?? null,
+    sharedFrom: r.shared_from ?? null,
     keywords: r.keywords,
     notes: r.notes,
     roles: parseRoles(r.roles),
@@ -391,7 +396,13 @@ export function listOffers({ includeArchived = true } = {}) {
   return db
     .prepare(`SELECT * FROM offers WHERE ${ownOffers('id')} ${includeArchived ? '' : 'AND archived = 0'} ORDER BY archived, opened_at DESC, id`)
     .all()
-    .map((r) => ({ ...shapeOffer(r), org: r.org_team_id ? orgOf(r.id) : null }));
+    .map((r) => ({
+      ...shapeOffer(r),
+      org: r.org_team_id ? orgOf(r.id) : null,
+      shared: r.shared_from ? sharedOf(r.id) : null,
+      // your own offer that others use: how many copies, and whether its share link is on
+      sharing: r.shared_from ? null : { copies: db.prepare('SELECT count(*) n FROM offers WHERE shared_from = ?').get(r.id).n, link: !!r.share_hash }
+    }));
 }
 export const getOffer = (id) => shapeOffer(db.prepare(`SELECT * FROM offers WHERE id = ? AND ${ownOffers('id')}`).get(Number(id)));
 /** Whether the current user owns this offer (true outside a user). */
@@ -459,6 +470,15 @@ export function orgOf(offerId) {
   const role = db.prepare('SELECT role FROM team_members WHERE team_id = ? AND user_id = ?').get(t.id, Number(currentUser()))?.role;
   return { id: t.id, name: t.name, canEdit: role === 'owner' || role === 'admin' };
 }
+/** A copy added from someone's share link: whose offer it follows (they set its details). */
+export function sharedOf(offerId) {
+  const o = db.prepare('SELECT shared_from FROM offers WHERE id = ?').get(Number(offerId));
+  if (!o?.shared_from) return null;
+  const src = db.prepare('SELECT o.id, o.user_id, u.username FROM offers o JOIN users u ON u.id = o.user_id WHERE o.id = ?').get(o.shared_from);
+  return src ? { sourceId: src.id, ownerId: src.user_id, name: `@${src.username}`, canEdit: false } : null;
+}
+/** The copies people made of a shared offer: [{ id, user_id }]. */
+export const sharedCopies = (sourceId) => db.prepare('SELECT id, user_id FROM offers WHERE shared_from = ?').all(Number(sourceId));
 /** The other members' copies of an organisation's offer: [{ id, user_id }]. */
 export const orgCopies = (teamId, exceptOfferId) =>
   db.prepare('SELECT id, user_id FROM offers WHERE org_team_id = ? AND id != ?').all(Number(teamId), Number(exceptOfferId));
@@ -473,6 +493,9 @@ export function updateOffer(id, patch) {
   const org = orgOf(id);
   const orgKeys = keys.filter((k) => ORG_FIELDS.includes(k) && String(f[k] ?? '') !== String(db.prepare(`SELECT ${k} AS v FROM offers WHERE id = ?`).get(Number(id))?.v ?? ''));
   if (org && orgKeys.length && !org.canEdit) throw new Error(`${org.name} sets this offer's details. Ask its owner or an admin to change them.`);
+  // a shared offer's copy: the person who shared it sets the details
+  const shared = sharedOf(id);
+  if (shared && orgKeys.length) throw new Error(`${shared.name} shared this offer and sets its details. Ask them to change them.`);
   db.transaction(() => {
     if (keys.length) db.prepare(`UPDATE offers SET ${keys.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...f, id: Number(id) });
     // the date it was archived (kept while it stays archived; cleared when it comes back)
@@ -484,6 +507,14 @@ export function updateOffer(id, patch) {
       const row = db.prepare(`SELECT ${ORG_FIELDS.join(', ')} FROM offers WHERE id = ?`).get(Number(id));
       const prev = JSON.parse(db.prepare('SELECT offer_template FROM teams WHERE id = ?').get(org.id)?.offer_template || '{}');
       db.prepare('UPDATE teams SET offer_template = ? WHERE id = ?').run(JSON.stringify({ ...prev, ...row }), org.id);
+    }
+    // a shared offer's owner changing it: every copy follows
+    if (orgKeys.length) {
+      const copies = sharedCopies(id);
+      if (copies.length) {
+        const set = db.prepare(`UPDATE offers SET ${orgKeys.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`);
+        for (const c of copies) set.run({ ...Object.fromEntries(orgKeys.map((k) => [k, f[k]])), id: c.id });
+      }
     }
   })();
   return getOffer(id);

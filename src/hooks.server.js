@@ -27,7 +27,8 @@ const OPEN = [
 // what a new account can reach before it has a username and names, and its first offer (the welcome
 // page sets those up). Joining a team (or an organisation, which brings its offer) works too.
 const SETUP_OK = [
-  /^\/(welcome|verify|terms|privacy|docs|teams\/join)\/?$/,
+  /^\/(welcome|verify|terms|privacy|docs|teams\/join|offers\/join)\/?$/,
+  /^\/api\/offers\/join$/,
   /^\/$/,
   /^\/api\/(onboarding|profile)(\/.*)?$/,
   /^\/api\/auth\/.+$/,

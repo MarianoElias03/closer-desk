@@ -1,6 +1,7 @@
 import { db, ownOffers, ownRows, getCall, getOffer, currentUser } from './db.js';
 import { isMember } from './teams.js';
 import { canSeeTeamCall } from './callShare.js';
+import { canSeeShared } from './sharedOffers.js';
 
 /**
  * Every route with an id in its path names here how to check that id belongs to the signed-in user.
@@ -51,6 +52,9 @@ export const CHECKS = {
   '/api/leads/[id]/score': (p) => lead(p.id),
   '/api/offers/[id]': (p) => !!getOffer(p.id),
   '/api/offers/[id]/open': (p) => !!getOffer(p.id),
+  // sharing your offer: yours only; its combined numbers: you and the people you let see them
+  '/api/offers/[id]/share': (p) => !!getOffer(p.id),
+  '/offers/[id]/shared': (p) => canSeeShared(p.id, currentUser()),
   '/leads/[id]': (p) => lead(p.id),
   // teams: members only (whose numbers are shared is decided inside)
   '/teams/[id]': (p) => isMember(p.id, currentUser()),

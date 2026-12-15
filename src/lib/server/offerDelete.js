@@ -36,7 +36,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS offer_stats_archive (
 const has = (t) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
 const run = (sql, ...a) => {
   // a table that a feature never made (old installs) is simply skipped
-  const t = sql.match(/FROM (\w+)/)?.[1];
+  const t = sql.match(/(?:FROM|UPDATE) (\w+)/)?.[1];
   if (t && !has(t)) return;
   db.prepare(sql).run(...a);
 };
@@ -98,6 +98,8 @@ export function deleteOffer(offerId) {
     run('DELETE FROM calls WHERE offer_id = ?', id);
     // an organisation made from this offer keeps going: new members get its details from the saved template
     run('UPDATE teams SET source_offer_id = NULL WHERE source_offer_id = ?', id);
+    // a shared offer: everyone's copy stays theirs, it just stops following this one
+    run('UPDATE offers SET shared_from = NULL WHERE shared_from = ?', id);
     // its settings (scoring, calendar, pace...) are the user's keys ending in .<id> or _<id>
     if (user != null)
       for (const r of db.prepare('SELECT key FROM settings WHERE key LIKE ?').all(`u:${user}:%`))
