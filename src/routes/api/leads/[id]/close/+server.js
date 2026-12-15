@@ -1,5 +1,6 @@
 import { json, error } from '@sveltejs/kit';
-import { db, getCall, updateCall, createManualCall, closeDayFromCalls, getSettings } from '$lib/server/db.js';
+import { db, getCall, updateCall, createManualCall, closeDayFromCalls, getSettings, removeDial } from '$lib/server/db.js';
+import { callbackCalendarFor } from '$lib/server/callbackCal.js';
 import { dayKey } from '$lib/time.js';
 
 // Closed, logged from a lead: POST { subOutcome, service, cash, note, at? }. It goes on the lead's call (made
@@ -10,6 +11,9 @@ export async function POST({ params, request }) {
   const l = db.prepare('SELECT * FROM leads WHERE id = ?').get(Number(params.id));
   if (!l) error(404, 'Lead not found');
   if (!String(b.subOutcome || '').trim()) error(400, 'Pick why first');
+  // changing an existing history entry to Closed: that entry becomes the close
+  const replaces = b.replaces != null ? db.prepare('SELECT * FROM lead_dials WHERE id = ? AND lead_id = ?').get(Number(b.replaces), l.id) : null;
+  if (b.replaces != null && !replaces) error(404, 'That entry is gone');
   const live = l.call_id && db.prepare("SELECT id FROM calls WHERE id = ? AND status != 'cancelled'").get(l.call_id);
   let call = live ? getCall(live.id) : null;
   try {
@@ -26,6 +30,13 @@ export async function POST({ params, request }) {
     const after = updateCall(call.id, { outcome: 'closed', subOutcome: b.subOutcome, service: b.service ?? '', cash: b.cash, ...(b.note ? { notes: [before.notes, b.note].filter(Boolean).join('\n') } : {}) });
     const tz = getSettings().timezone;
     closeDayFromCalls(after.offerId, dayKey(after.start, tz));
+    if (replaces) {
+      // its recordings and review go on the call, then the entry itself goes (off Dialling if it counted there)
+      db.prepare('UPDATE call_files SET call_id = ? WHERE call_id = ?').run(after.id, `dial:${replaces.id}`);
+      if (!db.prepare('SELECT 1 FROM call_reviews WHERE call_id = ?').get(after.id)) db.prepare('UPDATE call_reviews SET call_id = ? WHERE call_id = ?').run(after.id, `dial:${replaces.id}`);
+      removeDial(l.offer_id, l.id, replaces.id);
+      await callbackCalendarFor(l.id).catch(() => null);
+    }
     // the close shows on the lead's timeline as this call (outcome, package, cash and the note)
     return json({ call: after });
   } catch (e) {

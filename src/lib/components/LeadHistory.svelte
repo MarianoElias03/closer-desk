@@ -141,13 +141,17 @@
   // Closed from the history form: it goes on the lead's call (made for that day and time if they
   // have none), with the package and cash, so it counts on Closing
   const closeCall = $derived({ id: lead.call?.id || '', offerId: lead.offerId ?? page.data.offer?.id, outcome: 'pending', prospect: lead.contact || lead.business || 'Lead', subOutcome: '', service: '', cash: 0 });
-  async function saveClose(body) {
-    const at = draft.date ? wallIso(draft.date, draft.time || '12:00', tz) : null;
-    const r = await fetch(`/api/leads/${lead.id}/close`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, note: draft.note, at }) });
+  // src: the form it came from (the Add form, or an entry being edited, which it then replaces)
+  async function saveClose(body, src = draft, replaces = null) {
+    const at = src.date ? wallIso(src.date, src.time || '12:00', tz) : null;
+    const r = await fetch(`/api/leads/${lead.id}/close`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, note: src.note, at, replaces }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.message || 'Could not log the close');
-    adding = false;
-    draft = blankDraft();
+    if (replaces != null) editing = null;
+    else {
+      adding = false;
+      draft = blankDraft();
+    }
     await invalidateAll();
     return true;
   }
@@ -233,7 +237,7 @@
   <label class="field">What happened
     <select bind:value={f.outcome}>
       {#each typesFor(f.channel) as o}<option value={o.key}>{entryLabel(o.key, f.channel)}</option>{/each}
-      {#if label === 'Add' && f.channel !== 'dm'}<option value="closed">Closed</option>{/if}
+      {#if f.channel !== 'dm'}<option value="closed">Closed</option>{/if}
       <option value="">{f.channel === 'call' ? 'Other (note only)' : entryLabel('', f.channel)}</option>
     </select>
   </label>
@@ -259,7 +263,7 @@
     ></textarea>
   </label>
   {#if f.outcome === 'closed'}
-    <p class="field wide faint small">Pick why, the package and the cash below. It counts on Closing like any other close, on {f.date === today ? 'today' : f.date}.</p>
+    <p class="field wide faint small">Pick why, the package and the cash below. It counts on Closing like any other close, on {f.date === today ? 'today' : f.date}.{#if label !== 'Add'}&nbsp;This entry becomes the close{lead.dials.find((x) => x.id === editing)?.files?.length ? ', and its recording goes with it' : ''}.{/if}</p>
   {:else}
   {#if f.channel === 'call' && (label === 'Add' || !lead.dials.find((x) => x.id === editing)?.files?.length)}
     <label class="field wide">{label === 'Add' ? 'Call recording (optional)' : 'Add a call recording'}
@@ -338,6 +342,11 @@
             <form class="entry-form" onsubmit={(e) => save(e, d)}>
               {@render fields(form, 'Save', () => (editing = null))}
             </form>
+            {#if form.outcome === 'closed'}
+              <div class="closebox">
+                {#key form.date}<OutcomeForm call={closeCall} outcome="closed" {tz} onsave={(b) => saveClose(b, form, d.id)} oncancel={() => (form.outcome = form.was ?? '')} />{/key}
+              </div>
+            {/if}
           {:else}
             <div class="what">
               <span class="when"><Icon name={channelOf(d.channel).icon} size={12} />{channelOf(d.channel).label}, {d.date ? whenLabel(d.at, tz) : 'date not recorded'}</span>
