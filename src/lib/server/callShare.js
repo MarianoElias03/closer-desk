@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { db, asUser, getCall, getSettings } from './db.js';
 import { listFiles, getFile } from './callFiles.js';
 import { pushAll } from './push.js';
+import { clean as cleanReview, getFlow } from './reviews.js';
+import { PHASES } from '../closerFlow.js';
 
 /**
  * Sharing a call outside your own account, and notes on its recordings.
@@ -53,6 +55,18 @@ if (!colsOf('call_shares').includes('file_id')) {
   db.exec(`UPDATE call_shares SET file_id = (SELECT min(f.id) FROM call_files f WHERE f.call_id = call_shares.call_id) WHERE file_id IS NULL`);
 }
 if (!colsOf('call_notes').includes('guest_name')) db.exec('ALTER TABLE call_notes ADD COLUMN guest_name TEXT');
+// reviews guests write on a share link: each phase of the closer flow scored out of 10 with a note
+db.exec(`CREATE TABLE IF NOT EXISTS guest_reviews (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  call_id TEXT NOT NULL,
+  file_id INTEGER,
+  name TEXT NOT NULL,
+  scores TEXT NOT NULL,
+  notes TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS guest_reviews_call ON guest_reviews(call_id);`);
 
 const now = () => new Date().toISOString();
 const isMember = (teamId, userId) => !!db.prepare('SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?').get(Number(teamId), Number(userId));
@@ -177,8 +191,54 @@ export function sharedCall(token) {
   if (!call) return null;
   db.prepare('UPDATE call_shares SET views = views + 1, last_view = ? WHERE token = ?').run(now(), s.token);
   // only this recording's notes (and any on the call as a whole)
-  return { call, notes: notesFor(s.call_id, null).filter((n) => n.fileId == null || s.file_id == null || n.fileId === s.file_id) };
+  return {
+    call,
+    notes: notesFor(s.call_id, null).filter((n) => n.fileId == null || s.file_id == null || n.fileId === s.file_id),
+    guestReviews: guestReviewsFor(s.call_id, s.file_id),
+    // what a guest scores against: each phase's goal and steps from the closer's flow
+    flow: asUser(s.user_id, () => (getFlow()?.phases || []).map((p) => ({ key: p.key, goal: p.goal, steps: p.steps })))
+  };
 }
+
+// ---------- guest reviews ----------
+const reviewShape = (r) => {
+  const j = (v, d) => {
+    try {
+      return JSON.parse(v);
+    } catch {
+      return d;
+    }
+  };
+  return { id: r.id, fileId: r.file_id, reviewer: r.name, scores: j(r.scores, {}), notes: j(r.notes, {}), summary: r.summary, wins: [], fixes: [], reviewedAt: r.created_at, guest: true };
+};
+/** Guest reviews on a call (only those on one recording, when given), newest first. */
+export const guestReviewsFor = (callId, fileId = null) =>
+  db
+    .prepare('SELECT * FROM guest_reviews WHERE call_id = ? AND (? IS NULL OR file_id IS ? OR file_id IS NULL) ORDER BY id DESC')
+    .all(String(callId), fileId, fileId)
+    .map(reviewShape);
+
+/** A guest's review: a name, at least one phase scored, and a note on every phase they score. */
+export function addGuestReview(token, b) {
+  const s = liveShare(token);
+  if (!s) throw new Error('This link has stopped working');
+  const name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!name) throw new Error('Pick a screen name first');
+  const c = cleanReview({ scores: b.scores, notes: b.notes, summary: b.summary });
+  const scored = PHASES.filter((p) => c.scores[p.key] != null);
+  if (!scored.length) throw new Error('Score at least one part of the call');
+  const missing = scored.find((p) => !c.notes[p.key]);
+  if (missing) throw new Error(`Add a note on ${missing.label}`);
+  if (c.scores.toolbox != null && !c.notes.toolbox) throw new Error('Add a note on the toolbox');
+  const id = db
+    .prepare('INSERT INTO guest_reviews(call_id, file_id, name, scores, notes, summary, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)')
+    .run(s.call_id, s.file_id ?? null, name, JSON.stringify(c.scores), JSON.stringify(c.notes), c.summary, now()).lastInsertRowid;
+  const r = reviewShape(db.prepare('SELECT * FROM guest_reviews WHERE id = ?').get(id));
+  asUser(s.user_id, () => pushAll({ title: `${name} reviewed your call`, body: c.summary ? c.summary.slice(0, 140) : `Scored ${scored.length} part${scored.length === 1 ? '' : 's'} of the call`, url: `/calls/${encodeURIComponent(s.call_id)}`, tag: `review-${s.call_id}` })).catch(() => {});
+  return r;
+}
+/** The call's owner removes a guest review (the guard has checked the call is theirs). */
+export const removeGuestReview = (callId, id) => db.prepare('DELETE FROM guest_reviews WHERE id = ? AND call_id = ?').run(Number(id), String(callId)).changes;
 /** A guest's note on a shared recording, under the screen name they picked. The owner gets a notification. */
 export function addGuestNote(token, b) {
   const s = liveShare(token);
@@ -308,5 +368,6 @@ export function forgetCall(callId) {
     db.prepare('DELETE FROM call_shares WHERE call_id = ?').run(String(callId));
     db.prepare('DELETE FROM team_calls WHERE call_id = ?').run(String(callId));
     db.prepare('DELETE FROM call_notes WHERE call_id = ?').run(String(callId));
+    db.prepare('DELETE FROM guest_reviews WHERE call_id = ?').run(String(callId));
   })();
 }

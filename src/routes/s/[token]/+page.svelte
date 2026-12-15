@@ -2,6 +2,8 @@
   import { invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import CallViewer from '$lib/components/CallViewer.svelte';
+  import CallReview from '$lib/components/CallReview.svelte';
+  import GuestReviewForm from '$lib/components/GuestReviewForm.svelte';
   import { toast } from '$lib/toast.svelte.js';
   let { data } = $props();
 
@@ -24,6 +26,24 @@
       v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY);
     } catch {}
   }
+  // their own review of the call, against the closer's flow
+  let reviewing = $state(false);
+  async function saveReview(body) {
+    try {
+      const r = await fetch(`/api/s/${encodeURIComponent(page.params.token)}/reviews`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.message || 'Could not save your review');
+      remember(body.name);
+      toast('Review saved. Thanks!');
+      reviewing = false;
+      await invalidateAll();
+      return true;
+    } catch (e) {
+      toast(e.message, 'error');
+      return false;
+    }
+  }
+
   async function addNote(fileId, at, text, picked) {
     const who = (picked ?? name).trim();
     if (!who) return toast('Pick a screen name first', 'error'), false;
@@ -61,6 +81,20 @@
     {/if}
   </p>
   <CallViewer call={data.call} notes={data.notes} onaddnote={addNote} askName={!name} />
+  <section class="panel reviews">
+    <div class="rhead">
+      <h2>Your review</h2>
+      {#if !reviewing}<button class="btn small primary" onclick={() => (reviewing = true)}>Review this call</button>{/if}
+    </div>
+    {#if reviewing}
+      <GuestReviewForm flow={data.flow} {name} onsave={saveReview} oncancel={() => (reviewing = false)} />
+    {:else}
+      <p class="faint small">Score each part of the call out of 10 with a note on why. {data.call.closer || 'The closer'} sees it with the call.</p>
+    {/if}
+  </section>
+  {#each data.guestReviews as r (r.id)}
+    <section class="panel"><h2 class="gh">Review by {r.reviewer}</h2><CallReview review={r} flowLink={false} /></section>
+  {/each}
   <p class="faint small foot">Shared with you by {data.call.closer || 'a closer'}. Only people with this link can open it, and they can see the notes you leave.</p>
 </main>
 
@@ -92,6 +126,25 @@
     font: inherit;
     text-decoration: underline;
     cursor: pointer;
+  }
+  .reviews {
+    display: grid;
+    gap: 10px;
+    padding: 18px 20px;
+    margin-top: 16px;
+  }
+  .rhead {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .rhead h2,
+  .gh {
+    margin: 0;
+  }
+  .gh {
+    margin-bottom: 8px;
   }
   .foot {
     text-align: center;

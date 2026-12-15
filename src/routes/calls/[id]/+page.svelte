@@ -68,6 +68,12 @@
     }
   }
 
+  // ---- reviews guests left on the share link ----
+  async function dropGuestReview(r) {
+    if (!confirm(`Delete ${r.reviewer}'s review?`)) return;
+    if (await post(`guest-reviews?review=${r.id}`, null, 'DELETE')) (toast('Review deleted'), invalidateAll());
+  }
+
   // ---- team review ----
   let pickTeam = $state(null); // the team being nominated to
   let ask = $state('');
@@ -138,6 +144,15 @@
         {#key call.id}<CallReview review={call.review} />{/key}
       </section>
     {/if}
+    {#each data.guestReviews as r (r.id)}
+      <section class="panel">
+        <div class="grhead">
+          <h2>Review by {r.reviewer} <span class="faint small">(from your share link)</span></h2>
+          <button class="btn small ghost danger" onclick={() => dropGuestReview(r)} title="Delete this review"><Icon name="trash" size={14} />Delete</button>
+        </div>
+        <CallReview review={r} flowLink={false} />
+      </section>
+    {/each}
 
     <section class="panel">
       {#key call.id}<CallDetails {call} {tz} recordings={data.recordings} preForm={data.preForm} />{/key}
@@ -234,6 +249,15 @@
     flex-wrap: wrap;
     gap: 12px;
     align-items: center;
+  }
+  .grhead {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .grhead h2 {
+    margin: 0;
   }
   .leadbtn {
     display: inline-flex;

@@ -2,7 +2,7 @@
 // phase, what went well and what to fix. The flow itself (its steps and your toolbox) is kept in
 // settings so your training material stays in your database, not in the code.
 import { db, getSettings, setSetting, getCall } from './db.js';
-import { ALL, overall } from '$lib/closerFlow.js';
+import { ALL, overall } from '../closerFlow.js';
 
 const str = (v, max = 4000) => String(v ?? '').trim().slice(0, max);
 const list = (v, max = 12) => (Array.isArray(v) ? v.map((x) => str(x, 600)).filter(Boolean).slice(0, max) : []);
@@ -30,7 +30,7 @@ export function setFlow(flow) {
 }
 
 // ---------- reviews ----------
-function clean(r) {
+export function clean(r) {
   const scores = {};
   const notes = {};
   for (const p of ALL) {

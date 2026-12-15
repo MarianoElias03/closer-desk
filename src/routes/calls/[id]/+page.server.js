@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { getCall, getSettings, unlinkedRecordings, relatedCalls, leadForPerson } from '$lib/server/db.js';
 import { formForOffer } from '$lib/server/forms.js';
-import { shareFor, callTeams, notesFor } from '$lib/server/callShare.js';
+import { shareFor, callTeams, notesFor, guestReviewsFor } from '$lib/server/callShare.js';
 import { listFiles } from '$lib/server/callFiles.js';
 
 // One call on its own page: recordings with their transcripts and notes, the review, everything you can
@@ -22,6 +22,7 @@ export function load({ params, url, locals }) {
     fileId,
     teams: callTeams(call.id, locals.dataUserId),
     notes: notesFor(call.id),
+    guestReviews: guestReviewsFor(call.id),
     related: relatedCalls(call),
     // the person's lead (the call's own, or theirs by mobile, email or name)
     leadId: call.leadId ?? leadForPerson(call.offerId, { phone: call.phone, email: call.email, name: call.prospect })?.id ?? null,
