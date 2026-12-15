@@ -1,4 +1,5 @@
 <script>
+  import { ask } from '$lib/confirm.svelte.js';
   import { goto, invalidateAll } from '$app/navigation';
   import Icon from '$lib/components/Icon.svelte';
   import { money, pct, relative } from '$lib/fmt.js';
@@ -38,7 +39,7 @@
   const url = (p, s) => `?p=${p}&s=${s}`;
 
   async function act(action, extra = {}, confirmText) {
-    if (confirmText && !confirm(confirmText)) return null;
+    if (confirmText && !(await ask(confirmText, { yes: 'Yes' }))) return null;
     busy = true;
     try {
       const r = await fetch(`/api/teams/${data.team.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, ...extra }) });

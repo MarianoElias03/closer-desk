@@ -1,4 +1,5 @@
 <script>
+  import { ask } from '$lib/confirm.svelte.js';
   // A lead's prospect score: each category (Website, Google reviews, ...) is scored out of 5 from the
   // criteria you tick in it, and the score is the average of the categories. Advanced sets the
   // categories, their criteria and points, and each category's weight for this offer.
@@ -12,7 +13,7 @@
   // switch the score off for the whole offer (back on in Offers)
   async function removeScore() {
     const o = page.data.offer;
-    if (!confirm(`Remove the prospect score from ${o.name}? Scores already given are kept, and you can turn it back on in Offers.`)) return;
+    if (!(await ask(`Remove the prospect score from ${o.name}? Scores already given are kept, and you can turn it back on in Offers.`, { yes: 'Yes, remove' }))) return;
     const r = await fetch(`/api/offers/${o.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ scoreOn: false }) });
     if (!r.ok) return toast('Could not remove it', 'error');
     toast(`Prospect score removed from ${o.name}. Turn it back on in Offers.`);
@@ -149,14 +150,14 @@
           <div class="row">
             <input class="lbl name" bind:value={c.name} placeholder="Category, e.g. Website" aria-label="Category name" />
             <label class="w">Weight<input class="num" type="number" min="0" max="10" step="0.5" bind:value={c.weight} /></label>
-            <button type="button" class="ico" onclick={() => (edit = edit.filter((_, j) => j !== ci))} aria-label="Remove category {c.name}"><Icon name="x" size={14} /></button>
+            <button type="button" class="ico" onclick={() => (edit = edit.filter((_, j) => j !== ci))} aria-label="Remove category {c.name}"><Icon name="trash" size={14} /></button>
           </div>
           {#each c.criteria as x, xi}
             <div class="row sub">
               <input class="lbl" bind:value={x.label} placeholder="Criterion, e.g. No website" aria-label="Criterion" />
               <input class="num" class:neg={Number(x.points) < 0} type="number" min="-5" max="5" step="0.5" bind:value={x.points} aria-label="Points for {x.label}" />
               <label class="one" title="Only one of these can be ticked in this category"><input type="checkbox" bind:checked={x.one} />Pick one</label>
-              <button type="button" class="ico" onclick={() => (c.criteria = c.criteria.filter((_, j) => j !== xi))} aria-label="Remove {x.label}"><Icon name="x" size={14} /></button>
+              <button type="button" class="ico" onclick={() => (c.criteria = c.criteria.filter((_, j) => j !== xi))} aria-label="Remove {x.label}"><Icon name="trash" size={14} /></button>
             </div>
           {/each}
           <div class="row sub foot">

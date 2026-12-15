@@ -199,6 +199,14 @@ button {
 .btn.ghost:hover {
   background: var(--iron-soft);
 }
+/* delete and other can't-undo buttons: red bin and word */
+.btn.danger {
+  color: var(--red);
+}
+.btn.danger:hover:not(:disabled) {
+  background: var(--red-soft);
+  color: var(--red);
+}
 .btn.small {
   height: 30px;
   padding: 0 10px;

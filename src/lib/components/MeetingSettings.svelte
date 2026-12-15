@@ -1,4 +1,5 @@
 <script>
+  import { ask } from '$lib/confirm.svelte.js';
   // Settings: the Zoom connection for booking links, and regular guests (e.g. a teammate) offered on bookings.
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
@@ -99,7 +100,7 @@
     }
   }
   async function removeAcct(a) {
-    if (!confirm(`Stop sending from ${a.email}?`)) return;
+    if (!(await ask(`Stop sending from ${a.email}?`, { yes: 'Yes, stop' }))) return;
     await fetch(`/api/settings/mail?email=${encodeURIComponent(a.email)}`, { method: 'DELETE' });
     loadMail();
     loadCal();
@@ -145,7 +146,7 @@
     }
   }
   async function disconnect() {
-    if (!confirm('Disconnect Zoom? New bookings will use Google Meet.')) return;
+    if (!(await ask('Disconnect Zoom? New bookings will use Google Meet.', { yes: 'Yes, disconnect' }))) return;
     zoom = await fetch('/api/settings/zoom', { method: 'DELETE' }).then(() => fetch('/api/settings/zoom').then((r) => r.json()));
     z = { accountId: '', clientId: '', secret: '' };
     toast('Zoom disconnected');
@@ -204,7 +205,7 @@
           <span class="row">
             {#if (!a.calendar || !a.canRead) && mail.ready && !connecting}<button class="btn small" onclick={() => reconnect(a)}>Reconnect for {!a.canRead && !a.calendar ? 'calendar and email sync' : !a.canRead ? 'email sync' : 'calendar'}</button>{/if}
             {#if a.canRead}<button class="btn small ghost" onclick={syncNow} disabled={syncing}>{syncing ? 'Checking' : 'Check now'}</button>{/if}
-            {#if a.canReadSignature}<button class="btn small ghost" onclick={() => confirm('Replace this signature with the one set in Gmail?') && refreshSig(a)}>Copy from Gmail</button>{/if}
+            {#if a.canReadSignature}<button class="btn small ghost" onclick={async () => (await ask('Replace this signature with the one set in Gmail?', { yes: 'Yes, replace', danger: false })) && refreshSig(a)}>Copy from Gmail</button>{/if}
             <button class="btn small ghost" onclick={() => removeAcct(a)}>Remove</button>
           </span></li>
         <li class="sigrow">
@@ -268,7 +269,7 @@
   <ul class="gl">
     {#each guests as x, i}
       <li><span><strong>{x.name || x.email}</strong>{#if x.name}<br /><span class="faint">{x.email}</span>{/if}</span>
-        <button class="btn small ghost" onclick={() => saveGuests(guests.filter((_, j) => j !== i))} aria-label="Remove {x.name || x.email}"><Icon name="x" size={14} /></button></li>
+        <button class="btn small ghost danger" onclick={async () => (await ask(`Remove ${x.name || x.email} from your regular guests?`, { yes: 'Yes, remove' })) && saveGuests(guests.filter((_, j) => j !== i))} aria-label="Remove {x.name || x.email}"><Icon name="trash" size={14} />Delete</button></li>
     {/each}
   </ul>
   <form class="gf" onsubmit={addGuest}>

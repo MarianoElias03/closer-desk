@@ -1520,8 +1520,9 @@ export function leadForPerson(offerId, { phone, email, name }) {
  * new one from what the booking says (name, email, mobile). Calls from the last 60 days and coming up,
  * on offers where you take the calls. Never logs a dial, so Dialling and "who booked it" don't change.
  */
-export function ensureBookingLeads() {
-  const since = new Date(Date.now() - 60 * 864e5).toISOString();
+export function ensureBookingLeads({ all = false } = {}) {
+  // every sync looks back 60 days; the Leads page button goes back through every booked call
+  const since = all ? '0000' : new Date(Date.now() - 60 * 864e5).toISOString();
   const calls = db
     .prepare(
       `SELECT c.* FROM calls c JOIN offers o ON o.id = c.offer_id

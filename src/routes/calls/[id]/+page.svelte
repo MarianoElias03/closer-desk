@@ -1,4 +1,5 @@
 <script>
+  import { ask as areYouSure } from '$lib/confirm.svelte.js';
   import { invalidateAll } from '$app/navigation';
   import Icon from '$lib/components/Icon.svelte';
   import CallFiles from '$lib/components/CallFiles.svelte';
@@ -38,7 +39,7 @@
     return !!j;
   }
   async function deleteNote(n) {
-    if (!confirm(n.userId === data.me ? 'Remove this note?' : `Remove ${n.author}'s note?`)) return;
+    if (!(await areYouSure(n.userId === data.me ? 'Delete this note?' : `Delete ${n.author}'s note?`))) return;
     if (await post(`notes?note=${n.id}`, null, 'DELETE')) invalidateAll();
   }
 
@@ -49,8 +50,8 @@
     showName = data.share?.showName ?? false; // another recording's link
   });
   async function share(action) {
-    if (action === 'make' && data.share && !confirm('Make a new link? The old one stops working.')) return;
-    if (action === 'stop' && !confirm('Stop the link? Anyone who has it can no longer open the call.')) return;
+    if (action === 'make' && data.share && !(await areYouSure('Make a new link? The old one stops working.', { yes: 'Yes, new link', danger: false }))) return;
+    if (action === 'stop' && !(await areYouSure('Stop the link? Anyone who has it can no longer open the call.', { yes: 'Yes, stop it' }))) return;
     busy = true;
     const j = await post('share', { action, showName, fileId: data.fileId });
     busy = false;
@@ -70,7 +71,7 @@
 
   // ---- reviews guests left on the share link ----
   async function dropGuestReview(r) {
-    if (!confirm(`Delete ${r.reviewer}'s review?`)) return;
+    if (!(await areYouSure(`Delete ${r.reviewer}'s review?`))) return;
     if (await post(`guest-reviews?review=${r.id}`, null, 'DELETE')) (toast('Review deleted'), invalidateAll());
   }
 
@@ -94,7 +95,7 @@
     invalidateAll();
   }
   async function unnominate(t) {
-    if (!confirm(`Take this call off ${t.name}'s review list? The team's ${t.notes} note${t.notes === 1 ? '' : 's'} on it go too.`)) return;
+    if (!(await areYouSure(`Take this call off ${t.name}'s review list? The team's ${t.notes} note${t.notes === 1 ? '' : 's'} on it go too.`, { yes: 'Yes, take it off' }))) return;
     if (await post('teams', { action: 'remove', teamId: t.id })) (toast('Taken off'), invalidateAll());
   }
 

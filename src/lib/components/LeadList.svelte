@@ -1,4 +1,5 @@
 <script>
+  import { ask } from '$lib/confirm.svelte.js';
   import { flip } from 'svelte/animate';
   import { fade, slide } from 'svelte/transition';
   import { invalidateAll } from '$app/navigation';
@@ -69,7 +70,7 @@
     }
   }
   async function remove(l) {
-    if (!confirm(`Delete ${l.handle}? Their taps come off the daily numbers too.`)) return;
+    if (!(await ask(`Delete ${l.handle}? Their taps come off the daily numbers too.`))) return;
     try {
       await api(l.id, 'DELETE');
       toast(`Deleted ${l.handle}`);

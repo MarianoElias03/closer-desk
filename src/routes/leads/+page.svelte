@@ -1,4 +1,6 @@
 <script>
+  import { invalidateAll } from '$app/navigation';
+  import { toast } from '$lib/toast.svelte.js';
   import Icon from '$lib/components/Icon.svelte';
   import Stat from '$lib/components/Stat.svelte';
   import LeadDialer from '$lib/components/LeadDialer.svelte';
@@ -14,6 +16,22 @@
 
   const mode = $derived(leadMode(data.offer));
   let importing = $state(false);
+  // everyone who's booked a call with you gets a lead (new syncs do this for the last 60 days)
+  let making = $state(false);
+  async function fromBookings() {
+    making = true;
+    try {
+      const r = await fetch('/api/leads/from-bookings', { method: 'POST' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.message || 'Could not make the leads');
+      toast(j.made ? `Made ${j.made} lead${j.made === 1 ? '' : 's'} from your bookings` : 'Everyone who booked already has a lead');
+      await invalidateAll();
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      making = false;
+    }
+  }
   let dialId = $state(null);
 
   const count = (key) => data.leads.filter((l) => FILTERS.find((f) => f.key === key).test(l, data.today)).length;
@@ -39,7 +57,10 @@
       {/if}
     </p>
   </div>
-  <button class="btn primary" onclick={() => (importing = true)}><Icon name="upload" size={17} />Import spreadsheet</button>
+  <span class="hacts">
+    <button class="btn" onclick={fromBookings} disabled={making} title="Make a lead for everyone who's booked a call with you and doesn't have one yet"><Icon name="refresh" size={16} />{making ? 'Making leads' : 'Make leads from bookings'}</button>
+    <button class="btn primary" onclick={() => (importing = true)}><Icon name="upload" size={17} />Import spreadsheet</button>
+  </span>
 </header>
 
 {#if data.leads.length}
@@ -65,6 +86,11 @@
 {/if}
 
 <style>
+  .hacts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
   .top {
     display: flex;
     flex-wrap: wrap;

@@ -1,4 +1,5 @@
 <script>
+  import { ask } from '$lib/confirm.svelte.js';
   import { invalidateAll } from '$app/navigation';
   import { money, relative } from '$lib/fmt.js';
   import { toast } from '$lib/toast.svelte.js';
@@ -11,7 +12,7 @@
   const when = (iso) => (iso ? relative(iso) : 'never');
 
   async function act(action, confirmText) {
-    if (confirmText && !confirm(confirmText)) return null;
+    if (confirmText && !(await ask(confirmText, { yes: 'Yes' }))) return null;
     busy = true;
     try {
       const r = await fetch('/api/admin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, userId: u.id }) });

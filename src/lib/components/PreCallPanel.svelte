@@ -1,4 +1,5 @@
 <script>
+  import { ask } from '$lib/confirm.svelte.js';
   // On a lead: the offer's pre-call box (boxes to fill in, sums worked out from them, questions for
   // the call), the PDF to download, and "Send pre-call info": the email with the results, the call,
   // the video and the PDF attached. Customise changes the box for every lead on the offer; Remove
@@ -72,7 +73,7 @@
     return true;
   }
   async function remove() {
-    if (!confirm(`Remove the pre-call box from every lead on ${page.data.offer.name}? What's filled in is kept, and you can turn it back on in Offers.`)) return;
+    if (!(await ask(`Remove the pre-call box from every lead on ${page.data.offer.name}? What's filled in is kept, and you can turn it back on in Offers.`, { yes: 'Yes, remove' }))) return;
     try {
       await saveConfig({ ...$state.snapshot(cfg), enabled: false });
     } catch (e) {

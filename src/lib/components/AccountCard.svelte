@@ -1,4 +1,5 @@
 <script>
+  import { ask } from '$lib/confirm.svelte.js';
   // Settings > Account: who you're signed in as, every device signed in, change password, sign out.
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
@@ -26,7 +27,7 @@
   onMount(load);
 
   async function revoke(s) {
-    if (!confirm(`Sign out ${s.device}?`)) return;
+    if (!(await ask(`Sign out ${s.device}?`, { yes: 'Yes, sign out' }))) return;
     const r = await fetch(`/api/auth/sessions?id=${s.id}`, { method: 'DELETE' });
     if (r.ok) toast(`Signed out ${s.device}`);
     load();

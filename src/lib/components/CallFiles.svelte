@@ -1,4 +1,5 @@
 <script>
+  import { ask } from '$lib/confirm.svelte.js';
   // Recordings you downloaded (Zoom, phone, Fathom, a voice memo) attached to a call. Drop them in or
   // pick them; audio and video play right here, and you can download or remove them.
   import { invalidateAll } from '$app/navigation';
@@ -95,7 +96,7 @@
     }
   }
   async function remove(f) {
-    if (!confirm(`Remove ${f.name} from this call? The file is deleted from Closer Desk.`)) return;
+    if (!(await ask(`Delete ${f.name}? The recording is deleted from Closer Desk.`))) return;
     const r = await fetch(f.url, { method: 'DELETE' });
     if (!r.ok) return toast('Could not remove it', 'error');
     toast('Removed');

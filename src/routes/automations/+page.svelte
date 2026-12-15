@@ -1,4 +1,5 @@
 <script>
+  import { ask } from '$lib/confirm.svelte.js';
   import { invalidateAll } from '$app/navigation';
   import Icon from '$lib/components/Icon.svelte';
   import { toast } from '$lib/toast.svelte.js';
@@ -159,7 +160,7 @@
   }
   let testing = $state(false);
   async function testSend() {
-    if (!confirm(`Send this email now to ${prev.to} as a test? It goes from the lead's offer account with [Test] in the subject.`)) return;
+    if (!(await ask(`Send this email now to ${prev.to} as a test? It goes from the lead's offer account with [Test] in the subject.`, { yes: 'Yes, send it', danger: false }))) return;
     testing = true;
     try {
       const t = (await api({ action: 'test', automation: payload(editing), leadId: prevLead })).test;
@@ -193,7 +194,7 @@
     }
   }
   async function remove(a) {
-    if (!confirm(`Delete "${a.name || summary(a)}" and its history? Anything still waiting won't be sent.`)) return;
+    if (!(await ask(`Delete "${a.name || summary(a)}" and its history? Anything still waiting won't be sent.`))) return;
     await api({ action: 'delete', id: a.id }).catch((e) => toast(e.message, 'error'));
     if (editing?.id === a.id) editing = null;
     await invalidateAll();
@@ -417,7 +418,7 @@
           {/each}
           <span class="grow"></span>
           <button class="btn small" onclick={() => edit(a)} disabled={!!editing}><Icon name="edit" size={14} />Edit</button>
-          <button class="btn small ghost" onclick={() => remove(a)} aria-label="Delete"><Icon name="x" size={14} />Delete</button>
+          <button class="btn small ghost danger" onclick={() => remove(a)}><Icon name="trash" size={14} />Delete</button>
         </div>
         {#if a.runs.length}
           <details class="runs" bind:open={open[a.id]}>

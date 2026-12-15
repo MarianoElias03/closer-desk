@@ -1,4 +1,5 @@
 <script>
+  import { ask } from '$lib/confirm.svelte.js';
   // Settings: pre-call forms from Tally (which form is for which offer, and which answers tag someone
   // as not qualified or to check), and how you hear a form came in (this browser, and/or email).
   import { onMount } from 'svelte';
@@ -109,7 +110,7 @@
     }
   }
   async function remove(f) {
-    if (!confirm(`Stop reading "${f.name}"? Its answers in Closer Desk are deleted too. Nothing changes in Tally.`)) return;
+    if (!(await ask(`Stop reading "${f.name}"? Its answers in Closer Desk are deleted too. Nothing changes in Tally.`, { yes: 'Yes, stop' }))) return;
     await call(`/api/forms/${f.id}`, 'DELETE');
     toast('Form removed');
     invalidateAll();

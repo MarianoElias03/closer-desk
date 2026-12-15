@@ -266,7 +266,7 @@
             <span class="who">{n.author}{#if n.team}<span class="faint">&nbsp;· {n.team}</span>{/if}</span>
             <p>{n.text}</p>
           </div>
-          {#if candelete(n)}<button class="btn small ghost del" onclick={() => ondeletenote(n)} title="Remove note" aria-label="Remove note"><Icon name="x" size={13} /></button>{/if}
+          {#if candelete(n)}<button class="btn small ghost del" onclick={() => ondeletenote(n)} title="Delete this note"><Icon name="trash" size={13} />Delete</button>{/if}
         </li>
       {/each}
     </ul>

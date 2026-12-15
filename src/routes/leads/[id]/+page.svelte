@@ -1,4 +1,5 @@
 <script>
+  import { ask } from '$lib/confirm.svelte.js';
   import { openCall } from '$lib/callPicker.svelte.js';
   import { fly, fade } from 'svelte/transition';
   import { goto, invalidateAll, beforeNavigate } from '$app/navigation';
@@ -100,7 +101,7 @@
   }
   async function remove() {
     const n = lead.dials.filter((d) => d.counted).length;
-    if (!confirm(`Delete ${leadName(lead)}?${n ? ` Its ${n} counted ${n === 1 ? 'dial comes' : 'dials come'} off your ${mode === 'dm' ? 'DM Setting' : 'Dialling'} numbers too.` : ''}`)) return;
+    if (!(await ask(`Delete ${leadName(lead)}?${n ? ` Its ${n} counted ${n === 1 ? 'dial comes' : 'dials come'} off your ${mode === 'dm' ? 'DM Setting' : 'Dialling'} numbers too.` : ''}`))) return;
     try {
       const j = await api(`/api/leads/${lead.id}`, 'DELETE');
       toast(`Deleted ${leadName(lead)}${calendarNote(j.calendar)}`);
@@ -170,8 +171,17 @@
     dir = d;
     goto(href(to), { noScroll: false, keepFocus: false });
   }
+  let leaving = false;
   beforeNavigate((nav) => {
-    if (dirty && !saving && nav.type !== 'leave' && !confirm(`You've changed ${leadName(lead)}'s details without saving. Leave anyway?`)) nav.cancel();
+    if (!dirty || saving || nav.type === 'leave' || leaving || !nav.to) return;
+    // ask in our own pop-up, then go if they say yes
+    nav.cancel();
+    const to = nav.to.url;
+    ask(`You've changed ${leadName(lead)}'s details without saving. Leave anyway?`, { yes: 'Yes, leave', danger: true }).then((ok) => {
+      if (!ok) return;
+      leaving = true;
+      goto(to);
+    });
   });
   function onkey(e) {
     if (e.target.closest('input, textarea, select, [contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return;

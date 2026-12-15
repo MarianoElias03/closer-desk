@@ -1,4 +1,5 @@
 <script>
+  import { ask } from '$lib/confirm.svelte.js';
   import { slide } from 'svelte/transition';
   import { invalidateAll } from '$app/navigation';
   import Icon from './Icon.svelte';
@@ -62,7 +63,7 @@
     invalidateAll();
   }
   async function dropRec(f) {
-    if (!confirm(`Delete the recording ${f.name}?`)) return;
+    if (!(await ask(`Delete the recording ${f.name}?`))) return;
     const r = await fetch(f.url, { method: 'DELETE' });
     if (!r.ok) return toast('Could not delete it', 'error');
     toast('Recording deleted');
@@ -185,7 +186,8 @@
   const flip = (id) => (unfolded = unfolded.includes(id) ? unfolded.filter((x) => x !== id) : [...unfolded, id]);
 
   async function remove(d) {
-    if (d.counted && !confirm(`Remove this ${outcome(d.outcome)?.label.toLowerCase()}? It comes off that day's ${d.channel === 'dm' ? 'DM Setting' : 'Dialling'} numbers.`)) return;
+    const what = d.outcome ? (outcome(d.outcome)?.label || 'entry').toLowerCase() : `${channelOf(d.channel).label.toLowerCase()} note`;
+    if (!(await ask(d.counted ? `Delete this ${what}? It comes off that day's ${d.channel === 'dm' ? 'DM Setting' : 'Dialling'} numbers.` : `Delete this ${what} from their history?`))) return;
     send(`/api/leads/${lead.id}/dials/${d.id}`, 'DELETE', null, 'Entry removed');
   }
 </script>
@@ -334,7 +336,7 @@
             </div>
             <div class="row-btns">
               <button class="ico" onclick={() => startEdit(d)} aria-label="Edit this entry"><Icon name="edit" size={14} /></button>
-              <button class="ico del" onclick={() => remove(d)} aria-label="Remove this entry"><Icon name="x" size={14} /></button>
+              <button class="btn small ghost danger delbtn" onclick={() => remove(d)} aria-label="Delete this entry"><Icon name="trash" size={14} />Delete</button>
             </div>
           {/if}
         </li>
@@ -583,6 +585,12 @@
   .row-btns {
     display: flex;
     gap: 2px;
+    align-items: center;
+  }
+  .delbtn {
+    gap: 5px;
+    display: inline-flex;
+    align-items: center;
   }
   .ico {
     border: 0;

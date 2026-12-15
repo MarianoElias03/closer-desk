@@ -1,4 +1,5 @@
 <script>
+  import { ask } from '$lib/confirm.svelte.js';
   import { invalidateAll } from '$app/navigation';
   import CallViewer from '$lib/components/CallViewer.svelte';
   import { toast } from '$lib/toast.svelte.js';
@@ -26,7 +27,7 @@
   // your own notes; the call's owner and team admins can remove any of the team's
   const candelete = (n) => n.teamId === data.team.id && (n.userId === data.me || mine || data.manager);
   async function deleteNote(n) {
-    if (!confirm('Remove this note?')) return;
+    if (!(await ask('Delete this note?'))) return;
     if (await post({ action: 'remove-note', noteId: n.id })) invalidateAll();
   }
 </script>

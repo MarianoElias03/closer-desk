@@ -1,4 +1,5 @@
 <script>
+  import { ask } from '$lib/confirm.svelte.js';
   // Write an email to a lead without leaving Closer Desk. Sends from a connected account with your
   // signature for it underneath, and the email goes on the lead's history.
   import { fade, fly } from 'svelte/transition';
@@ -31,8 +32,8 @@
   // start from one of your automations, filled in for this lead (you can still change anything)
   let picked = $state('');
   const pickedA = $derived(info?.automations?.find((a) => String(a.id) === picked));
-  function useAutomation(id) {
-    if (id && dirty && picked !== id && !confirm('Replace what you wrote with this automation?')) return (picked = picked);
+  async function useAutomation(id) {
+    if (id && dirty && picked !== id && !(await ask('Replace what you wrote with this automation?', { yes: 'Yes, replace', danger: false }))) return (picked = picked);
     picked = id;
     const a = info?.automations?.find((x) => String(x.id) === id);
     if (!a) {
@@ -55,9 +56,9 @@
     if (!m.cc.includes(v)) m.cc = [...m.cc, v];
     extraCc = '';
   }
-  function close() {
+  async function close() {
     if (sending) return;
-    if (dirty && !confirm('Close without sending? What you wrote will be lost.')) return;
+    if (dirty && !(await ask('Close without sending? What you wrote will be lost.', { yes: 'Yes, close it' }))) return;
     onclose();
   }
   async function send() {
