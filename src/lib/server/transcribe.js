@@ -124,8 +124,27 @@ function dropRepeats(segs) {
   return out;
 }
 
+/**
+ * Send one piece. A hosted service that says "slow down" (429, e.g. Groq's per-minute or per-hour audio
+ * limits) is waited out, as long as it asks for (or a growing wait), up to about 20 minutes in all.
+ */
+async function whisper(file, name) {
+  let waited = 0;
+  for (let tries = 0; ; tries++) {
+    try {
+      return await whisperOnce(file, name);
+    } catch (e) {
+      if (!e.retryAfter || waited > 20 * 60) throw e;
+      const s = Math.min(10 * 60, Math.max(e.retryAfter, 15 * 2 ** tries));
+      console.log(`[transcribe] rate limited, trying again in ${s}s`);
+      await new Promise((r) => setTimeout(r, s * 1000));
+      waited += s;
+    }
+  }
+}
+
 /** POST a file (path, streamed) or a Buffer as multipart, with a long timeout. */
-function whisper(file, name) {
+function whisperOnce(file, name) {
   return new Promise((resolve, reject) => {
     const u = endpoint();
     const b = `----closerdesk${crypto.randomBytes(8).toString('hex')}`;
@@ -159,7 +178,16 @@ function whisper(file, name) {
           j = JSON.parse(body);
         } catch {}
         if (res.statusCode === 401 || res.statusCode === 403) return reject(new Error('The transcription service turned down the key. Check WHISPER_API_KEY.'));
-        if (res.statusCode === 429) return reject(new Error('The transcription service is rate limiting. Try again in a few minutes.'));
+        if (res.statusCode === 429) {
+          // seconds it asks us to wait ("retry-after": seconds, or Groq's "x-ratelimit-reset-*": e.g. "7m30s")
+          const ra = res.headers['retry-after'];
+          const dur = (v) => {
+            const m = String(v || '').match(/^(?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?$/);
+            return m && (m[1] || m[2] || m[3]) ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0;
+          };
+          const wait = Number(ra) || dur(res.headers['x-ratelimit-reset-audio-seconds']) || dur(res.headers['x-ratelimit-reset-requests']) || 30;
+          return reject(Object.assign(new Error('The transcription service is rate limiting. It tries again by itself; if it keeps happening, your plan may be too small for long calls.'), { retryAfter: Math.ceil(wait) }));
+        }
         if (res.statusCode >= 300 || !j) return reject(new Error(j?.detail || j?.error?.message || `The transcription server said ${res.statusCode}`));
         resolve(j);
       });
