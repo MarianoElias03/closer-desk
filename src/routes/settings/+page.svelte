@@ -10,6 +10,16 @@
   import { toast } from '$lib/toast.svelte.js';
   import { relative } from '$lib/fmt.js';
   import { signOut } from '$lib/signOut.js';
+  // business hours, for the Calendar
+  let hrs = $state({ ...(page.data.hours || { start: '08:00', end: '20:00' }) });
+  async function saveHours(e) {
+    e.preventDefault();
+    const r = await fetch('/api/settings/hours', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(hrs) }).catch(() => null);
+    const j = await r?.json().catch(() => ({}));
+    if (r?.ok) toast('Business hours saved');
+    else toast(j?.message || 'That did not save. Try again.', 'error');
+    await invalidateAll();
+  }
   async function saveNotify(patch) {
     const r = await fetch('/api/settings/notify', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) }).catch(() => null);
     if (r?.ok) toast('Saved');
@@ -86,6 +96,16 @@
   <AccountCard username={data.user?.username} email={data.user?.email} pendingEmail={data.user?.pendingEmail} />
 
   <MeetingSettings />
+
+  <section class="panel" id="hours">
+    <h2>Business hours</h2>
+    <p class="faint small">When you work. The Calendar can show just these hours, or the whole 24.</p>
+    <form class="hrs" onsubmit={saveHours}>
+      <label class="field">Start<input type="time" bind:value={hrs.start} required /></label>
+      <label class="field">End<input type="time" bind:value={hrs.end} required /></label>
+      <button class="btn small primary">Save</button>
+    </form>
+  </section>
 
   <section class="panel">
     <h2>Call reviews</h2>
@@ -189,6 +209,17 @@
 </div>
 
 <style>
+  .hrs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 10px;
+    margin-top: 8px;
+  }
+  .hrs .field {
+    flex: 1;
+    min-width: 120px;
+  }
   .nrow {
     display: flex;
     gap: 10px;

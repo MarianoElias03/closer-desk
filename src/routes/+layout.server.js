@@ -5,6 +5,7 @@ import { formForOffer, newAnswerCount } from '$lib/server/forms.js';
 import { profileOf } from '$lib/server/profile.js';
 import { unreadTeams } from '$lib/server/teamFeed.js';
 import { newFeedbackCount } from '$lib/server/feedback.js';
+import { parseHours } from '$lib/hours.js';
 export function load({ locals }) {
   // signed out (the sign-in and invite pages): nothing about anyone's data
   if (!locals.user) return { user: null, offer: null, offers: [], connections: {}, lastSync: null, closeReasons: {}, preForm: null, formsNew: 0, feedbackNew: 0, ownerName: '' };
@@ -18,6 +19,8 @@ export function load({ locals }) {
       const f = locals.offer && formForOffer(locals.offer.id);
       return f ? { id: f.id, url: f.url } : null;
     })(),
-    formsNew: locals.offer ? newAnswerCount(locals.offer.id) : 0
+    formsNew: locals.offer ? newAnswerCount(locals.offer.id) : 0,
+    // your business hours (Calendar's business-hours view)
+    hours: parseHours(s['calendar.hours'])
   };
 }

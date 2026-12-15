@@ -1,4 +1,7 @@
 <script>
+  import { tick, untrack } from 'svelte';
+  import { toMin, hm } from '$lib/hours.js';
+  import { page } from '$app/state';
   import { openCall } from '$lib/callPicker.svelte.js';
   import { fade, scale } from 'svelte/transition';
   import Icon from '$lib/components/Icon.svelte';
@@ -65,14 +68,39 @@
     return m;
   });
 
+  // Business hours (yours, from Settings) or the whole 24 hours; remembered in this browser
+  const biz = $derived(page.data.hours || { start: '08:00', end: '20:00' });
+  let view = $state('business');
+  try {
+    if (localStorage.getItem('closer.calView') === 'all') view = 'all';
+  } catch {}
+  function setView(v) {
+    view = v;
+    try {
+      localStorage.setItem('closer.calView', v);
+    } catch {}
+    if (v === 'all') tick().then(toStart);
+  }
   const range = $derived.by(() => {
-    let lo = 8 * 60,
-      hi = 20 * 60;
-    for (const c of [...data.calls, ...busy.events]) {
-      lo = Math.min(lo, Math.floor(minutesOf(c.start) / 60) * 60);
-      hi = Math.max(hi, Math.ceil((minutesOf(c.start) + 60) / 60) * 60);
-    }
-    return { lo, hi: Math.min(hi, 24 * 60) };
+    if (view === 'all') return { lo: 0, hi: 24 * 60 };
+    const lo = Math.floor(toMin(biz.start) / 60) * 60;
+    const hi = Math.min(24 * 60, Math.ceil(toMin(biz.end) / 60) * 60);
+    return { lo, hi };
+  });
+  // in business hours, what falls outside them isn't drawn: say how much there is
+  const inRange = (iso) => {
+    const m = minutesOf(iso);
+    return m >= range.lo && m < range.hi;
+  };
+  const outside = $derived(view === 'all' ? 0 : data.calls.filter((c) => days.includes(dayKey(c.start, tz)) && !inRange(c.start)).length);
+  // the whole day opens scrolled to the start of your hours
+  let bodyEl = $state(null);
+  function toStart() {
+    const el = bodyEl?.querySelector(`[data-hour="${Math.floor(toMin(biz.start) / 60)}"]`);
+    el?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+  $effect(() => {
+    if (view === 'all' && bodyEl) untrack(() => tick().then(toStart));
   });
   const hours = $derived(Array.from({ length: (range.hi - range.lo) / 60 }, (_, i) => range.lo / 60 + i));
   const PX = 1.5; // px per minute
@@ -103,7 +131,7 @@
     const top = col.getBoundingClientRect().top;
     const m = range.lo + (e.clientY - top - drag.grab) / PX;
     drag.day = col.dataset.day;
-    drag.min = Math.max(0, Math.min(24 * 60 - SNAP, Math.round(m / SNAP) * SNAP));
+    drag.min = Math.max(range.lo, Math.min(range.hi - SNAP, Math.round(m / SNAP) * SNAP));
   }
   function up(c) {
     if (!drag) return;
@@ -159,6 +187,17 @@
   </div>
 </header>
 
+<div class="hoursbar">
+  <div class="seg" role="radiogroup" aria-label="Hours shown">
+    <button role="radio" aria-checked={view === 'business'} class:on={view === 'business'} onclick={() => setView('business')}>Business hours</button>
+    <button role="radio" aria-checked={view === 'all'} class:on={view === 'all'} onclick={() => setView('all')}>24 hours</button>
+  </div>
+  <span class="faint small">
+    {#if view === 'business'}Your hours are {hm(biz.start)} to {hm(biz.end)}. <a href="/settings#hours">Change them</a>{:else}The whole day, opened at {hm(biz.start)}.{/if}
+  </span>
+  {#if outside}<button class="btn small warnbtn" onclick={() => setView('all')}>{outside} call{outside === 1 ? '' : 's'} outside your hours this week: show 24 hours</button>{/if}
+</div>
+
 <div class="legend">
   {#if data.all}
     {#each data.allOffers as o (o.id)}<span class="t-{offerTone(o.id)}"><i></i>{o.name}</span>{/each}
@@ -178,10 +217,10 @@
         </span>
       {/each}
     </div>
-    <div class="body" style:height="{(range.hi - range.lo) * PX}px">
+    <div class="body" bind:this={bodyEl} style:height="{(range.hi - range.lo) * PX}px">
       <div class="gutter">
         {#each hours as h}
-          <span style:top="{(h * 60 - range.lo) * PX}px">{h === 12 ? '12pm' : h > 12 ? `${h - 12}pm` : `${h}am`}</span>
+          <span data-hour={h} style:top="{(h * 60 - range.lo) * PX}px">{h === 0 ? '12am' : h === 12 ? '12pm' : h > 12 ? `${h - 12}pm` : `${h}am`}</span>
         {/each}
       </div>
       {#each days as d, di}
@@ -190,14 +229,14 @@
           {#if d === data.today && nowMin >= range.lo && nowMin <= range.hi}
             <span class="now" style:top="{(nowMin - range.lo) * PX}px"></span>
           {/if}
-          {#each busyByDay[d] as e (e.id)}
+          {#each busyByDay[d].filter((e) => inRange(e.start)) as e (e.id)}
             {@const btop = (minutesOf(e.start) - range.lo) * PX}
             {@const bh = Math.max(18, ((new Date(e.end) - new Date(e.start)) / 60000) * PX - 2)}
             <div class="busy" class:own={e.own} style:top="{btop}px" style:height="{bh}px" title="{e.own ? e.title : `Busy on ${e.from}`}, {time(e.start, tz)} to {time(e.end, tz)}">
               <span>{e.own ? e.title : `Busy · ${e.from}`}</span>
             </div>
           {/each}
-          {#each byDay.m[d] as c, i (c.id)}
+          {#each byDay.m[d].filter((c) => inRange(c.start) || drag?.id === c.id) as c, i (c.id)}
             {@const dragging = drag?.id === c.id && drag.moved}
             {@const top = ((dragging && drag.day === d ? drag.min : minutesOf(c.start)) - range.lo) * PX}
             {@const h = Math.max(26, ((new Date(c.end) - new Date(c.start)) / 60000) * PX - 2)}
@@ -265,6 +304,44 @@
 
 
 <style>
+  .hoursbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-bottom: 10px;
+  }
+  .hoursbar .seg {
+    display: inline-flex;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 12px;
+    background: var(--iron-soft);
+  }
+  .hoursbar .seg button {
+    border: 0;
+    background: none;
+    padding: 6px 12px;
+    border-radius: 9px;
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink-2);
+    cursor: pointer;
+  }
+  .hoursbar .seg button.on {
+    background: var(--raised);
+    color: var(--ink);
+    box-shadow: var(--shadow);
+  }
+  .hoursbar .small {
+    font-size: 12.5px;
+  }
+  .warnbtn {
+    border-color: var(--yellow);
+    background: var(--yellow-soft);
+    color: var(--ink);
+  }
   .ev.movable {
     cursor: grab;
     touch-action: none;
