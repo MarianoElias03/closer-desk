@@ -215,10 +215,30 @@
     margin: 0;
     font-size: 13px;
   }
+  /* sized to the panel, not the window: date and time side by side, length below when it's narrow */
+  .booking {
+    container-type: inline-size;
+    min-width: 0;
+  }
   .when {
     display: grid;
-    grid-template-columns: 1.4fr 1fr 1fr;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
     gap: 8px;
+  }
+  .when :global(input),
+  .when select,
+  .meet select {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+  @container (max-width: 440px) {
+    .when {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+    .when label:last-child {
+      grid-column: 1 / -1;
+    }
   }
   .k {
     font-size: 11.5px;
@@ -299,6 +319,7 @@
   }
   .acts {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 8px;
   }

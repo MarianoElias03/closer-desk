@@ -417,7 +417,9 @@
     font: inherit;
     font-size: 14px;
   }
-  @media (max-width: 900px) {
+  /* the side column (share link, team review) goes under the call once the middle gets narrow: the
+     sidebar already takes ~240px, so that's well before the window itself is small */
+  @media (max-width: 1180px) {
     .cols {
       grid-template-columns: minmax(0, 1fr);
     }
