@@ -20,10 +20,16 @@ class CloserApp : Application() {
                 description = "Log the outcome of a call with a lead"
             }
         )
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL_UPDATES, "Updates", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Bookings, pre-call forms, reviews of your calls, team posts and reminders"
+            }
+        )
     }
 
     companion object {
         const val CHANNEL_CALLS = "calls"
+        const val CHANNEL_UPDATES = "updates"
         lateinit var instance: CloserApp
     }
 }

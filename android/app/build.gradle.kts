@@ -28,7 +28,7 @@ android {
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionName = "${System.getenv("CD_VERSION_BASE") ?: "0.1"}." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0-dev")
         // the server the sign-in screen starts on (you can change it there)
-        buildConfigField("String", "DEFAULT_SERVER", "\"${setting("CD_SERVER_URL", "closer.serverUrl", "")}\"")
+        buildConfigField("String", "DEFAULT_SERVER", "\"${setting("CD_SERVER_URL", "closer.serverUrl", "https://chiaro-studios.com")}\"")
     }
 
     signingConfigs {
@@ -41,6 +41,20 @@ android {
                 keyAlias = setting("CD_KEY_ALIAS", "closer.keyAlias", "closerdesk")
                 keyPassword = ksPass
             }
+        }
+    }
+    // two builds from the same code: "full" (GitHub releases, installed with Obtainium: everything,
+    // including reading the call log for numbers you dial anywhere) and "play" (Google Play: no call log,
+    // which Play restricts; incoming calls come through the caller ID role and outgoing ones from the app)
+    flavorDimensions += "store"
+    productFlavors {
+        create("full") {
+            dimension = "store"
+            buildConfigField("boolean", "PLAY", "false")
+        }
+        create("play") {
+            dimension = "store"
+            buildConfigField("boolean", "PLAY", "true")
         }
     }
     buildTypes {
@@ -74,4 +88,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    // notifications (Firebase Cloud Messaging); its settings come from the server at runtime
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-messaging")
 }

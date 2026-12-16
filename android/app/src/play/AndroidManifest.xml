@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Google Play build: no call log access (Play restricts it to dialler apps). Incoming calls are
+     matched through the caller ID role, and calls you start from Closer Desk through the number you tapped. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.READ_CALL_LOG" tools:node="remove" />
+</manifest>

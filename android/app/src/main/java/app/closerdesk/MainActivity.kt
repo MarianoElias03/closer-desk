@@ -11,6 +11,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import android.Manifest
+import android.content.pm.PackageManager
+import kotlinx.coroutines.launch
 
 sealed class Screen {
     data object Home : Screen()
@@ -22,18 +28,30 @@ sealed class Screen {
 class MainActivity : ComponentActivity() {
     private val stack = mutableStateListOf<Screen>(Screen.Home)
     private var signedIn by mutableStateOf(false)
+    // Android 13+: ask once for notifications, then register with Firebase
+    private val askNotes = registerForActivityResult(ActivityResultContracts.RequestPermission()) { startPush() }
+    private fun startPush() = lifecycleScope.launch { Push.setup(this@MainActivity) }
+    private fun notificationsThenPush() {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            askNotes.launch(Manifest.permission.POST_NOTIFICATIONS)
+        else startPush()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = CloserApp.instance
         signedIn = app.prefs.signedIn
-        if (signedIn) app.api.shareSessionWithWebViews()
+        if (signedIn) {
+            app.api.shareSessionWithWebViews()
+            notificationsThenPush()
+        }
         handle(intent)
         setContent {
             CloserTheme {
                 if (!signedIn) {
                     LoginScreen(onSignedIn = {
                         signedIn = true
+                        notificationsThenPush()
                         stack.clear(); stack.add(Screen.Home)
                     })
                 } else {

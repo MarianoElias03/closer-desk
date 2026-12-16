@@ -31,7 +31,7 @@
   <p>Your data is private to your account. The site's admins can see account details and totals to run and support the service, and can view an account to fix a problem. That access is logged.</p>
 
   <h2>How long, and deleting it</h2>
-  <p>We keep your data while you have an account. Remove anything you've added at any time, or ask us to delete your account and everything in it{data.contact ? ` by emailing ${data.contact}` : ''}. Backups are overwritten within a few weeks.</p>
+  <p>We keep your data while you have an account. Remove anything you've added at any time, or ask us to delete your account and everything in it{data.contact ? ` by emailing ${data.contact}` : ''}. Backups are overwritten within a few weeks. You can also <a href="/delete-account">delete your whole account</a> yourself.</p>
   <p>When you delete an offer, we keep only its anonymous totals for our own statistics: cash collected, closes, calls, dials, bookings, how many leads it had, its package prices, its industry and dates. Nothing that identifies you, the offer or your leads (no names, contact details, notes or recordings) is kept.</p>
 
   <h2>Your rights</h2>

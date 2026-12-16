@@ -36,6 +36,8 @@ class Api(private val prefs: Prefs) {
     suspend fun get(path: String): String = call(Request.Builder().url(url(path)).get(), null)
     suspend fun post(path: String, body: String, offerId: Int? = null): String =
         call(Request.Builder().url(url(path)).post(body.toRequestBody(JSON)), offerId)
+    suspend fun delete(path: String, body: String): String =
+        call(Request.Builder().url(url(path)).delete(body.toRequestBody(JSON)), null)
 
     private suspend fun call(b: Request.Builder, offerId: Int?): String = withContext(Dispatchers.IO) {
         prefs.token?.let { b.header("Authorization", "Bearer $it") }
@@ -51,7 +53,7 @@ class Api(private val prefs: Prefs) {
                 text
             }
         } catch (e: IOException) {
-            throw ApiError("Can't reach Closer Desk. Is Tailscale on?")
+            throw ApiError("Can't reach Closer Desk. Check your internet connection and try again.")
         }
     }
 
@@ -69,6 +71,8 @@ class Api(private val prefs: Prefs) {
     }
 
     suspend fun logout() {
+        // this phone stops getting your notifications (while still signed in, so the server knows whose)
+        Push.unregister()
         runCatching { post("/api/auth/logout", "{}") }
         prefs.signOut()
         CookieManager.getInstance().removeAllCookies(null)

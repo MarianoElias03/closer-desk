@@ -20,6 +20,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("overlay", true)
         set(v) = sp.edit().putBoolean("overlay", v).apply()
 
+    /** This phone's Firebase token, once Closer Desk has it (dropped again on sign-out). */
+    var pushToken: String?
+        get() = sp.getString("push_token", null)
+        set(v) = sp.edit().putString("push_token", v).apply()
+
     val signedIn get() = !token.isNullOrBlank()
     fun signOut() = sp.edit().remove("token").remove("username").apply()
 }

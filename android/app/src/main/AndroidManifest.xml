@@ -47,6 +47,15 @@
             </intent-filter>
         </service>
 
+        <!-- notifications from Closer Desk (Firebase Cloud Messaging) -->
+        <service
+            android:name=".PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
         <!-- ringing, answered or dialled, and hung up, for incoming and outgoing calls -->
         <receiver
             android:name=".PhoneStateReceiver"

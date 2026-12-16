@@ -115,6 +115,9 @@ fun LoginScreen(onSignedIn: () -> Unit) {
     var pass by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
+    // the address only matters for your own Closer Desk server: hidden behind a link otherwise
+    var showServer by remember { mutableStateOf(BuildConfig.DEFAULT_SERVER.isBlank() || server != BuildConfig.DEFAULT_SERVER) }
+    val ctx = LocalContext.current
     Column(
         Modifier
             .fillMaxSize()
@@ -126,11 +129,12 @@ fun LoginScreen(onSignedIn: () -> Unit) {
     ) {
         Panel {
             Text("Closer Desk", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
-            Text("Sign in with your Closer Desk username and password.", color = C.ink2, modifier = Modifier.padding(bottom = 12.dp))
-            OutlinedTextField(server, { server = it }, label = { Text("Closer Desk address") }, singleLine = true,
+            Text("Sign in with your Closer Desk email or username and password.", color = C.ink2, modifier = Modifier.padding(bottom = 12.dp))
+            if (showServer) OutlinedTextField(server, { server = it }, label = { Text("Closer Desk address") }, singleLine = true,
                 placeholder = { Text("https://…") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(user, { user = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(user, { user = it }, label = { Text("Email or username") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
             OutlinedTextField(pass, { pass = it }, label = { Text("Password") }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), modifier = Modifier.fillMaxWidth())
@@ -153,7 +157,11 @@ fun LoginScreen(onSignedIn: () -> Unit) {
                 enabled = !busy && server.isNotBlank() && user.isNotBlank() && pass.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(48.dp)
             ) { Text(if (busy) "One moment" else "Sign in") }
-            Text("Your phone needs Tailscale on to reach Closer Desk.", color = C.ink3, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+            // new here: sign up on the website (email codes, Google), then sign in here
+            TextButton(onClick = {
+                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(server.trim().trimEnd('/') + "/login?start=signup")))
+            }, modifier = Modifier.padding(top = 4.dp)) { Text("New to Closer Desk? Create an account") }
+            if (!showServer) TextButton(onClick = { showServer = true }) { Text("Use your own Closer Desk server", color = C.ink3, fontSize = 13.sp) }
         }
     }
 }
@@ -462,7 +470,7 @@ fun WebScreen(path: String, offerId: Int?, title: String, back: () -> Unit) {
 fun callSetupDone(c: Context): Boolean {
     val role = c.getSystemService(RoleManager::class.java)
     val roleOk = role?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true
-    val logOk = ContextCompat.checkSelfPermission(c, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
+    val logOk = !BuildConfig.PLAY && ContextCompat.checkSelfPermission(c, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
     return Settings.canDrawOverlays(c) && (roleOk || logOk) &&
         ContextCompat.checkSelfPermission(c, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
 }
@@ -479,7 +487,9 @@ fun SetupScreen(back: () -> Unit) {
     val role = ctx.getSystemService(RoleManager::class.java)
     key(tick) {
         val roleOk = role?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true
-        val phoneOk = has(Manifest.permission.READ_PHONE_STATE) && has(Manifest.permission.READ_CALL_LOG)
+        // the Play build has no call log access: phone state alone (when a call starts and ends)
+        val phonePerms = if (BuildConfig.PLAY) arrayOf(Manifest.permission.READ_PHONE_STATE) else arrayOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG)
+        val phoneOk = phonePerms.all { has(it) }
         val notesOk = Build.VERSION.SDK_INT < 33 || has(Manifest.permission.POST_NOTIFICATIONS)
         val overlayOk = Settings.canDrawOverlays(ctx)
         var overlayOn by remember { mutableStateOf(app.prefs.overlayOn) }
@@ -498,8 +508,12 @@ fun SetupScreen(back: () -> Unit) {
                     }
                 }
                 item {
-                    Step("Calls you make, and when a call ends", "Phone and call log access, so it knows the number you dialled and when you hang up.", phoneOk) {
-                        perms.launch(arrayOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG))
+                    Step(
+                        "Calls you make, and when a call ends",
+                        if (BuildConfig.PLAY) "Phone access, so it knows when a call ends. Calls you make are matched when you start them from Closer Desk." else "Phone and call log access, so it knows the number you dialled and when you hang up.",
+                        phoneOk
+                    ) {
+                        perms.launch(phonePerms)
                     }
                 }
                 item {
@@ -512,7 +526,7 @@ fun SetupScreen(back: () -> Unit) {
                         if (Build.VERSION.SDK_INT >= 33) perms.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
                     }
                 }
-                item {
+                if (!BuildConfig.PLAY) item {
                     Panel {
                         Text("Greyed out or \"Restricted setting\"?", fontWeight = FontWeight.Bold)
                         Text(

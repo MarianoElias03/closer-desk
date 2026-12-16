@@ -73,6 +73,11 @@ export function deleteOffer(offerId) {
   const o = getOffer(offerId); // only your own
   if (!o) throw new Error('Offer not found');
   if (!o.archived) throw new Error('Archive the offer first, then delete it');
+  return wipeOffer(o);
+}
+
+/** The delete itself (an account being deleted removes every offer this way, archived or not). */
+export function wipeOffer(o) {
   const user = currentUser();
   const id = o.id;
   const calls = db.prepare('SELECT id FROM calls WHERE offer_id = ?').all(id).map((r) => r.id);

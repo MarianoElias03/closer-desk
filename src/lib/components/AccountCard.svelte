@@ -32,6 +32,19 @@
     if (r.ok) toast(`Signed out ${s.device}`);
     load();
   }
+  // deleting the account: a loud warning, and they type their username first
+  async function deleteMe() {
+    const me = username || '';
+    const sure = await ask(
+      `This permanently deletes your Closer Desk account and everything in it: every offer, lead, call, recording, transcript, note and review, your posts in teams, and your settings.\n\nIt can't be undone, and we can't get it back for you.`,
+      { title: 'Delete your account?', yes: 'Delete my account', no: 'Keep it', typeToConfirm: me }
+    );
+    if (!sure) return;
+    const r = await fetch('/api/auth/delete-account', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: me }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return toast(j.message || 'Could not delete it', 'error');
+    location.href = '/?deleted=1';
+  }
   async function signOut() {
     await fetch('/api/auth/logout', { method: 'POST' });
     location.href = '/login';
@@ -87,9 +100,25 @@
     {#if !changing}<button class="btn small" onclick={() => (changing = true)}>Change password</button>{/if}
     <button class="btn small ghost" onclick={signOut}>Sign out here</button>
   </div>
+  <div class="danger" id="delete">
+    <b>Delete your account</b>
+    <p class="muted small">Deletes everything: every offer with its leads, calls, recordings and notes, your posts and comments in teams, your connections and settings. Teams you own pass to the next person in them. It can't be undone. Only anonymous totals are kept, as the <a href="/privacy">privacy policy</a> says.</p>
+    <button class="btn small ghost danger" onclick={deleteMe}>Delete my account</button>
+  </div>
 </section>
 
 <style>
+  .danger {
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line-2);
+    display: grid;
+    gap: 6px;
+    justify-items: start;
+  }
+  .danger p {
+    margin: 0;
+  }
   .email {
     display: flex;
     gap: 10px;

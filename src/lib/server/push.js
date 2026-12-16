@@ -2,7 +2,8 @@
 // aes128gcm (RFC 8291) to encrypt the message so only that browser can read it. Only outgoing
 // requests to the browser's push service (Google's for Chrome); nothing has to reach Closer Desk.
 import crypto from 'node:crypto';
-import { db, getSettings, setSetting, ownRows } from './db.js';
+import { db, getSettings, setSetting, ownRows, currentUser } from './db.js';
+import { sendToPhones } from './fcm.js';
 
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
 const unb64u = (s) => Buffer.from(String(s), 'base64url');
@@ -66,8 +67,9 @@ export const removeSub = (endpoint) => db.prepare('DELETE FROM push_subs WHERE e
 export const hasSub = (endpoint) => !!db.prepare(`SELECT 1 FROM push_subs WHERE endpoint = ? AND ${ownRows()}`).get(String(endpoint));
 export const subCount = () => db.prepare(`SELECT count(*) n FROM push_subs WHERE ${ownRows()}`).get().n;
 
-/** Send { title, body, url, tag } to the current user's subscribed browsers. Returns how many took it. */
+/** Send { title, body, url, tag } to the current user's subscribed browsers and their phones. Returns how many took it. */
 export async function pushAll(msg) {
+  const phones = sendToPhones(currentUser(), msg).catch(() => 0);
   const subs = db.prepare(`SELECT * FROM push_subs WHERE ${ownRows()}`).all();
   let sent = 0;
   for (const s of subs) {
@@ -91,5 +93,5 @@ export async function pushAll(msg) {
       console.error('[push]', e.message);
     }
   }
-  return sent;
+  return sent + (await phones);
 }

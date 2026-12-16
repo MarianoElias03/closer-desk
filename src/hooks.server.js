@@ -15,7 +15,7 @@ startForms();
 // open without signing in: the sign-in page and its API, the invite page, the MCP endpoint (Alfred has
 // its own token) and signature images (random ids), so email previews can load them
 const OPEN = [
-  /^\/(login|join|reset|terms|privacy)\/?$/,
+  /^\/(login|join|reset|terms|privacy|delete-account)\/?$/,
   // the public homepage (/) and docs; /about is the old address of the homepage
   /^\/$/,
   /^\/(about|docs)(\/.*)?$/,

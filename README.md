@@ -118,6 +118,8 @@ Production build: `npm run build`, then `node build`. Set `PORT`, `HOST` and `DA
 | `OPERATOR_NAME`, `CONTACT_EMAIL` | Who runs the site, shown on the terms and privacy pages |
 | `NO_SYNC` | Set to turn off the 10-minute background sync |
 | `CLOSER_MCP_TOKEN` | The server's own key for the MCP endpoint, for the first account (at least 24 characters). Personal access keys work without it |
+| `FIREBASE_SERVICE_ACCOUNT` | Notifications on the Android app: the Firebase project's service account key (a path to the .json, or the JSON). Everything that notifies a browser also goes to signed-in phones |
+| `FIREBASE_ANDROID_CONFIG` | The app's `google-services.json` from Firebase (a path, or the JSON). The app fetches what it needs from the server, so it isn't built into the app |
 | `LEGAL_UPDATED` | The "last updated" date on the terms and privacy pages |
 
 For testing, `MAIL_STUB=1` and `AUTOMATION_MAIL_STUB=1` log emails instead of sending them, and `NO_AUTOMATIONS=1` stops the automation timer.
@@ -150,9 +152,19 @@ Setup on the phone (Call matching screen): make it the Caller ID app, allow phon
 "Display over other apps", and notifications. Android blocks call log and overlay access for apps
 installed outside the Play Store until you choose **Allow restricted settings** in the app's App info.
 
-Builds: `.github/workflows/android.yml` signs a release on every change under `android/` and publishes
-it as a GitHub Release, so Obtainium can install and update it. Local compile:
-`cd android && gradle :app:assembleDebug`.
+Two builds come from the same code:
+- **full**: everything above, including reading the call log so calls you dial anywhere are matched.
+  Signed releases go to GitHub for Obtainium.
+- **play**: for Google Play, which restricts call log access to dialler apps. Incoming calls are matched
+  through the caller ID role, and calls you start from Closer Desk through the number you tapped.
+
+Both get notifications through Firebase Cloud Messaging once the server has the `FIREBASE_*` settings.
+Accounts can be deleted in the app or on the web (Settings > Account), and `/delete-account` explains
+how, for Play's account deletion requirement.
+
+Builds: `.github/workflows/android.yml` builds on every change under `android/` and publishes a GitHub
+Release with the full APK (for Obtainium) and the play app bundle (`.aab`, to upload to Google Play).
+Local compile: `cd android && gradle :app:assembleFullDebug :app:assemblePlayDebug`.
 
 ## For AI assistants (MCP)
 
