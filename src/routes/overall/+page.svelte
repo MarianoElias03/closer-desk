@@ -1,7 +1,7 @@
 <script>
   import { stack } from '$lib/stack.js';
   import { invalidateAll } from '$app/navigation';
-  import MonthSwitch from '$lib/components/MonthSwitch.svelte';
+  import PeriodSwitch from '$lib/components/PeriodSwitch.svelte';
   import Stat from '$lib/components/Stat.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { toast } from '$lib/toast.svelte.js';
@@ -15,6 +15,7 @@
   const t = $derived(data.total);
   const rows = $derived(group === 'offer' ? data.byOffer : data.byIndustry);
   const isAll = $derived(data.period === 'all');
+  const spanLabel = $derived(isAll ? 'All time' : data.span.label);
 
   // each offer gets its own colour, here and on the calendar below
   const TONES = ['blue', 'green', 'yellow', 'red', 'slate', 'iron'];
@@ -56,11 +57,12 @@
     <p class="muted">Every offer added together, with your dialling and closing numbers split out per offer or per industry.</p>
   </div>
   <div class="period">
-    <div class="seg" role="group" aria-label="Period">
-      <a href="/overall?m={data.month}" class:on={!isAll} data-sveltekit-noscroll>Month</a>
-      <a href="/overall?m=all" class:on={isAll} data-sveltekit-noscroll>All time</a>
-    </div>
-    {#if !isAll}<MonthSwitch month={data.month} base="/overall" />{/if}
+    {#if isAll}
+      <a class="btn small" href="/overall" data-sveltekit-noscroll>Pick a period</a>
+    {:else}
+      <PeriodSwitch period={data.span} base="/overall" today={data.today} compare={false} />
+      <a class="btn small ghost" href="/overall?m=all" data-sveltekit-noscroll>All time</a>
+    {/if}
   </div>
 </header>
 
@@ -76,7 +78,7 @@
         {#if b.next}<li><Icon name="calendar" size={14} /><span>Next call: <strong>{b.next.prospect}</strong>, {when(b.next.start)}</span></li>{:else}<li class="faint"><Icon name="calendar" size={14} /><span>No calls booked</span></li>{/if}
         <li><Icon name="phone" size={14} /><span>{b.dialsToday} dials today · {b.toDial} to dial{#if b.callbacksDue} · <strong>{b.callbacksDue} callback{b.callbacksDue === 1 ? '' : 's'} due</strong>{/if}</span></li>
         <li><Icon name="list" size={14} /><span>{b.callsThisWeek} call{b.callsThisWeek === 1 ? '' : 's'} in the next 7 days · {b.leads} leads</span></li>
-        {#if b.month}<li><Icon name="handshake" size={14} /><span>{isAll ? 'All time' : 'This month'}: {b.month.sdr.booked} booked, {b.month.close.closed} closed, {money(b.month.close.cash)}</span></li>{/if}
+        {#if b.month}<li><Icon name="handshake" size={14} /><span>{spanLabel}: {b.month.sdr.booked} booked, {b.month.close.closed} closed, {money(b.month.close.cash)}</span></li>{/if}
       </ul>
     </article>
   {/each}
@@ -185,7 +187,7 @@
     </div>
     <p class="faint foot">Numbers come from the Dialling and Closing day rows of each offer. Click an offer to open it.</p>
   {:else}
-    <p class="muted empty">Nothing logged {isAll ? 'yet' : 'this month'}.</p>
+    <p class="muted empty">Nothing logged {isAll ? 'yet' : `for ${spanLabel.toLowerCase().startsWith('this') || spanLabel === 'Today' || spanLabel === 'Yesterday' ? spanLabel.toLowerCase() : spanLabel}`}.</p>
   {/if}
 </section>
 

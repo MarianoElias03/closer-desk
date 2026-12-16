@@ -1,5 +1,6 @@
 <script>
-  import MonthSwitch from '$lib/components/MonthSwitch.svelte';
+  import PeriodSwitch from '$lib/components/PeriodSwitch.svelte';
+  import { chartRows, change } from '$lib/period.js';
   import Stat from '$lib/components/Stat.svelte';
   import DayChart from '$lib/components/DayChart.svelte';
   import CallsBoard from '$lib/components/CallsBoard.svelte';
@@ -15,19 +16,14 @@
   const FIELDS = [...CLOSE_OUTCOMES, { key: 'cash', short: 'Cash collected', label: 'Cash collected', tone: 'green', money: true }];
   const KEYS = FIELDS.map((f) => f.key);
 
-  const rows = $derived.by(() => {
-    const { first, days } = monthBounds(data.month);
-    const by = Object.fromEntries(data.days.map((d) => [d.date, d]));
-    return Array.from({ length: days }, (_, i) => {
-      const date = addDays(first, i);
-      const d = by[date];
-      return { date, values: d ? Object.fromEntries(KEYS.map((k) => [k, d[k]])) : {} };
-    });
-  });
+  const rows = $derived(chartRows(data.period, data.days, KEYS));
 
   const s = $derived(closeSummary(data.days, data.meta.close));
   const p = $derived(closeSummary(data.prevDays, data.prevMeta.close));
-  const deltaLabel = (a, b) => (a == null || b == null ? null : `${a - b >= 0 ? '+' : ''}${((a - b) * 100).toFixed(1)} pts on last month`);
+  // each number against the comparison period (when there is one)
+  const words = $derived(data.period.cmp?.words);
+  const vs = (k, as) => change(s[k], p[k], words, as, (n) => money(n));
+  const perDay = $derived(data.period.kind !== 'day');
 
   const chartFields = CLOSE_OUTCOMES;
 
@@ -48,39 +44,43 @@
     <h1>Closing</h1>
     <p class="muted">Your closing numbers and every sales call. Log an outcome on a call and that day's numbers update on their own.</p>
   </div>
-  <MonthSwitch month={data.month} base="/reporting/closing" />
 </header>
+<div class="pick"><PeriodSwitch period={data.period} base="/reporting/closing" today={data.today} /></div>
 
 <section class="panel board">
   <div class="kpis">
-    <Stat size="lg" label="Cash collected" value={s.cash} format={(n) => money(n)} tone="green" />
-    <Stat size="lg" label="Closed deals" value={s.closed} tone="green" />
-    <Stat size="lg" label="Conversion" value={s.conversion} format={(n) => pct(n, 2)} hint={deltaLabel(s.conversion, p.conversion)} />
-    <Stat size="lg" label="No-show rate" value={s.noShowRate} format={(n) => pct(n, 2)} tone="iron" hint={deltaLabel(s.noShowRate, p.noShowRate)} />
+    <Stat size="lg" label="Cash collected" value={s.cash} format={(n) => money(n)} tone="green" hint={vs('cash', 'money')} />
+    <Stat size="lg" label="Closed deals" value={s.closed} tone="green" hint={vs('closed')} />
+    <Stat size="lg" label="Conversion" value={s.conversion} format={(n) => pct(n, 2)} hint={vs('conversion', 'rate')} />
+    <Stat size="lg" label="No-show rate" value={s.noShowRate} format={(n) => pct(n, 2)} tone="iron" hint={vs('noShowRate', 'rate')} />
   </div>
   <div class="kpis small">
-    <Stat size="sm" label="Calls" value={s.calls} />
-    <Stat size="sm" label="Close rate on calls that showed" value={s.closeRateOnShows} format={(n) => pct(n, 1)} />
-    <Stat size="sm" label="Cash per day" value={s.cashPerDay} format={(n) => money(n, true)} />
-    <Stat size="sm" label="Sales per day" value={s.salesPerDay} format={(n) => num(n, 2)} />
+    <Stat size="sm" label="Calls" value={s.calls} hint={vs('calls')} />
+    <Stat size="sm" label="Close rate on calls that showed" value={s.closeRateOnShows} format={(n) => pct(n, 1)} hint={vs('closeRateOnShows', 'rate')} />
+    {#if perDay}
+      <Stat size="sm" label="Cash per day" value={s.cashPerDay} format={(n) => money(n, true)} />
+      <Stat size="sm" label="Sales per day" value={s.salesPerDay} format={(n) => num(n, 2)} />
+    {/if}
   </div>
-  <DaysWorked month={data.month} kind="close" override={data.meta.close} active={s.activeDays} />
+  {#if data.period.month}<DaysWorked month={data.period.month} kind="close" override={data.meta.close} active={s.activeDays} />{:else if perDay}<p class="faint small dw">Per-day figures use {s.activeDays} day{s.activeDays === 1 ? '' : 's'} worked (days with something logged).</p>{/if}
 </section>
 
+{#if data.period.kind !== 'day'}
 <section class="panel chart">
   <div class="head">
-    <h2>Calls by day</h2>
+    <h2>Calls by {data.period.kind === 'year' ? 'month' : 'day'}</h2>
   </div>
   <DayChart days={rows} fields={chartFields} today={data.today} unit="calls" />
   <div class="legend">
     {#each chartFields as o}<span class="t-{o.tone}"><i></i>{o.label}</span>{/each}
   </div>
 </section>
+{/if}
 
 <section class="panel">
   <div class="head">
     <h2>Why calls ended this way</h2>
-    <p class="faint">This month's logged outcomes and their reasons. Click one to see the calls.</p>
+    <p class="faint">Logged outcomes and their reasons for {data.period.label.toLowerCase().startsWith('this') || data.period.label === 'Today' || data.period.label === 'Yesterday' ? data.period.label.toLowerCase() : data.period.label}. Click one to see the calls.</p>
   </div>
   <ReasonReport report={data.reasonReport} onpick={showReason} />
 </section>
@@ -88,6 +88,13 @@
 <div id="calls"><CallsBoard {data} /></div>
 
 <style>
+  .pick {
+    margin: -10px 0 18px;
+  }
+  .dw {
+    margin: 0;
+    font-size: 13px;
+  }
   .top {
     display: flex;
     flex-wrap: wrap;

@@ -1,5 +1,6 @@
 <script>
-  import MonthSwitch from '$lib/components/MonthSwitch.svelte';
+  import PeriodSwitch from '$lib/components/PeriodSwitch.svelte';
+  import { chartRows, change } from '$lib/period.js';
   import Stat from '$lib/components/Stat.svelte';
   import DayChart from '$lib/components/DayChart.svelte';
   import DaysWorked from '$lib/components/DaysWorked.svelte';
@@ -9,20 +10,14 @@
 
   let { data } = $props();
 
-  const rows = $derived.by(() => {
-    const { first, days } = monthBounds(data.month);
-    const by = Object.fromEntries(data.days.map((d) => [d.date, d]));
-    return Array.from({ length: days }, (_, i) => {
-      const date = addDays(first, i);
-      const d = by[date];
-      return { date, values: d ? Object.fromEntries(SDR_OUTCOMES.map((o) => [o.key, d[o.key]])) : {} };
-    });
-  });
+  const rows = $derived(chartRows(data.period, data.days, SDR_OUTCOMES.map((o) => o.key)));
 
   const s = $derived(sdrSummary(data.days, data.meta.sdr));
   const p = $derived(sdrSummary(data.prevDays, data.prevMeta.sdr));
-  const delta = (a, b) => (a == null || b == null ? null : a - b);
-  const deltaLabel = (d) => (d == null ? null : `${d >= 0 ? '+' : ''}${(d * 100).toFixed(1)} pts on last month`);
+  // each number against the comparison period (when there is one)
+  const words = $derived(data.period.cmp?.words);
+  const vs = (k, as) => change(s[k], p[k], words, as);
+  const perDay = $derived(data.period.kind !== 'day');
 
 </script>
 
@@ -33,37 +28,48 @@
     <h1>Dialling</h1>
     <p class="muted">Your dialling numbers by day. They add up from the outcomes you log on your leads and the dial pad on Today.</p>
   </div>
-  <MonthSwitch month={data.month} base="/reporting/dialling" />
 </header>
+<div class="pick"><PeriodSwitch period={data.period} base="/reporting/dialling" today={data.today} /></div>
 
 <section class="panel board">
   <div class="kpis">
-    <Stat size="lg" label="Total leads dialled" value={s.total} />
-    <Stat size="lg" label="Pick-up rate" value={s.pickupRate} format={(n) => pct(n, 2)} hint={deltaLabel(delta(s.pickupRate, p.pickupRate))} />
-    <Stat size="lg" label="Calls booked" value={s.booked} tone="blue" />
-    <Stat size="lg" label="Booking rate per call" value={s.bookingRate} format={(n) => pct(n, 2)} hint={deltaLabel(delta(s.bookingRate, p.bookingRate))} />
+    <Stat size="lg" label="Total leads dialled" value={s.total} hint={vs('total')} />
+    <Stat size="lg" label="Pick-up rate" value={s.pickupRate} format={(n) => pct(n, 2)} hint={vs('pickupRate', 'rate')} />
+    <Stat size="lg" label="Calls booked" value={s.booked} tone="blue" hint={vs('booked')} />
+    <Stat size="lg" label="Booking rate per call" value={s.bookingRate} format={(n) => pct(n, 2)} hint={vs('bookingRate', 'rate')} />
   </div>
   <div class="kpis small">
-    <Stat size="sm" label="Spoken with" value={s.spoken} />
-    <Stat size="sm" label="Bookings per lead spoken to" value={s.bookedPerSpoken} format={(n) => pct(n, 1)} />
-    <Stat size="sm" label="Bookings per day" value={s.bookingsPerDay} format={(n) => num(n, 2)} />
-    <Stat size="sm" label="Dials per day" value={s.dialsPerDay} format={(n) => num(n, 1)} />
+    <Stat size="sm" label="Spoken with" value={s.spoken} hint={vs('spoken')} />
+    <Stat size="sm" label="Bookings per lead spoken to" value={s.bookedPerSpoken} format={(n) => pct(n, 1)} hint={vs('bookedPerSpoken', 'rate')} />
+    {#if perDay}
+      <Stat size="sm" label="Bookings per day" value={s.bookingsPerDay} format={(n) => num(n, 2)} />
+      <Stat size="sm" label="Dials per day" value={s.dialsPerDay} format={(n) => num(n, 1)} />
+    {/if}
   </div>
-  <DaysWorked month={data.month} kind="sdr" override={data.meta.sdr} active={s.activeDays} />
+  {#if data.period.month}<DaysWorked month={data.period.month} kind="sdr" override={data.meta.sdr} active={s.activeDays} />{:else if perDay}<p class="faint small dw">Per-day figures use {s.activeDays} day{s.activeDays === 1 ? '' : 's'} worked (days with something logged).</p>{/if}
 </section>
 
+{#if data.period.kind !== 'day'}
 <section class="panel chart">
   <div class="head">
-    <h2>Dials by day</h2>
+    <h2>Dials by {data.period.kind === 'year' ? 'month' : 'day'}</h2>
   </div>
   <DayChart days={rows} fields={SDR_OUTCOMES} today={data.today} unit="dials" />
   <div class="legend">
     {#each SDR_OUTCOMES as o}<span class="t-{o.tone}"><i></i>{o.label}</span>{/each}
   </div>
 </section>
+{/if}
 
 
 <style>
+  .pick {
+    margin: -10px 0 18px;
+  }
+  .dw {
+    margin: 0;
+    font-size: 13px;
+  }
   .top {
     display: flex;
     flex-wrap: wrap;

@@ -1,6 +1,7 @@
 <script>
   import { tick } from 'svelte';
-  import MonthSwitch from '$lib/components/MonthSwitch.svelte';
+  import PeriodSwitch from '$lib/components/PeriodSwitch.svelte';
+  import { chartRows, change } from '$lib/period.js';
   import Stat from '$lib/components/Stat.svelte';
   import DayChart from '$lib/components/DayChart.svelte';
   import LogTable from '$lib/components/LogTable.svelte';
@@ -13,20 +14,13 @@
 
   let { data } = $props();
 
-  const rows = $derived.by(() => {
-    const { first, days } = monthBounds(data.month);
-    const by = Object.fromEntries(data.days.map((d) => [d.date, d]));
-    return Array.from({ length: days }, (_, i) => {
-      const date = addDays(first, i);
-      const d = by[date];
-      return { date, values: d ? Object.fromEntries(DM_OUTCOMES.map((o) => [o.key, d[o.key]])) : {} };
-    });
-  });
+  const rows = $derived(chartRows(data.period, data.days, DM_OUTCOMES.map((o) => o.key)));
 
   const s = $derived(dmSummary(data.days, data.meta.dm));
   const p = $derived(dmSummary(data.prevDays, data.prevMeta.dm));
-  const delta = (a, b) => (a == null || b == null ? null : a - b);
-  const deltaLabel = (d) => (d == null ? null : `${d >= 0 ? '+' : ''}${(d * 100).toFixed(1)} pts on last month`);
+  // each number against the comparison period (when there is one)
+  const words = $derived(data.period.cmp?.words);
+  const vs = (k, as) => change(s[k], p[k], words, as);
 
   const n = (v, k) => Number(v[k]) || 0;
   const computed = [
@@ -56,8 +50,8 @@
     <h1>DM Setting</h1>
     <p class="muted">Every lead who messages in, saved by IG handle or name, and your daily numbers. Moving a lead along updates the day it happened.</p>
   </div>
-  <MonthSwitch month={data.month} base="/dm" />
 </header>
+<div class="pick"><PeriodSwitch period={data.period} base="/dm" today={data.today} /></div>
 
 <div class="pad-slot"><DmPad today={data.today} day={data.dmToday} leads={data.leads} /></div>
 
@@ -65,19 +59,19 @@
 
 <section class="panel board">
   <div class="kpis">
-    <Stat size="lg" label="Leads who contacted us" value={s.contacted} />
-    <Stat size="lg" label="Calls booked" value={s.booked} tone="blue" />
-    <Stat size="lg" label="Booking rate" value={s.bookingRate} format={(n) => pct(n, 1)} hint={deltaLabel(delta(s.bookingRate, p.bookingRate))} />
-    <Stat size="lg" label="Converted" value={s.converted} tone="green" />
+    <Stat size="lg" label="Leads who contacted us" value={s.contacted} hint={vs('contacted')} />
+    <Stat size="lg" label="Calls booked" value={s.booked} tone="blue" hint={vs('booked')} />
+    <Stat size="lg" label="Booking rate" value={s.bookingRate} format={(n) => pct(n, 1)} hint={vs('bookingRate', 'rate')} />
+    <Stat size="lg" label="Converted" value={s.converted} tone="green" hint={vs('converted')} />
   </div>
   <div class="kpis small">
     <Stat size="sm" label="Not converted" value={s.not_converted} tone="red" />
-    <Stat size="sm" label="Conversion rate" value={s.conversionRate} format={(n) => pct(n, 1)} hint={deltaLabel(delta(s.conversionRate, p.conversionRate))} />
+    <Stat size="sm" label="Conversion rate" value={s.conversionRate} format={(n) => pct(n, 1)} hint={vs('conversionRate', 'rate')} />
     <Stat size="sm" label="Converted per contact" value={s.convertedPerContact} format={(n) => pct(n, 1)} />
     <Stat size="sm" label="Contacts per day" value={s.contactsPerDay} format={(n) => num(n, 1)} />
   </div>
   <p class="faint note">Conversion rate counts only leads you've logged as converted or not converted.</p>
-  <DaysWorked month={data.month} kind="dm" override={data.meta.dm} active={s.activeDays} />
+  {#if data.period.month}<DaysWorked month={data.period.month} kind="dm" override={data.meta.dm} active={s.activeDays} />{/if}
 </section>
 
 <section class="panel chart">
@@ -89,9 +83,12 @@
   <DayChart days={rows} fields={DM_OUTCOMES.slice(0, 1)} today={data.today} onpick={jump} unit="leads" />
 </section>
 
-<LogTable {rows} fields={DM_OUTCOMES} {computed} endpoint="/api/dm" today={data.today} {highlight} />
+{#if data.period.kind !== 'year'}<LogTable {rows} fields={DM_OUTCOMES} {computed} endpoint="/api/dm" today={data.today} {highlight} />{/if}
 
 <style>
+  .pick {
+    margin: -10px 0 18px;
+  }
   .top {
     display: flex;
     flex-wrap: wrap;

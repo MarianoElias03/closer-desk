@@ -2,7 +2,7 @@
   import { stack } from '$lib/stack.js';
   import { openCall } from '$lib/callPicker.svelte.js';
   import { invalidateAll } from '$app/navigation';
-  import MonthSwitch from '$lib/components/MonthSwitch.svelte';
+  import PeriodSwitch from '$lib/components/PeriodSwitch.svelte';
   import FormAnswers from '$lib/components/FormAnswers.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -99,10 +99,10 @@
 <header class="top">
   <div>
     <h1>Bookings</h1>
-    <p class="muted">Where this month's closing calls came from: the ones you set yourself, and the ones that booked in with you directly without you qualifying them.</p>
+    <p class="muted">Where the closing calls came from: the ones you set yourself, and the ones that booked in with you directly without you qualifying them.</p>
   </div>
-  <MonthSwitch month={data.month} base="/reporting/bookings" />
 </header>
+<div class="pick"><PeriodSwitch period={{ ...data.period, cmp: null }} base="/reporting/bookings" today={data.today} compare={false} /></div>
 
 {#if toReview.length || unmatched.length}
   <section class="panel" id="forms">
@@ -164,7 +164,7 @@
   {/if}
   {#if data.sdrBooked != null}
     <p class="faint small note">
-      Your Dialling tab has {data.sdrBooked} booking{data.sdrBooked === 1 ? '' : 's'} logged this month and {mine} call{mine === 1 ? ' is' : 's are'} marked as yours here.
+      Your Dialling tab has {data.sdrBooked} booking{data.sdrBooked === 1 ? '' : 's'} logged in this period and {mine} call{mine === 1 ? ' is' : 's are'} marked as yours here.
       {#if data.sdrBooked !== mine}They can differ because a booking counts on the day you made it and a call on the day it happens. If one of yours is marked as direct, switch it below.{/if}
     </p>
   {/if}
@@ -205,7 +205,7 @@
     </div>
   </div>
   {#if !shown.length}
-    <p class="faint empty">{view === 'guessed' ? 'Every call this month has who booked it set.' : 'No calls here this month.'}</p>
+    <p class="faint empty">{view === 'guessed' ? 'Every call in this period has who booked it set.' : 'No calls here in this period.'}</p>
   {:else}
     <ul class="list">
       {#each shown as c (c.id)}
@@ -237,6 +237,9 @@
 
 
 <style>
+  .pick {
+    margin: -10px 0 18px;
+  }
   .top {
     display: flex;
     flex-wrap: wrap;

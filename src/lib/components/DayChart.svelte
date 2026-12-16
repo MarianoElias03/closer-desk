@@ -25,7 +25,7 @@
         onfocus={() => (hover = d)}
         onblur={() => (hover = null)}
         onclick={() => onpick?.(d.date)}
-        aria-label="{dayLabel(d.date)}: {tot} {unit}"
+        aria-label="{d.title ?? dayLabel(d.date)}: {tot} {unit}"
       >
         <span class="stack" style:height="{(tot / max) * 100}%">
           {#each fields as f}
@@ -34,13 +34,13 @@
             {/if}
           {/each}
         </span>
-        <span class="lbl num">{Number(d.date.slice(8))}</span>
+        <span class="lbl num">{d.label ?? Number(d.date.slice(8))}</span>
       </button>
     {/each}
   </div>
   <div class="tip" class:show={!!hover} aria-hidden="true">
     {#if hover}
-      <strong>{dayLabel(hover.date)}</strong>
+      <strong>{hover.title ?? dayLabel(hover.date)}</strong>
       {#each fields as f}
         {#if hover.values[f.key]}<span class="t-{f.tone}"><i></i>{f.label} <b class="num">{hover.values[f.key]}</b></span>{/if}
       {/each}

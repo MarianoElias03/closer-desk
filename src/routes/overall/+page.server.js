@@ -2,7 +2,8 @@ import { sdrRange, closeRange, listOffers, monthMeta, getSettings, coldLeads, ca
 import { inQueue, isDue } from '$lib/leads.js';
 import { offerAccount, offerCalendar } from '$lib/server/calendars.js';
 import { sdrSummary, closeSummary } from '$lib/stats.js';
-import { dayKey, monthBounds, weekStart, addDays, dayStartIso } from '$lib/time.js';
+import { dayKey, weekStart, addDays, dayStartIso } from '$lib/time.js';
+import { periodFrom } from '$lib/period.js';
 
 const SDR = ['no_answer', 'booked', 'not_interested', 'callback', 'wrong_no'];
 const CLOSE = ['no_show', 'closed', 'not_interested', 'callbacks', 'unqualified', 'cash'];
@@ -22,8 +23,10 @@ export function load({ url }) {
   const today = dayKey(Date.now(), tz);
   const m = url.searchParams.get('m');
   const all = m === 'all';
-  const month = /^\d{4}-\d{2}$/.test(m || '') ? m : today.slice(0, 7);
-  const { first, last } = all ? { first: '0000-01-01', last: '9999-12-31' } : monthBounds(month);
+  // a day, week, month or year (?p=&d=), or all time (?m=all)
+  const span = periodFrom(url.searchParams, today);
+  const month = span.month;
+  const { first, last } = all ? { first: '0000-01-01', last: '9999-12-31' } : { first: span.from, last: span.to };
 
   const sdr = sdrRange(null, first, last);
   const close = closeRange(null, first, last);
@@ -33,7 +36,7 @@ export function load({ url }) {
     const s = sdr.filter((r) => ids.includes(r.offer_id));
     const c = close.filter((r) => ids.includes(r.offer_id));
     // a manual "days worked" only applies to one offer in one month
-    const meta = single && !all ? monthMeta(ids[0], month) : { sdr: null, close: null };
+    const meta = single && !all && month ? monthMeta(ids[0], month) : { sdr: null, close: null };
     return { sdr: sdrSummary(merge(s, SDR), meta.sdr), close: closeSummary(merge(c, CLOSE), meta.close) };
   };
   const hasData = (x) => x.sdr.total > 0 || x.close.calls > 0 || x.close.cash > 0;
@@ -100,6 +103,7 @@ export function load({ url }) {
     today,
     period: all ? 'all' : month,
     month,
+    span: { ...span, cmp: null },
     total: summarise(offers.map((o) => o.id), false),
     byOffer,
     byIndustry
