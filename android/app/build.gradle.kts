@@ -91,4 +91,6 @@ dependencies {
     // notifications (Firebase Cloud Messaging); its settings come from the server at runtime
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-messaging")
+    // Firebase brings an old Fragment (1.0); the permission prompts need 1.3 or newer
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
 }
