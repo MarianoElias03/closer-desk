@@ -259,7 +259,7 @@
               <label class:on={editing.channel === c.key} class:off={!c.ready}>
                 <input type="radio" name="channel" value={c.key} bind:group={editing.channel} disabled={!c.ready} />
                 <Icon name={c.key === 'sms' ? 'chat' : 'mail'} size={16} />
-                <span>{c.label}{#if !c.ready}<small>{c.note}. Coming soon.</small>{/if}</span>
+                <span>{c.label}{#if !c.ready}<small>{c.note}</small>{/if}</span>
               </label>
             {/each}
           </div>
@@ -317,9 +317,18 @@
               Don't send if a newer outcome is logged while it waits (e.g. they picked up next time)
             </label>
           {/if}
-          <p class="faint small">Always: the lead has an email, and hasn't asked not to be emailed. Checked again just before it sends.</p>
+          <p class="faint small">{editing.channel === 'sms' ? "Always: the lead has a phone number, and hasn't asked not to get texts." : "Always: the lead has an email, and hasn't asked not to be emailed."} Checked again just before it sends.</p>
         </details>
 
+        {#if editing.channel === 'sms'}
+        <div class="field">Send from
+          <p class="small">Your phone system's number <span class="faint">(Integrations)</span></p>
+        </div>
+        <label class="field">Text
+          <textarea bind:this={bodyEl} bind:value={editing.body} rows="5" maxlength="1600"></textarea>
+          <small class="faint">{editing.body.length} characters{editing.body.length > 160 ? `, about ${Math.ceil(editing.body.length / 153)} texts` : ''}. Add "Reply STOP to opt out" for sales texts.</small>
+        </label>
+        {:else}
         <div class="field">Send from
           {#if editing.offerId == null}
             <p class="faint small">Each lead's own offer account (leads on an offer without one are skipped)</p>
@@ -335,6 +344,7 @@
         <label class="field">Email
           <textarea bind:this={bodyEl} bind:value={editing.body} rows="9"></textarea>
         </label>
+        {/if}
         <div class="phs" aria-label="Insert a placeholder">
           {#each data.placeholders as [ph, what]}
             <button type="button" class="ph" title={what} onclick={() => insert(ph)}>{ph}</button>
@@ -355,12 +365,16 @@
         {:else if prev}
           {#if prev.skip}<p class="warn"><Icon name="skip" size={15} />Would be skipped: {prev.skip}</p>{/if}
           <dl class="mail" class:busy={prevBusy}>
-            <dt>To</dt><dd>{prev.to || 'No email'}</dd>
-            <dt>Subject</dt><dd><strong>{prev.subject}</strong></dd>
+            <dt>To</dt><dd>{prev.to || (editing.channel === 'sms' ? 'No phone number' : 'No email')}</dd>
+            {#if editing.channel !== 'sms'}<dt>Subject</dt><dd><strong>{prev.subject}</strong></dd>{/if}
           </dl>
           {#if prev.noSignature}<p class="warn small">No Gmail signature saved for {editing.fromEmail} yet, so it ends with your name. Add one in Settings, under Email accounts.</p>{/if}
+          {#if editing.channel === 'sms'}
+            <p class="smsprev" class:busy={prevBusy}>{prev.text}</p>
+          {:else}
           <iframe class="body html" class:busy={prevBusy} title="Email preview" srcdoc={prev.html} sandbox="allow-same-origin" onload={fitFrame}></iframe>
-          {#if prevLead}
+          {/if}
+          {#if prevLead && editing.channel !== 'sms'}
             <button class="btn small" onclick={testSend} disabled={testing || (!!prev.skip && !/booked call|join link/.test(prev.skip))}><Icon name="mail" size={14} />{testing ? 'Sending' : `Send a test to ${prev.to}`}</button>
           {/if}
           {#if prev.sample}<p class="faint small">Sample: Sam Taylor at Taylor Plumbing with a call in two days. Pick a lead to see it for real.</p>{/if}
@@ -371,7 +385,7 @@
     </div>
     <div class="ed-foot">
       <button class="btn" onclick={() => save(false)} disabled={saving}>Save, switched off</button>
-      <button class="btn primary" onclick={() => save(true)} disabled={saving || editing.channel !== 'email' || (editing.offerId != null && !data.accounts.length)}><Icon name="bolt" size={16} />Save and switch on</button>
+      <button class="btn primary" onclick={() => save(true)} disabled={saving || (editing.channel === 'sms' ? !smsReady : editing.offerId != null && !data.accounts.length)}><Icon name="bolt" size={16} />Save and switch on</button>
       <span class="faint small">Switching on only counts activity from then on. Nothing older is emailed.</span>
     </div>
   </section>
@@ -449,6 +463,17 @@
 </div>
 
 <style>
+  .smsprev {
+    margin: 8px 0;
+    padding: 10px 14px;
+    border-radius: 16px 16px 4px 16px;
+    background: var(--green);
+    color: #fff;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-width: 90%;
+    justify-self: end;
+  }
   .top {
     display: flex;
     justify-content: space-between;

@@ -1,4 +1,5 @@
 <script>
+  import { dictate } from '$lib/dictate.js';
   // A team: the leaderboard, then its timeline (posts with likes and comments, and calls up for review),
   // then invites. Team settings open in a side panel: everyone picks which of their offers count; the
   // owner and admins also get the name, member limit and closers. A new member picks offers first.
@@ -228,7 +229,7 @@
         {#if mo.calendars.length > 1}
           <label class="field wide">Put it on<select bind:value={mt.calendar}>{#each mo.calendars as c (c.acct)}<option value={c.acct}>{c.label}</option>{/each}</select></label>
         {/if}
-        <label class="field wide">Agenda <span class="faint">(optional)</span><textarea bind:value={mt.agenda} rows="2" maxlength="2000" placeholder="What you'll go over"></textarea></label>
+        <label class="field wide">Agenda <span class="faint">(optional)</span><textarea use:dictate bind:value={mt.agenda} rows="2" maxlength="2000" placeholder="What you'll go over"></textarea></label>
         <p class="faint small">
           {#if mo.calendars.length}Everyone else in {data.team.name} ({invitees} {invitees === 1 ? 'person' : 'people'}) gets a calendar invite at their confirmed email, and it goes on the timeline with a notification.{:else if mo.zoom}No Google calendar is connected, so there's no calendar invite: the Zoom link goes on the timeline, with a notification to everyone.{/if}
           Times are in {zone.replace(/_/g, ' ')}.
@@ -260,7 +261,7 @@
     <form class="panel composer" onsubmit={share}>
       <Avatar profile={data.members.find((m) => m.id === data.me)?.profile} size={38} />
       <div class="cbody">
-        <textarea bind:value={post} rows="2" maxlength="2000" placeholder="Share a win, a question or something you learned on a call"></textarea>
+        <textarea use:dictate bind:value={post} rows="2" maxlength="2000" placeholder="Share a win, a question or something you learned on a call"></textarea>
         <div class="crow"><span class="faint small">Everyone in {data.team.name} sees it.</span><button class="btn small primary" disabled={busy || !post.trim()}>Post</button></div>
       </div>
     </form>

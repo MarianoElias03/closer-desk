@@ -1409,6 +1409,24 @@ export function logDial(offerId, leadId, { outcome, date, followUp, followUpTime
   return db.transaction(() => {
     const l = db.prepare('SELECT id, follow_up FROM leads WHERE id = ? AND offer_id = ?').get(Number(leadId), offerId);
     if (!l) return null;
+    // a call your phone system (Aircall etc.) logged in the last half hour, still without an outcome:
+    // the outcome goes on that entry (with its recording) instead of a second one
+    const auto = dm
+      ? null
+      : db
+          .prepare("SELECT id FROM lead_dials WHERE lead_id = ? AND channel = 'call' AND outcome IS NULL AND counted = 0 AND ext_id LIKE '%:call:%' AND at > ? ORDER BY at DESC LIMIT 1")
+          .get(l.id, new Date(Date.now() - 30 * 60e3).toISOString());
+    if (auto) {
+      db.prepare('UPDATE lead_dials SET date = ?, outcome = ?, reason = ?, cb_time = ?, note = ?, counted = 1, prev_follow_up = ? WHERE id = ?').run(
+        date,
+        outcome,
+        cleanReason(reason),
+        outcome === 'callback' ? cleanTime(followUpTime) : null,
+        String(note || '').slice(0, 1000),
+        l.follow_up,
+        auto.id
+      );
+    } else
     db.prepare('INSERT INTO lead_dials(lead_id, offer_id, date, outcome, channel, reason, cb_time, note, counted, prev_follow_up, at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)').run(
       l.id,
       offerId,
@@ -1445,7 +1463,10 @@ export function removeDial(offerId, leadId, dialId) {
     const moves = `(counted = 1 OR (outcome = 'callback' AND label = ''))`;
     const latest = db.prepare(`SELECT MAX(id) id FROM lead_dials WHERE lead_id = ? AND ${moves}`).get(d.lead_id).id;
     if ((d.counted || (d.outcome === 'callback' && !d.label)) && latest === d.id) db.prepare('UPDATE leads SET follow_up = ?, updated_at = ? WHERE id = ?').run(d.prev_follow_up, new Date().toISOString(), d.lead_id);
-    db.prepare('DELETE FROM lead_dials WHERE id = ?').run(d.id);
+    // a phone-system call you'd given an outcome: undo takes the outcome off and keeps the call (and its
+    // recording); removing it again deletes it
+    if (d.counted && /:call:/.test(d.ext_id || '')) db.prepare("UPDATE lead_dials SET outcome = NULL, reason = '', cb_time = NULL, counted = 0 WHERE id = ?").run(d.id);
+    else db.prepare('DELETE FROM lead_dials WHERE id = ?').run(d.id);
     return getColdLead(offerId, leadId);
   })();
 }

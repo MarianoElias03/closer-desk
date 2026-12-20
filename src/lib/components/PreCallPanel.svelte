@@ -1,4 +1,5 @@
 <script>
+  import { dictate } from '$lib/dictate.js';
   import { ask } from '$lib/confirm.svelte.js';
   // On a lead: the offer's pre-call box (boxes to fill in, sums worked out from them, questions for
   // the call), the PDF to download, and "Send pre-call info": the email with the results, the call,
@@ -154,7 +155,7 @@
             <label class="field">{it.label}{it.unit === 'money' ? ' ($)' : ''}<input type="number" step="any" inputmode="decimal" bind:value={vals[it.id]} placeholder={it.placeholder || ''} /></label>
           {/if}
         {:else if it.kind === 'question'}
-          <label class="field q">{it.label}<textarea rows="2" bind:value={vals[it.id]} placeholder="Their answer"></textarea></label>
+          <label class="field q">{it.label}<textarea rows="2" use:dictate bind:value={vals[it.id]} placeholder="Their answer"></textarea></label>
         {/if}
       {/each}
     </div>

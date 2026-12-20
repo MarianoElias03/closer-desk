@@ -1,4 +1,5 @@
 <script>
+  import { dictate } from '$lib/dictate.js';
   // Edit profile: your photo (or an icon and colour), the name people see, and a short bio.
   import { invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
@@ -132,7 +133,7 @@
   <UsernameField bind:value={handle} bind:ok={handleOk} current={data.me.username} />
   <p class="faint small">Your username is public: it's how people find you. You can sign in with it too.</p>
   <label class="field">Bio <span class="faint">({300 - bio.length} left)</span>
-    <textarea bind:value={bio} rows="4" maxlength="300" placeholder="What you sell, who you close for, what you're working on"></textarea>
+    <textarea use:dictate bind:value={bio} rows="4" maxlength="300" placeholder="What you sell, who you close for, what you're working on"></textarea>
   </label>
 
   <div class="acts">

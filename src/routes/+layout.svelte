@@ -13,6 +13,7 @@
   import { relative } from '$lib/fmt.js';
   import OfferSwitcher from '$lib/components/OfferSwitcher.svelte';
   import WorkTimer from '$lib/components/WorkTimer.svelte';
+  import Dialer from '$lib/components/Dialer.svelte';
 
   let { data, children } = $props();
   let syncing = $state(false);
@@ -21,6 +22,8 @@
     { href: '/dashboard', label: 'Today', icon: 'today' },
     { href: '/dm', label: 'DM Setting', icon: 'chat', role: 'dm' },
     { href: '/leads', label: 'Leads', icon: 'users' },
+    // Instagram DMs; in the phone's bottom bar only once Instagram is connected
+    { href: '/inbox', label: 'Inbox', icon: 'mail', inbox: true },
     // Dialling, Closing, Bookings and Closer flow: one Reporting tab, with tabs across the top of each
     { href: '/reporting', label: 'Reporting', short: 'Reports', icon: 'chart', reports: true },
     { href: '/calendar', label: 'Calendar', icon: 'calendar' },
@@ -29,6 +32,7 @@
     { href: '/overall/calendar', label: 'Calendar', icon: 'calendar', all: true },
     // not in the phone's bottom bar (it's full); on a phone it's reached from Settings
     { href: '/automations', label: 'Automations', icon: 'bolt', desktop: true },
+    { href: '/integrations', label: 'Integrations', icon: 'layers', desktop: true },
     { href: '/settings', label: 'Settings', icon: 'settings' }
     // Admin: from Settings, and a Reporting tab for admin accounts
   ];
@@ -53,6 +57,7 @@
   const reportsNewTitle = $derived(
     [formsShown && `${formsShown} pre-call form${formsShown === 1 ? '' : 's'} to review`, data.feedbackNew && `${data.feedbackNew} call${data.feedbackNew === 1 ? '' : 's'} with new feedback`].filter(Boolean).join(', ')
   );
+  const inboxNew = $derived((data.ig?.unread || 0) + (data.smsUnread || 0));
   const inReports = $derived(reports.some((r) => page.url.pathname.startsWith(r.href)));
   // on a phone the report tabs scroll sideways: keep the one you're on in view
   $effect(() => {
@@ -61,7 +66,7 @@
   });
   const nav = $derived(
     (allOffers ? NAV.filter((n) => n.all) : NAV.filter((n) => !n.all && (!n.role || data.offer?.roles.includes(n.role)) && (!n.reports || reports.length))).filter(
-      (n) => !n.admin || isAdmin
+      (n) => (!n.admin || isAdmin) && (!n.inbox || data.ig?.configured || data.ig?.connected || data.phone?.sms)
     )
   );
   // an admin looking at someone else's account ("view as" from the admin console)
@@ -162,9 +167,10 @@
     <div class="offer"><OfferSwitcher offer={data.offer} offers={data.offers} /></div>
     <nav>
       {#each nav as n}
-        <a href={hrefFor(n)} class:active={active(n.href)} class:desk={n.desktop} aria-current={active(n.href) ? 'page' : undefined}>
+        <a href={hrefFor(n)} class:active={active(n.href)} class:desk={n.desktop || (n.inbox && !data.ig?.connected && !data.phone?.sms)} aria-current={active(n.href) ? 'page' : undefined}>
           <Icon name={n.icon} size={19} />
           <span class="lbl">{n.label}</span>{#if n.short}<span class="lbl-s">{n.short}</span>{/if}
+          {#if n.inbox && inboxNew}<span class="nbadge" title="{inboxNew} unread conversation{inboxNew === 1 ? '' : 's'}">{inboxNew}</span>{/if}
           {#if n.href === '/teams' && data.teamsNew}<span class="nbadge" title="{data.teamsNew} new on your teams' timelines">{data.teamsNew}</span>{/if}
           {#if n.href === '/reporting' && reportsNew}<span class="nbadge" title={reportsNewTitle}>{reportsNew}</span>{/if}
         </a>
@@ -212,7 +218,7 @@
 
 <Toasts />
 <ConfirmDialog />
-{#if data.user}<CallPicker tz={data.tz} /><LeadPanel />{#if data.offer}<Tour />{/if}{/if}
+{#if data.user}<Dialer /><CallPicker tz={data.tz} /><LeadPanel />{#if data.offer}<Tour />{/if}{/if}
 
 <style>
   .shell {

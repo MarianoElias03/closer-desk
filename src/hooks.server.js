@@ -21,6 +21,10 @@ const OPEN = [
   /^\/(about|docs)(\/.*)?$/,
   /^\/api\/auth\/(login|setup|status|join|signup|forgot|reset|google|username)$/,
   /^\/api\/google\/callback$/,
+  // Meta's Instagram webhook (signed with the app secret)
+  /^\/api\/instagram\/webhook$/,
+  // calls and texts from phone systems (Aircall, JustCall, Dialpad); ?k= is the install's secret token
+  /^\/api\/hooks\/phone$/,
   /^\/mcp\/?$/,
   /^\/api\/mail-images\/[a-f0-9]{24}$/
 ];
@@ -43,8 +47,9 @@ const HEADERS = {
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
   'referrer-policy': 'strict-origin-when-cross-origin',
-  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
-  'cross-origin-opener-policy': 'same-origin'
+  'permissions-policy': 'camera=(), microphone=(self "https://workspace.aircall.io" "https://app.justcall.io" "https://dialpad.com"), autoplay=(self "https://workspace.aircall.io" "https://app.justcall.io" "https://dialpad.com"), geolocation=(), payment=(), usb=()',
+  // allow-popups: phone dialers (Aircall) sign in through a pop-up that must stay linked to the page
+  'cross-origin-opener-policy': 'same-origin-allow-popups'
 };
 export async function handle({ event, resolve }) {
   const res = await handleRequest({ event, resolve });

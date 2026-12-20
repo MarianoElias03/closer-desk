@@ -161,7 +161,8 @@ private fun LogSheet(lead: DirLead, onDone: () -> Unit, openLead: () -> Unit) {
                 Text(if (o.key == "callback") "Goes on your calendar as a 15-minute slot." else "Goes on your calendar as a 1-hour call.", color = C.ink3, fontSize = 12.sp)
             }
         }
-        OutlinedTextField(note, { note = it }, label = { Text("Note (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(note, { note = it }, label = { Text("Note (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth(),
+            trailingIcon = { DictateButton { said -> note = addDictated(note, said) } })
         ErrorNote(err)
         Button(onClick = { submit() }, enabled = !busy && outcome != null, modifier = Modifier.fillMaxWidth().height(50.dp)) {
             Text(if (busy) "Saving" else "Log it")

@@ -61,7 +61,7 @@ export function deleteAccount(userId, confirm) {
     }
     run('DELETE FROM forms WHERE user_id = ?', u.id);
     // connections, recordings from Fathom, keys, phones and browsers, sign-in codes
-    for (const t of ['fathom', 'mail_accounts', 'automations', 'api_keys', 'push_subs', 'push_devices', 'email_codes', 'pw_resets', 'sessions'])
+    for (const t of ['fathom', 'mail_accounts', 'automations', 'api_keys', 'push_subs', 'push_devices', 'ig_accounts', 'ig_messages', 'ig_peers', 'integrations', 'phone_sms', 'phone_sms_reads', 'phone_calls', 'email_codes', 'pw_resets', 'sessions'])
       run(`DELETE FROM ${t} WHERE user_id = ?`, u.id);
     run('UPDATE error_log SET user_id = NULL WHERE user_id = ?', u.id);
     run('UPDATE invites SET used_by = NULL WHERE used_by = ?', u.id);

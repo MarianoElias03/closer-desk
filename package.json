@@ -17,6 +17,8 @@
     "vite": "7.3.8"
   },
   "dependencies": {
+    "@justcall/justcall-dialer-sdk": "^1.4.2",
+    "aircall-everywhere": "^2.0.6",
     "better-sqlite3": "12.11.1"
   }
 }

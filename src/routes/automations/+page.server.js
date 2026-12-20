@@ -1,6 +1,6 @@
 import { db, listOffers } from '$lib/server/db.js';
 import { mailAccounts } from '$lib/server/mail.js';
-import { listAutomations, TRIGGERS, CHANNELS, PLACEHOLDERS } from '$lib/server/automations.js';
+import { listAutomations, TRIGGERS, channelsNow, PLACEHOLDERS } from '$lib/server/automations.js';
 import { offerAccount } from '$lib/server/calendars.js';
 
 export function load({ locals }) {
@@ -18,7 +18,7 @@ export function load({ locals }) {
     allOffers: listOffers({ includeArchived: false }).map((o) => ({ id: o.id, name: o.name })),
     leads,
     triggers: TRIGGERS,
-    channels: CHANNELS,
+    channels: channelsNow(),
     placeholders: PLACEHOLDERS
   };
 }

@@ -1,4 +1,5 @@
 <script>
+  import { dictate } from '$lib/dictate.js';
   // The lead side panel: who they are, a note box that adds to their timeline, and the timeline itself
   // (contacts, updates, notes and their calls). "Open full page" goes to the lead page.
   import { fade, fly } from 'svelte/transition';
@@ -67,7 +68,7 @@
       <LeadSummary lead={d.lead} today={d.today} tz={d.tz} title="h2" showScore={d.offer?.scoreOn !== false} />
       <form class="note" onsubmit={addNote}>
         <label for="lead-note" class="k">Add a note</label>
-        <textarea id="lead-note" bind:value={note} rows="3" maxlength="2000" placeholder="What happened, what they said, what's next"
+        <textarea id="lead-note" use:dictate bind:value={note} rows="3" maxlength="2000" placeholder="What happened, what they said, what's next"
           onkeydown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && addNote(e)}></textarea>
         <span class="row"><span class="faint small">Goes on {leadName(d.lead)}'s timeline</span><button class="btn small primary" disabled={busy || !note.trim()}>Add note</button></span>
       </form>

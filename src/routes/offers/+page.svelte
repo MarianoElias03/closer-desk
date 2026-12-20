@@ -1,4 +1,5 @@
 <script>
+  import { dictate } from '$lib/dictate.js';
   import { invalidateAll, goto } from '$app/navigation';
   import { ask } from '$lib/confirm.svelte.js';
   import { page } from '$app/state';
@@ -151,7 +152,7 @@
   </fieldset>
   <p class="faint hint">Calendar events whose title contains one of the keywords become this offer's calls. Separate them with commas. If two offers share a keyword, new calls go to the offer you have open.</p>
   <label class="tick pub"><input type="checkbox" bind:checked={f.isPublic} /><span><b>Show on my profile</b> <span class="faint">Anyone who opens your profile sees this offer with its cash collected and close numbers. Never your leads, calls or prices. Off means only you see it.</span></span></label>
-  <label class="field" class:locked={f.locked}>Notes<textarea disabled={f.locked} bind:value={f.notes} rows="3" placeholder="Pitch, payment plans, who you're dialling for…"></textarea></label>
+  <label class="field" class:locked={f.locked}>Notes<textarea disabled={f.locked} use:dictate bind:value={f.notes} rows="3" placeholder="Pitch, payment plans, who you're dialling for…"></textarea></label>
 {/snippet}
 
 <header class="top">

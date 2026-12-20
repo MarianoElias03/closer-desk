@@ -396,3 +396,48 @@ pre code {
   white-space: pre-wrap !important;
   overflow-wrap: anywhere !important;
 }
+
+/* mic button that use:dictate adds over a note box ($lib/dictate.js) */
+textarea.has-dictate {
+  padding-right: 42px;
+}
+.dictate-btn {
+  position: relative;
+  z-index: 1;
+  justify-self: end;
+  align-self: end;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin: 0 10px 6px auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface, var(--raised));
+  color: var(--ink-2);
+}
+.dictate-btn:hover {
+  color: var(--ink);
+  border-color: var(--focus);
+}
+.dictate-btn.on {
+  color: #fff;
+  background: var(--red, #d33);
+  border-color: transparent;
+  animation: dictate-pulse 1.4s ease-in-out infinite;
+}
+.dictate-btn.blocked {
+  color: var(--red, #d33);
+}
+textarea.has-dictate:disabled + .dictate-btn {
+  display: none;
+}
+@keyframes dictate-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--red, #d33) 45%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--red, #d33) 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dictate-btn.on { animation: none; }
+}

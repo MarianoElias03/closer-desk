@@ -1,4 +1,5 @@
 <script>
+  import { dictate } from '$lib/dictate.js';
   import { ask } from '$lib/confirm.svelte.js';
   import { slide } from 'svelte/transition';
   import { invalidateAll } from '$app/navigation';
@@ -258,7 +259,7 @@
     <textarea
       use:grow
       rows="2"
-      bind:value={f.note}
+      use:dictate bind:value={f.note}
       placeholder={f.channel === 'call' ? 'Who you spoke to, what they said, when to call back' : f.channel === 'sms' ? 'The text you sent or got' : 'The body of the email'}
     ></textarea>
   </label>

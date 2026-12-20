@@ -165,7 +165,7 @@
   }
 </script>
 
-<section class="panel settings-card">
+<section class="panel settings-card" id="meetings">
   <h2>Meeting links</h2>
   {#if zoom}
     <p class="muted">

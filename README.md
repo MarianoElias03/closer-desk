@@ -15,6 +15,10 @@ Built with an AI coding agent, then deployed to my homelab in a container of its
 - **One-tap dial counter.** Five big buttons for the outcome of each dial: no answer, booked, not interested, callback, wrong number. Keys 1 to 5 work mid-session, and Z undoes. Totals, spoken-with and pick-up rate update as you go.
 - **Daily logs for dialling and closing.** One editable row per day, in the same layout as the spreadsheet it replaced. Totals and rates are worked out with the same formulas the sheet used, so the numbers match.
 - **Leads with a full history.** Every contact, note, booked call and recording sits on the lead's timeline. A side panel opens a lead from any list, with a note box, and booked calls make a lead by themselves.
+- **Instagram DMs in an Inbox.** Connect a business or creator Instagram account and its DMs arrive live (with a notification). Reply from the Inbox, or from a lead's page when the lead's contact is their @handle. Instagram only allows replies within 24 hours of the person's last message; nobody can be messaged first.
+- **Integrations page.** A marketplace of plugins each account switches on for itself: phone systems (Aircall, JustCall, Dialpad, Zoom Phone), Instagram, Google, Zoom meetings, Fathom and Tally.
+- **Calls and texts through your phone system.** Call buttons open your phone system's dialer inside Closer Desk. Each call lands on the lead with that number, with its length and recording (transcribed and scored like an upload). A dial-pad outcome logged straight after joins that entry. Texts from your business number go both ways in the Inbox and on the lead's history; "STOP" switches the lead's texts off, and SMS automations send through it.
+- **Dictation in note boxes.** The mic button on any note box types what you say (Chrome, Edge and Safari).
 - **Pre-call box and prospect score.** Each offer can have its own pre-call checklist, sums and questions, plus a PDF and email to send before the call. Either can be switched off per offer.
 
 ### Calls
@@ -120,11 +124,42 @@ Production build: `npm run build`, then `node build`. Set `PORT`, `HOST` and `DA
 | `CLOSER_MCP_TOKEN` | The server's own key for the MCP endpoint, for the first account (at least 24 characters). Personal access keys work without it |
 | `FIREBASE_SERVICE_ACCOUNT` | Notifications on the Android app: the Firebase project's service account key (a path to the .json, or the JSON). Everything that notifies a browser also goes to signed-in phones |
 | `FIREBASE_ANDROID_CONFIG` | The app's `google-services.json` from Firebase (a path, or the JSON). The app fetches what it needs from the server, so it isn't built into the app |
+| `IG_APP_ID`, `IG_APP_SECRET` | Instagram DMs: the Instagram app ID and secret from your Meta app (see "Instagram DMs" below). Without them the Inbox is hidden |
+| `IG_WEBHOOK_TOKEN` | Any long random string; the same one goes in the Meta app's webhook "Verify token" |
+| `META_APP_SECRET` | Only if webhook deliveries fail their signature check: the App Secret from App settings > Basic (it can differ from the Instagram app secret) |
+| `IG_HUMAN_AGENT` | `1` only once Meta has approved the Human Agent feature: replies allowed up to 7 days instead of 24 hours |
 | `LEGAL_UPDATED` | The "last updated" date on the terms and privacy pages |
 
 For testing, `MAIL_STUB=1` and `AUTOMATION_MAIL_STUB=1` log emails instead of sending them, and `NO_AUTOMATIONS=1` stops the automation timer.
 
 The keywords that decide which calendar events count as sales calls are set in the app, under Settings.
+
+## Phone systems
+
+Each account adds its own under Integrations by pasting its API keys. Webhooks come to `/api/hooks/phone?k=<secret per install>`; set `ORIGIN` to the site's public address so the right URL is registered.
+
+| | Calls in app | Texts | Call logging and recordings | Webhooks |
+|---|---|---|---|---|
+| Aircall | Aircall Workspace (embedded) | Yes, agent conversations (shown in the Aircall app) | Yes | Registered automatically; each delivery's token is checked. API access needs the Professional plan |
+| JustCall | JustCall dialer (embedded) | Yes | Yes | Paste the URL shown after adding it into JustCall > APIs and Webhooks, ticking call.completed, sms.received and sms.sent. Needs the Team plan |
+| Dialpad | Mini dialer (embedded) | Yes | Yes | Registered automatically, signed with a per-install secret (JWT). A company admin makes the key; give it `message_content_export` and `recordings_export` |
+| Zoom Phone | Opens the Zoom app | No | No | None |
+
+Only one phone system is on at a time. Check with your provider that two-way texting works on your country's numbers.
+
+## Instagram DMs
+
+Uses Meta's "Instagram API with Instagram Login" (no Facebook Page needed). One Meta app serves the whole site; each person connects their own account from the Inbox.
+
+1. At developers.facebook.com, create an app of type **Business** and add the **Instagram** product, then pick "API setup with Instagram login".
+2. Copy the Instagram app ID and secret into `IG_APP_ID` and `IG_APP_SECRET`, pick a random `IG_WEBHOOK_TOKEN`, and restart.
+3. Under "Set up Instagram business login", add the redirect URL `https://<your site>/api/instagram/callback`.
+4. Under webhooks, set the callback URL `https://<your site>/api/instagram/webhook` with the same verify token, then subscribe to the `messages` field.
+5. Under App roles, add your Instagram account as an Instagram tester and accept the invite in Instagram (Settings, Apps and websites, Tester invites).
+6. Set the privacy policy URL to `https://<your site>/privacy` and the data deletion URL to `https://<your site>/delete-account`, then switch the app to **Live**.
+7. Open Inbox, Connect Instagram. Recent conversations come in, and new messages arrive by themselves.
+
+That covers accounts you own or have added as testers. For other people's accounts, Meta needs App Review for `instagram_business_manage_messages` (Advanced Access) and business verification.
 
 ## Sign-in
 

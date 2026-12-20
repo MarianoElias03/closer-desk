@@ -1,12 +1,13 @@
 import { db, getSettings, getOffer, logActivity, actor, ownRows, ownOffers, ownsOffer, currentUser, asUser, ownerId } from './db.js';
+import { phoneInfo, sendSms } from './phone/index.js';
 import { sendMail, signatureFor, signatureText } from './mail.js';
 import { offerAccount } from './calendars.js';
 
 /**
  * Automations: when something happens to a lead (an outcome is logged, a call is booked, a call is
  * coming up, a call gets an outcome, a lead is added), wait, then send them an email from one of the
- * connected accounts. SMS is a channel in the data model but has no sender yet: it needs a phone
- * integration, and until then SMS automations can't be switched on.
+ * connected accounts. SMS automations send from the account's phone system (Integrations: Aircall,
+ * JustCall or Dialpad) and can only be switched on while one is added.
  *
  * How it stays safe:
  * - Triggers are found by scanning the tables every minute (so changes made by Alfred over MCP, the
@@ -71,7 +72,7 @@ if (!db.prepare('PRAGMA table_info(automations)').all().some((c) => c.name === '
 
 export const CHANNELS = [
   { key: 'email', label: 'Email', ready: true },
-  { key: 'sms', label: 'SMS', ready: false, note: 'Needs a phone integration' }
+  { key: 'sms', label: 'SMS', ready: false, note: 'Add Aircall, JustCall or Dialpad under Integrations' }
 ];
 
 export const TRIGGERS = [
@@ -172,9 +173,13 @@ function clean(o) {
   };
 }
 
+/** The channels, with SMS ready when this account has a phone system that can text. */
+export const channelsNow = () => CHANNELS.map((c) => (c.key === 'sms' ? { ...c, ready: !!phoneInfo()?.sms } : c));
+
 function canEnable(f) {
-  const ch = CHANNELS.find((c) => c.key === f.channel);
-  if (!ch.ready) return `${ch.label} automations need a phone integration first`;
+  const ch = channelsNow().find((c) => c.key === f.channel);
+  if (!ch.ready) return `${ch.label} automations need a phone system that can text: add one under Integrations`;
+  if (f.channel === 'sms') return f.body.trim() ? null : 'Write the text';
   // it sends from its offer's own account (an all-offers one: from each lead's offer)
   if (f.offer_id != null) {
     const own = offerAccount(f.offer_id);
@@ -308,6 +313,22 @@ const textOf = signatureText;
  * Build the message for this person, or say why it can't go. Used for the preview and for the
  * real send, so what you preview is what goes.
  */
+/** An SMS automation for one lead: their mobile, and the text filled in (plain, links as "words (link)"). */
+export function composeSms(a, target) {
+  const { values } = context(a, target);
+  const lead = target.lead;
+  const to = lead?.phone || target.call?.phone || '';
+  let skip = null;
+  if (lead && String(lead.dnc || '').split(',').map((x) => x.trim()).includes('sms')) skip = 'Asked not to get texts';
+  else if (!to) skip = 'No phone number';
+  else if (used(a.body, 'callTime') && !values.callTime) skip = 'Uses {callTime} but there is no booked call';
+  else if (used(a.body, 'joinLink') && !values.joinLink) skip = 'Uses {joinLink} but the call has no join link';
+  const unknown = [...new Set([...a.body.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).filter((k) => !(k in values) && k !== 'signature'))];
+  if (!skip && unknown.length) skip = `Unknown placeholder ${unknown.map((k) => `{${k}}`).join(', ')}`;
+  const text = fill(a.body, { ...values, signature: values.myName || '' }).replace(MD_LINK, '$1 ($2)').replace(SIG_MARK, values.myName || '').trim();
+  return { to, subject: '', text, skip, values };
+}
+
 export function compose(a, target) {
   const { to, values } = context(a, target);
   const lead = target.lead;
@@ -457,7 +478,16 @@ const stubbed = [];
 export const stubOutbox = () => stubbed;
 
 async function deliver(a, msg) {
-  if (a.channel !== 'email') throw new Error(`${a.channel.toUpperCase()} needs a phone integration`);
+  if (a.channel === 'sms') {
+    if (stub()) {
+      const id = `stub-${Date.now().toString(36)}-${stubbed.length}`;
+      stubbed.push({ id, to: msg.to, text: msg.text, channel: 'sms' });
+      console.log(`[automations] STUB would text ${msg.to}`);
+      return id;
+    }
+    return (await sendSms(msg.to, msg.text)).id;
+  }
+  if (a.channel !== 'email') throw new Error(`${a.channel.toUpperCase()} isn't supported`);
   if (stub()) {
     const id = `stub-${Date.now().toString(36)}-${stubbed.length}`;
     stubbed.push({ id, from: a.fromEmail, to: msg.to, subject: msg.subject, text: msg.text });
@@ -482,6 +512,13 @@ async function runOne(run) {
     const dial = run.dial_id ? db.prepare('SELECT * FROM lead_dials WHERE id = ?').get(run.dial_id) : null;
     const why = triggerSkip(a, run, { lead, call, dial }) || conditionSkip(a, { lead, dial });
     if (why) return done('skipped', why);
+    if (a.channel === 'sms') {
+      const msg = composeSms(a, { lead, call });
+      if (msg.skip) return done('skipped', msg.skip, msg);
+      const id = await deliver(a, msg);
+      done('sent', stub() ? 'Test mode: not actually sent' : '', msg, id);
+      return;
+    }
     // always from the lead's offer's own account
     const from = offerAccount(lead?.offer_id ?? call?.offer_id ?? a.offerId);
     if (!from) return done('skipped', "The lead's offer has no email account");
@@ -545,11 +582,11 @@ export function preview(a, leadId) {
   draft.fromEmail = offerAccount(lead?.offer_id ?? a.offerId) || draft.fromEmail;
   const sample = !lead;
   if (!lead) {
-    lead = { id: 0, contact: 'Sam Taylor', business: 'Taylor Plumbing', email: 'sam@example.com', dnc: '', category: '', offer_id: a.offerId };
+    lead = { id: 0, contact: 'Sam Taylor', business: 'Taylor Plumbing', email: 'sam@example.com', phone: '0400 000 000', dnc: '', category: '', offer_id: a.offerId };
   }
   const call = lead.call_id ? callRow(lead.call_id) : null;
   const sampleCall = sample || !call ? { start: new Date(Date.now() + 2 * 864e5).toISOString(), join_url: 'https://zoom.us/j/123456789', status: 'confirmed', offer_id: a.offerId } : null;
-  const msg = compose(draft, { lead, call: call || (sample ? sampleCall : null) });
+  const msg = (draft.channel === 'sms' ? composeSms : compose)(draft, { lead, call: call || (sample ? sampleCall : null) });
   const cond = conditionSkip(draft, { lead, dial: null });
   return { sample, to: msg.to, subject: msg.subject, text: msg.text, html: msg.html, skip: msg.skip || cond || null, noSignature: !!msg.noSignature };
 }

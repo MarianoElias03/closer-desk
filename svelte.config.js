@@ -19,7 +19,8 @@ export default {
         'img-src': ['self', 'data:', 'blob:', 'https:'],
         'media-src': ['self', 'blob:'],
         'connect-src': ['self'],
-        'frame-src': ['self', CF],
+        // phone systems' dialers (Integrations)
+        'frame-src': ['self', CF, 'https://workspace.aircall.io', 'https://app.justcall.io', 'https://dialpad.com'],
         'worker-src': ['self'],
         'manifest-src': ['self'],
         'object-src': ['none'],

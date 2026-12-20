@@ -1,4 +1,5 @@
 <script>
+  import { dictate } from '$lib/dictate.js';
   // Everything about one call you can change: outcome and why, who booked it, the booking, cash, offer,
   // notes, the pre-call form and a Fathom recording. The call page shows it under the recordings.
   import { invalidateAll } from '$app/navigation';
@@ -167,7 +168,7 @@
 
     <section>
       <label class="field">Notes
-        <textarea bind:value={notes} placeholder="Objections, budget, next step"></textarea>
+        <textarea use:dictate bind:value={notes} placeholder="Objections, budget, next step"></textarea>
       </label>
     </section>
 

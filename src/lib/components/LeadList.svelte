@@ -1,4 +1,5 @@
 <script>
+  import { dictate } from '$lib/dictate.js';
   import { ask } from '$lib/confirm.svelte.js';
   import { flip } from 'svelte/animate';
   import { fade, slide } from 'svelte/transition';
@@ -128,7 +129,7 @@
           {#if expanded === l.id}
             <div class="edit" transition:slide={{ duration: 200 }}>
               <label class="field">IG handle or name<input bind:value={handle} /></label>
-              <label class="field">Notes<textarea bind:value={notes} placeholder="What they want, objections, when to follow up"></textarea></label>
+              <label class="field">Notes<textarea use:dictate bind:value={notes} placeholder="What they want, objections, when to follow up"></textarea></label>
               <div class="acts">
                 {#if /^@[A-Za-z0-9._]{1,30}$/.test(l.handle)}
                   <a class="btn small ghost" href="https://instagram.com/{l.handle.slice(1)}" target="_blank" rel="noopener"><Icon name="external" size={14} />Open profile</a>

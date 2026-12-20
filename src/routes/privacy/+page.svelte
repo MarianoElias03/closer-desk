@@ -10,7 +10,7 @@
   <ul>
     <li><strong>Your account:</strong> your name, email, a scrambled form of your password (we can't read it), and the devices you're signed in on.</li>
     <li><strong>What you add:</strong> offers, leads and their contact details, calls, outcomes, notes, call recordings and their transcripts, and pre-call form answers.</li>
-    <li><strong>From services you connect:</strong> calendar events, recordings and summaries, emails with your leads, and form answers, only from the accounts you connect yourself.</li>
+    <li><strong>From services you connect:</strong> calendar events, recordings and summaries, emails with your leads, form answers, Instagram direct messages (and the senders' usernames) to and from your Instagram account, and calls (number, length, recording) and texts to and from the phone system you add (such as Aircall, JustCall or Dialpad), only from the accounts you connect yourself.</li>
     <li><strong>Technical:</strong> the IP address of sign-up, sign-in and reset requests (to stop abuse), and error logs.</li>
   </ul>
 
@@ -23,7 +23,7 @@
     <li>Our email provider, for sign-up codes and password resets.</li>
     <li>A speech-to-text service, when a recording is transcribed (the audio is sent to it for that).</li>
     <li>Cloudflare, for the check that stops bots signing up.</li>
-    <li>Services you connect yourself (such as Google, Fathom, Tally or Zoom), under their own privacy policies.</li>
+    <li>Services you connect yourself (such as Google, Meta for Instagram, Aircall, JustCall, Dialpad, Fathom, Tally or Zoom), under their own privacy policies.</li>
   </ul>
   <p>Some of these may store or process information outside Australia.</p>
 
@@ -32,6 +32,7 @@
 
   <h2>How long, and deleting it</h2>
   <p>We keep your data while you have an account. Remove anything you've added at any time, or ask us to delete your account and everything in it{data.contact ? ` by emailing ${data.contact}` : ''}. Backups are overwritten within a few weeks. You can also <a href="/delete-account">delete your whole account</a> yourself.</p>
+  <p>Disconnecting Instagram (on the Inbox page) deletes your Instagram access and every Instagram message Closer Desk kept, straight away. Removing a phone system (on the Integrations page) deletes its keys and the calls and texts kept from it; entries already added to your leads' history stay until you remove them.</p>
   <p>When you delete an offer, we keep only its anonymous totals for our own statistics: cash collected, closes, calls, dials, bookings, how many leads it had, its package prices, its industry and dates. Nothing that identifies you, the offer or your leads (no names, contact details, notes or recordings) is kept.</p>
 
   <h2>Your rights</h2>

@@ -5,6 +5,7 @@ import { withDialFiles } from '$lib/server/callFiles.js';
 import { transcribeOn } from '$lib/server/transcribe.js';
 import { scoring } from '$lib/server/scoring.js';
 import { listView, neighbours, listLeads, leadMode } from '$lib/leads.js';
+import { igAccount, threadForHandle } from '$lib/server/instagram.js';
 
 export function load({ params, locals, url }) {
   const tz = getSettings().timezone;
@@ -22,6 +23,8 @@ export function load({ params, locals, url }) {
     order: listLeads(leads, view, today).map((l) => l.id),
     reasons: reasonsUsed(locals.offer.id),
     scoring: scoring(locals.offer.id),
+    // their Instagram conversation, when their contact is an @handle you've talked to
+    ig: igAccount() ? threadForHandle(lead.contact, locals.offer.id) : null,
     linkable: linkableCalls(locals.offer.id, dayStartIso(addDays(today, -14), tz))
   };
 }

@@ -1,4 +1,5 @@
 <script>
+  import { dictate } from '$lib/dictate.js';
   import ClashCheck from './ClashCheck.svelte';
   import { LENGTHS, lengthLabel, lastLength, rememberLength } from '$lib/callLength.js';
   import { slide } from 'svelte/transition';
@@ -184,7 +185,7 @@
       class="note"
       rows="1"
       use:grow={note}
-      bind:value={note}
+      use:dictate bind:value={note}
       placeholder={mode === 'dm' ? 'Note from this DM (optional), e.g. asked about pricing, follow up Friday' : 'Note from this call (optional), e.g. spoke to receptionist, owner back Friday'}
     ></textarea>
   </label>

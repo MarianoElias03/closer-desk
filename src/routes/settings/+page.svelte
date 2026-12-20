@@ -84,6 +84,11 @@
   <span class="at"><strong>Automations</strong><span class="muted">Emails that go out by themselves: after a booking, before a call, after an outcome</span></span>
   <Icon name="right" size={16} />
 </a>
+<a class="panel autolink" href="/integrations">
+  <span class="ai"><Icon name="layers" size={18} /></span>
+  <span class="at"><strong>Integrations</strong><span class="muted">Add Aircall, JustCall, Dialpad, Zoom Phone, Instagram, Google, Fathom and more to your account</span></span>
+  <Icon name="right" size={16} />
+</a>
 {#if page.data.user?.isAdmin}
   <a class="panel autolink" href="/admin">
     <span class="ai"><Icon name="shield" size={18} /></span>
@@ -125,8 +130,9 @@
 
   <FormSettings forms={data.forms} />
 
-  <section class="panel">
+  <section class="panel" id="connections">
     <h2>Connections</h2>
+    <p class="muted">All integrations, including phone systems and Instagram, are on the <a href="/integrations">Integrations</a> page.</p>
     <ul class="conn">
       <li>
         <span class="st" class:ok={data.connections.calendar}></span>

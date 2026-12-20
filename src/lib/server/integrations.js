@@ -1,0 +1,110 @@
+import { connections } from './sync.js';
+import { mailAccounts, mailReady } from './mail.js';
+import { tallyReady } from './forms.js';
+import { zoomConnected } from './zoom.js';
+import { igStatus } from './instagram.js';
+import { PROVIDERS, phoneInstall, manualHookUrl } from './phone/index.js';
+
+/**
+ * The Integrations page: every plugin an account can add, grouped, with whether it's on for this account.
+ * Phone systems are set up right on the page; the older connections keep their own setup (in Settings or
+ * the Inbox) and the card links there.
+ */
+const PHONE_BLURB = {
+  aircall: 'Call from inside Closer Desk with the Aircall dialer. Calls and their recordings land on the lead, and texts from your Aircall number go both ways in the Inbox.',
+  justcall: 'Call with the JustCall dialer inside Closer Desk. Calls, recordings and texts from your JustCall numbers come back onto the lead and into the Inbox.',
+  dialpad: 'Dialpad’s mini dialer inside Closer Desk. Calls, recordings and texts from your Dialpad number come back onto the lead and into the Inbox.',
+  zoomphone: 'Call buttons open the call in your Zoom app, from your Zoom Phone number. Texts and call logging aren’t available for Zoom Phone yet.'
+};
+const PHONE_CAPS = {
+  aircall: ['Calls in app', 'Texts', 'Recordings', 'Call logging'],
+  justcall: ['Calls in app', 'Texts', 'Recordings', 'Call logging'],
+  dialpad: ['Calls in app', 'Texts', 'Recordings', 'Call logging'],
+  zoomphone: ['Calls (Zoom app)']
+};
+
+export function catalog() {
+  const conn = connections();
+  const ig = igStatus();
+  const phone = phoneInstall();
+  const google = mailAccounts();
+  const list = [
+    ...Object.values(PROVIDERS).map((a) => ({
+      key: a.key,
+      name: a.name,
+      category: 'Calling and texts',
+      blurb: PHONE_BLURB[a.key],
+      caps: PHONE_CAPS[a.key],
+      kind: 'phone',
+      fields: a.fields.map(({ key, label, secret }) => ({ key, label, secret: !!secret })),
+      help: a.help,
+      webhookHelp: a.webhookHelp || null,
+      installed: phone?.key === a.key,
+      account: phone?.key === a.key ? phone.account : '',
+      hookUrl: phone?.key === a.key ? manualHookUrl(a.key) : null
+    })),
+    {
+      key: 'instagram',
+      name: 'Instagram',
+      category: 'Messaging',
+      blurb: 'Your Instagram DMs in the Inbox, with notifications, and the conversation on the lead whose contact is their @handle.',
+      caps: ['DMs', 'Replies', 'Notifications'],
+      kind: 'link',
+      href: '/inbox',
+      action: ig.connected ? 'Open Inbox' : 'Connect',
+      installed: ig.connected,
+      account: ig.connected ? `@${ig.username}` : '',
+      unavailable: !ig.configured && !ig.connected ? 'Not switched on for this site yet' : null
+    },
+    {
+      key: 'google',
+      name: 'Google',
+      category: 'Email and calendar',
+      blurb: 'Send and log emails from your Gmail, pull booked calls from Google Calendar, and add Google Meet links to bookings.',
+      caps: ['Gmail', 'Calendar', 'Meet'],
+      kind: 'link',
+      href: '/settings#email',
+      action: google.length ? 'Manage' : 'Connect',
+      installed: google.length > 0 || conn.calendar,
+      account: google.map((a) => a.email).join(', '),
+      unavailable: !mailReady() && !google.length ? 'Not switched on for this site yet' : null
+    },
+    {
+      key: 'zoom',
+      name: 'Zoom meetings',
+      category: 'Email and calendar',
+      blurb: 'A Zoom meeting for every booking, made for you.',
+      caps: ['Meeting links'],
+      kind: 'link',
+      href: '/settings#meetings',
+      action: zoomConnected() ? 'Manage' : 'Set up',
+      installed: zoomConnected(),
+      account: ''
+    },
+    {
+      key: 'fathom',
+      name: 'Fathom',
+      category: 'Recordings',
+      blurb: 'Fathom recordings and AI summaries matched to your calls.',
+      caps: ['Recordings', 'Summaries'],
+      kind: 'link',
+      href: '/settings#connections',
+      action: conn.fathom ? 'Manage' : 'Set up',
+      installed: conn.fathom,
+      account: ''
+    },
+    {
+      key: 'tally',
+      name: 'Tally',
+      category: 'Forms',
+      blurb: 'Pre-call form answers on the call, with alerts for new ones.',
+      caps: ['Pre-call forms'],
+      kind: 'link',
+      href: '/settings#connections',
+      action: tallyReady() ? 'Manage' : 'Set up',
+      installed: tallyReady(),
+      account: ''
+    }
+  ];
+  return list;
+}

@@ -1,4 +1,5 @@
 <script>
+  import { dictate } from '$lib/dictate.js';
   // A guest reviews a shared call against the closer's flow: each part of the call scored out of 10
   // with a note on why, under their screen name. Parts they didn't hear can be left unscored.
   import { PHASES } from '$lib/closerFlow.js';
@@ -68,13 +69,13 @@
         {/each}
       </div>
       {#if scores[p.key] != null}
-        <textarea rows="2" bind:value={notes[p.key]} maxlength="1500" placeholder="Why {scores[p.key]}? What worked, what to change" aria-label="{p.label} note" required></textarea>
+        <textarea rows="2" use:dictate bind:value={notes[p.key]} maxlength="1500" placeholder="Why {scores[p.key]}? What worked, what to change" aria-label="{p.label} note" required></textarea>
       {/if}
     </div>
   {/each}
 
   <label class="field">Overall thoughts <span class="faint">(optional)</span>
-    <textarea rows="3" bind:value={summary} maxlength="2000" placeholder="The one or two things that would change the result most"></textarea>
+    <textarea rows="3" use:dictate bind:value={summary} maxlength="2000" placeholder="The one or two things that would change the result most"></textarea>
   </label>
   <div class="acts">
     {#if oncancel}<button type="button" class="btn small ghost" onclick={oncancel} disabled={busy}>Cancel</button>{/if}

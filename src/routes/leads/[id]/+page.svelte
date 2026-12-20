@@ -12,6 +12,8 @@
   import { money } from '$lib/fmt.js';
   import { toast } from '$lib/toast.svelte.js';
   import PreCallPanel from '$lib/components/PreCallPanel.svelte';
+  import IgThread from '$lib/components/IgThread.svelte';
+  import SmsThread from '$lib/components/SmsThread.svelte';
   import { listOrder, dropFromOrder } from '$lib/leadOrder.js';
 
   let { data } = $props();
@@ -233,6 +235,26 @@
         {/if}
       </section>
 
+      {#if data.ig}
+        <section class="panel igp">
+          <div class="ighead">
+            <h2><Icon name="chat" size={18} />Instagram</h2>
+            <a class="btn small ghost" href="/inbox?with={encodeURIComponent(data.ig.peer)}">Open in Inbox</a>
+          </div>
+          <IgThread peer={data.ig.peer} initial={data.ig} compact />
+        </section>
+      {/if}
+
+      {#if data.phone?.sms && lead.phone}
+        <section class="panel igp">
+          <div class="ighead">
+            <h2><Icon name="phone" size={18} />Texts</h2>
+            <a class="btn small ghost" href="/inbox?tab=sms&with={encodeURIComponent(lead.phone)}">Open in Inbox</a>
+          </div>
+          {#key lead.id}<SmsThread peer={lead.phone} compact />{/key}
+        </section>
+      {/if}
+
       <section class="panel">
         <LeadHistory {lead} {tz} today={data.today} reasons={data.reasons} {mode} transcripts={data.transcripts} />
       </section>
@@ -386,6 +408,24 @@
 {/key}
 
 <style>
+  .igp {
+    padding: 16px 18px 18px;
+    display: grid;
+    gap: 10px;
+  }
+  .ighead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ighead h2 {
+    margin: 0;
+    font-size: 17px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
   .stepper {
     position: sticky;
     top: 12px;

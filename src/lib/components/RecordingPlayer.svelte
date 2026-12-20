@@ -1,4 +1,5 @@
 <script>
+  import { dictate } from '$lib/dictate.js';
   // A call recording: play/pause, skip, speed, and the transcript underneath following along.
   // The line being said is lit up and kept in view; click any line to play from there.
   import { tick } from 'svelte';
@@ -243,7 +244,7 @@
       {/if}
       <span class="ts num">{clock(noteAt)}</span>
       <!-- svelte-ignore a11y_autofocus -->
-      <textarea bind:value={noteText} rows="2" maxlength="2000" placeholder="What happened here? What should they say instead?" autofocus={!askName}
+      <textarea use:dictate bind:value={noteText} rows="2" maxlength="2000" placeholder="What happened here? What should they say instead?" autofocus={!askName}
         onkeydown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && saveNote(e)}></textarea>
       <span class="cacts">
         <button class="btn small primary" disabled={noteBusy || !noteText.trim() || (askName && !guestName.trim())}>Save note</button>
