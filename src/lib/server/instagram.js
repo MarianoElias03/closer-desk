@@ -174,6 +174,9 @@ async function readJson(r, what) {
   if (!r.ok || j.error || j.error_message) {
     const msg = j.error?.message || j.error_message || `HTTP ${r.status}`;
     console.error(`[instagram] ${what} failed`, r.status, JSON.stringify(j).slice(0, 500));
+    // the account hasn't let apps into its DMs (off by default): say where to switch it on
+    if (/disabled access to Instagram Direct Messaging|Outside of Instagram App/i.test(msg))
+      throw new Error('Instagram is blocking Closer Desk from your DMs. In the Instagram app: Settings and activity > Messages and story replies > Message controls > Connected tools > switch on "Allow access to messages". Then press refresh here.');
     throw new Error(`Instagram ${what}: ${msg}`);
   }
   return j;
