@@ -1,23 +1,29 @@
 import { json, error } from '@sveltejs/kit';
-import { igStatus, threads, importRecent, disconnect, unreadCount } from '$lib/server/instagram.js';
+import { igStatus, threads, importRecent, disconnect, unreadCount, igAccountFor, assignAccount } from '$lib/server/instagram.js';
 
-// the Inbox list (polled while the Inbox is open)
+// the Inbox list for the open offer's Instagram account (polled while the Inbox is open)
 export function GET({ locals }) {
-  const status = igStatus();
-  return json({ status, threads: status.connected ? threads(locals.offer?.id) : [], unread: unreadCount() });
+  const o = locals.offer?.id;
+  const status = igStatus(o);
+  return json({ status, threads: status.connected ? threads(o) : [], unread: unreadCount(o) });
 }
-// { action: 'refresh' } pulls recent conversations from Instagram
-export async function POST({ request }) {
-  const { action } = await request.json().catch(() => ({}));
-  if (action !== 'refresh') error(400, 'Unknown action');
+// { action: 'refresh' }: pull recent conversations for the open offer's account
+// { action: 'assign', igId, offerId }: put an account on an offer (null: every offer without its own)
+export async function POST({ request, locals }) {
+  const b = await request.json().catch(() => ({}));
   try {
-    return json(await importRecent());
+    if (b.action === 'refresh') return json(await importRecent(igAccountFor(locals.offer?.id)));
+    if (b.action === 'assign') {
+      assignAccount(b.igId, b.offerId);
+      return json({ status: igStatus(locals.offer?.id) });
+    }
   } catch (e) {
     error(400, e.message);
   }
+  error(400, 'Unknown action');
 }
-// disconnect: the token and every stored message go
-export function DELETE() {
-  disconnect();
+// disconnect one account: ?ig=<id>; its conversations and automations go
+export function DELETE({ url, locals }) {
+  disconnect(url.searchParams.get('ig') || igAccountFor(locals.offer?.id)?.ig_id);
   return json({ ok: true });
 }

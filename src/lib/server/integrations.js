@@ -5,7 +5,7 @@ import { zoomConnected } from './zoom.js';
 import { igStatus } from './instagram.js';
 import { PROVIDERS, phoneInstall, manualHookUrl } from './phone/index.js';
 import { stripeInstall, reminderSettings } from './stripe.js';
-import { igAccount } from './instagram.js';
+import { igAccountFor, igAccounts } from './instagram.js';
 
 /**
  * The Integrations page: every plugin an account can add, grouped, with whether it's on for this account.
@@ -25,9 +25,11 @@ const PHONE_CAPS = {
   zoomphone: ['Calls (Zoom app)']
 };
 
-export function catalog() {
+export function catalog(offerId) {
   const conn = connections();
-  const ig = igStatus();
+  const ig = igStatus(offerId);
+  const igAll = igAccounts();
+  const fbHere = igAccountFor(offerId)?.mode === 'fb';
   const phone = phoneInstall();
   const google = mailAccounts();
   const list = [
@@ -54,8 +56,8 @@ export function catalog() {
       kind: 'link',
       href: '/inbox',
       action: ig.connected ? 'Open Inbox' : 'Connect',
-      installed: ig.connected,
-      account: ig.connected ? `@${ig.username}` : '',
+      installed: igAll.length > 0,
+      account: igAll.map((a) => `@${a.username}`).join(', '),
       unavailable: !ig.configured && !ig.connected ? 'Not switched on for this site yet' : null
     },
     {
@@ -81,9 +83,9 @@ export function catalog() {
       blurb: 'Ad spend, reach and results from your Meta ad account next to your bookings, closes and cash: cost per booked call, cost per close, return on ad spend.',
       caps: ['Spend', 'Cost per close', 'ROAS'],
       kind: 'link',
-      href: igAccount()?.mode === 'fb' ? '/reporting/ads' : '/inbox',
-      action: igAccount()?.mode === 'fb' ? 'Open Ads report' : 'Connect via Instagram',
-      installed: igAccount()?.mode === 'fb',
+      href: fbHere ? '/reporting/ads' : '/inbox',
+      action: fbHere ? 'Open Ads report' : 'Connect via Instagram',
+      installed: fbHere,
       account: '',
       unavailable: !ig.configured && !ig.connected ? 'Not switched on for this site yet' : null
     },

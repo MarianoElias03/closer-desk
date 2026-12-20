@@ -1,13 +1,13 @@
 import { currentUser, getSettings, setSetting, callsRange, closeRange } from './db.js';
 import { dayKey } from '../time.js';
-import { igAccount, metaApi } from './instagram.js';
+import { igAccountFor, metaApi } from './instagram.js';
 
 /**
  * Meta ad performance next to your sales numbers. It reads (never changes) the ad account shared when
  * Instagram was connected with Unified login: spend, reach, clicks and results per campaign, then lines
  * them up with Closer Desk's bookings, shows, closes and cash for the same days.
  */
-export const adsAvailable = () => igAccount()?.mode === 'fb';
+export const adsAvailable = (offerId) => igAccountFor(offerId)?.mode === 'fb';
 
 const cache = new Map(); // `${user}|${key}` -> { at, value }
 async function cached(key, ms, fn) {
@@ -19,22 +19,22 @@ async function cached(key, ms, fn) {
   return value;
 }
 
-/** The ad accounts this connection can read. */
-export function adAccounts() {
-  return cached('accounts', 10 * 60e3, async () => {
+/** The ad accounts the open offer's Instagram connection can read. */
+export function adAccounts(offerId) {
+  return cached(`accounts|${igAccountFor(offerId)?.ig_id}`, 10 * 60e3, async () => {
     const fields = { fields: 'id,name,currency,account_status', limit: '50' };
-    let r = await metaApi('GET', '/me/assigned_ad_accounts', fields).catch(() => null);
-    if (!r?.data?.length) r = await metaApi('GET', '/me/adaccounts', fields).catch(() => ({ data: [] }));
+    let r = await metaApi(offerId, 'GET', '/me/assigned_ad_accounts', fields).catch(() => null);
+    if (!r?.data?.length) r = await metaApi(offerId, 'GET', '/me/adaccounts', fields).catch(() => ({ data: [] }));
     return (r.data || []).map((a) => ({ id: String(a.id).startsWith('act_') ? String(a.id) : `act_${a.id}`, name: a.name || a.id, currency: a.currency || 'AUD', active: a.account_status === 1 || a.account_status == null }));
   });
 }
 
-export async function chosenAccount() {
-  const list = await adAccounts();
-  const want = getSettings()['ads.account'];
+export async function chosenAccount(offerId) {
+  const list = await adAccounts(offerId);
+  const want = getSettings()[`ads.account.${offerId}`] || getSettings()['ads.account'];
   return list.find((a) => a.id === want) || list.find((a) => a.active) || list[0] || null;
 }
-export const chooseAccount = (id) => setSetting('ads.account', String(id || ''));
+export const chooseAccount = (offerId, id) => setSetting(`ads.account.${offerId}`, String(id || ''));
 
 // what counts as a "result" (whichever the campaign optimises for)
 const LEAD_ACTIONS = ['lead', 'onsite_conversion.lead_grouped', 'offsite_conversion.fb_pixel_lead'];
@@ -53,12 +53,12 @@ function shape(r) {
 }
 
 /** Spend and results for an account over days from..to (inclusive): totals, per campaign and per day. */
-export function insights(accountId, from, to) {
+export function insights(offerId, accountId, from, to) {
   return cached(`ins|${accountId}|${from}|${to}`, 10 * 60e3, async () => {
     const base = { time_range: JSON.stringify({ since: from, until: to }), fields: 'campaign_id,campaign_name,spend,impressions,reach,clicks,actions', limit: '200' };
     const [camps, days] = await Promise.all([
-      metaApi('GET', `/${accountId}/insights`, { ...base, level: 'campaign' }),
-      metaApi('GET', `/${accountId}/insights`, { ...base, level: 'account', time_increment: '1', fields: 'spend,impressions,clicks,actions' })
+      metaApi(offerId, 'GET', `/${accountId}/insights`, { ...base, level: 'campaign' }),
+      metaApi(offerId, 'GET', `/${accountId}/insights`, { ...base, level: 'account', time_increment: '1', fields: 'spend,impressions,clicks,actions' })
     ]);
     const campaigns = (camps.data || []).map((r) => ({ id: r.campaign_id, name: r.campaign_name, ...shape(r) })).sort((a, b) => b.spend - a.spend);
     const daily = (days.data || []).map((r) => ({ date: r.date_start, ...shape(r) }));

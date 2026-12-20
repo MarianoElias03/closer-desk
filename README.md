@@ -166,6 +166,8 @@ One Meta app serves the whole site; each person connects their own Instagram bus
 6. App roles: add your Instagram account as a tester and accept the invite in Instagram. Switch the app to Live.
 7. Open Inbox, Connect Instagram, and pick your Instagram account (and an ad account, for Reporting > Ads).
 
+**One account per offer:** connect a second Instagram account while that offer is open (Inbox > Add an account for another offer) and it goes on that offer. The Inbox, Instagram automations and Reporting > Ads then follow the offer you have open. "Every other offer" is the account used by offers without their own; the first account starts there.
+
 Older apps that still have **API setup with Instagram login** can use `IG_APP_ID` and `IG_APP_SECRET` from that page instead of `IG_CONFIG_ID`. Instagram only allows replies within 24 hours of the person's last message. Other people's accounts need App Review (Advanced Access) and business verification.
 
 ## Sign-in

@@ -2,7 +2,7 @@ import { db, listOffers } from '$lib/server/db.js';
 import { mailAccounts } from '$lib/server/mail.js';
 import { listAutomations, TRIGGERS, channelsNow, PLACEHOLDERS } from '$lib/server/automations.js';
 import { offerAccount } from '$lib/server/calendars.js';
-import { igAccount, listRules, RULE_KINDS } from '$lib/server/instagram.js';
+import { igAccountFor, listRules, RULE_KINDS } from '$lib/server/instagram.js';
 
 export function load({ locals }) {
   // leads on the open offer to preview an email against
@@ -22,6 +22,6 @@ export function load({ locals }) {
     channels: channelsNow(),
     placeholders: PLACEHOLDERS,
     // Instagram automations (once Instagram is connected)
-    ig: igAccount() ? { username: igAccount().username, rules: listRules(), kinds: RULE_KINDS } : null
+    ig: igAccountFor(locals.offer.id) ? { username: igAccountFor(locals.offer.id).username, rules: listRules(locals.offer.id), kinds: RULE_KINDS } : null
   };
 }

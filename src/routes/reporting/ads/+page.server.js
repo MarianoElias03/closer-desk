@@ -7,11 +7,12 @@ import { adsAvailable, adAccounts, chosenAccount, insights, salesNumbers } from 
 export async function load({ url, locals }) {
   const today = dayKey(Date.now(), getSettings().timezone);
   const period = periodFrom(url.searchParams, today);
-  if (!adsAvailable()) return { today, period, available: false };
+  const o = locals.offer.id;
+  if (!adsAvailable(o)) return { today, period, available: false };
   try {
-    const [accounts, account] = await Promise.all([adAccounts(), chosenAccount()]);
+    const [accounts, account] = await Promise.all([adAccounts(o), chosenAccount(o)]);
     if (!account) return { today, period, available: true, accounts, account: null };
-    const [cur, prev] = await Promise.all([insights(account.id, period.from, period.to), period.cmp ? insights(account.id, period.cmp.from, period.cmp.to) : null]);
+    const [cur, prev] = await Promise.all([insights(o, account.id, period.from, period.to), period.cmp ? insights(o, account.id, period.cmp.from, period.cmp.to) : null]);
     return {
       today,
       period,

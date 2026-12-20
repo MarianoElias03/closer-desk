@@ -68,6 +68,36 @@ CREATE TABLE IF NOT EXISTS ig_peers (
 
 // which way the account was connected: 'ig' (Instagram login) or 'fb' (Unified login)
 if (!db.prepare("SELECT 1 FROM pragma_table_info('ig_accounts') WHERE name = 'mode'").get()) db.exec("ALTER TABLE ig_accounts ADD COLUMN mode TEXT NOT NULL DEFAULT 'ig'");
+// Several Instagram accounts per login, each on one offer (offer_id), or on every offer that has none of
+// its own (offer_id NULL). The first version kept one per login: moved over once, keeping it.
+if (!db.prepare("SELECT 1 FROM pragma_table_info('ig_accounts') WHERE name = 'offer_id'").get()) {
+  db.transaction(() => {
+    db.exec(`
+      CREATE TABLE ig_accounts_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        ig_id TEXT NOT NULL UNIQUE,
+        username TEXT NOT NULL DEFAULT '',
+        token TEXT NOT NULL,
+        token_exp TEXT,
+        refreshed_at TEXT,
+        connected_at TEXT NOT NULL,
+        mode TEXT NOT NULL DEFAULT 'ig',
+        offer_id INTEGER
+      );
+      INSERT OR IGNORE INTO ig_accounts_new(user_id, ig_id, username, token, token_exp, refreshed_at, connected_at, mode)
+        SELECT user_id, ig_id, username, token, token_exp, refreshed_at, connected_at, mode FROM ig_accounts;
+      DROP TABLE ig_accounts;
+      ALTER TABLE ig_accounts_new RENAME TO ig_accounts;
+      CREATE INDEX IF NOT EXISTS ig_accounts_user ON ig_accounts(user_id);
+    `);
+  })();
+}
+// which account a conversation is on
+if (!db.prepare("SELECT 1 FROM pragma_table_info('ig_peers') WHERE name = 'ig_id'").get()) {
+  db.exec('ALTER TABLE ig_peers ADD COLUMN ig_id TEXT');
+  db.exec('UPDATE ig_peers SET ig_id = (SELECT a.ig_id FROM ig_accounts a WHERE a.user_id = ig_peers.user_id ORDER BY a.id LIMIT 1)');
+}
 
 export const igConfigured = () => unified() || !!(process.env.IG_APP_ID && process.env.IG_APP_SECRET);
 const uid = () => {
@@ -75,12 +105,46 @@ const uid = () => {
   if (u == null) throw new Error('Not signed in');
   return u;
 };
-export const igAccount = (userId = currentUser()) => (userId == null ? null : db.prepare('SELECT * FROM ig_accounts WHERE user_id = ?').get(userId) || null);
+/** Every Instagram account on this login. */
+export const igAccounts = (userId = currentUser()) => (userId == null ? [] : db.prepare('SELECT * FROM ig_accounts WHERE user_id = ? ORDER BY id').all(userId));
+/** The account an offer uses: its own, else the one for "other offers". */
+export function igAccountFor(offerId, userId = currentUser()) {
+  if (userId == null) return null;
+  return (
+    (offerId != null && db.prepare('SELECT * FROM ig_accounts WHERE user_id = ? AND offer_id = ? ORDER BY id LIMIT 1').get(userId, Number(offerId))) ||
+    db.prepare('SELECT * FROM ig_accounts WHERE user_id = ? AND offer_id IS NULL ORDER BY id LIMIT 1').get(userId) ||
+    null
+  );
+}
+/** Any account on this login (for "is Instagram connected at all"). */
+export const igAccount = (userId = currentUser()) => igAccounts(userId)[0] || null;
+const byIg = (igId) => db.prepare('SELECT * FROM ig_accounts WHERE ig_id = ?').get(String(igId || '')) || null;
 
-/** What the Inbox and Settings show about the connection (never the token). */
-export function igStatus() {
-  const a = igAccount();
-  return { configured: igConfigured(), replyDays: humanAgent() ? 7 : 1, connected: !!a, username: a?.username || '', connectedAt: a?.connected_at || null };
+/** What the Inbox and Settings show about the connection for an offer (never a token). */
+export function igStatus(offerId) {
+  const a = igAccountFor(offerId);
+  return {
+    configured: igConfigured(),
+    replyDays: humanAgent() ? 7 : 1,
+    connected: !!a,
+    username: a?.username || '',
+    igId: a?.ig_id || null,
+    connectedAt: a?.connected_at || null,
+    accounts: igAccounts().map((x) => ({ igId: x.ig_id, username: x.username, offerId: x.offer_id, mode: x.mode }))
+  };
+}
+
+/** Which offer an account is on (null: every offer without its own). An offer keeps one account. */
+export function assignAccount(igId, offerId) {
+  const userId = uid();
+  const a = byIg(igId);
+  if (!a || a.user_id !== userId) throw new Error('Account not found');
+  const o = offerId == null || offerId === '' ? null : Number(offerId);
+  if (o != null && !getOffer(o)) throw new Error('That offer is gone');
+  db.transaction(() => {
+    if (o != null) db.prepare('UPDATE ig_accounts SET offer_id = NULL WHERE user_id = ? AND offer_id = ? AND ig_id != ?').run(userId, o, a.ig_id);
+    db.prepare('UPDATE ig_accounts SET offer_id = ? WHERE id = ?').run(o, a.id);
+  })();
 }
 
 // ---------- connecting ----------
@@ -112,39 +176,51 @@ async function readJson(r, what) {
   return j;
 }
 
-function saveAccount({ igId, username, token, exp, mode }) {
+function saveAccount({ igId, username, token, exp, mode, offerId }) {
   const now = new Date().toISOString();
   const userId = uid();
-  // one Instagram account belongs to one Closer Desk account at a time
-  db.prepare('DELETE FROM ig_accounts WHERE ig_id = ? AND user_id != ?').run(igId, userId);
+  const had = byIg(igId);
+  // one Instagram account belongs to one Closer Desk login at a time
+  if (had && had.user_id !== userId) {
+    db.prepare('DELETE FROM ig_peers WHERE user_id = ? AND ig_id = ?').run(had.user_id, igId);
+    db.prepare('DELETE FROM ig_accounts WHERE id = ?').run(had.id);
+  }
   db.prepare(
     `INSERT INTO ig_accounts(user_id, ig_id, username, token, token_exp, refreshed_at, connected_at, mode) VALUES(?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(user_id) DO UPDATE SET ig_id = excluded.ig_id, username = excluded.username, token = excluded.token,
+     ON CONFLICT(ig_id) DO UPDATE SET user_id = excluded.user_id, username = excluded.username, token = excluded.token,
        token_exp = excluded.token_exp, refreshed_at = excluded.refreshed_at, connected_at = excluded.connected_at, mode = excluded.mode`
   ).run(userId, igId, username || '', token, exp, now, now, mode);
+  // a new account goes on the offer it was connected from (an account already here keeps its offer);
+  // the very first one serves every offer
+  if (!had || had.user_id !== userId) {
+    const first = igAccounts(userId).length === 1;
+    if (!first && offerId != null) assignAccount(igId, offerId);
+  }
   // bring in recent conversations in the background
-  importRecent(userId).catch((e) => console.error('[instagram] import', e.message));
+  importRecent(byIg(igId)).catch((e) => console.error('[instagram] import', e.message));
   return { username: username || '' };
 }
 
 /** Unified login: code -> business system-user token (doesn't expire) -> the Instagram account it was given. */
-async function finishUnified(code, redirectUri) {
+async function finishUnified(code, redirectUri, offerId) {
   const q = new URLSearchParams({ client_id: process.env.META_APP_ID, client_secret: process.env.META_APP_SECRET, redirect_uri: redirectUri, code: String(code) });
   const t = await readJson(await fetch(`${FB_GRAPH}/${VERSION}/oauth/access_token?${q}`, { signal: AbortSignal.timeout(20000) }), 'sign-in');
   if (!t.access_token) throw new Error('Instagram sign-in: no token came back');
   const auth = { token: t.access_token, mode: 'fb', igId: null };
   const accts = await graph('GET', '/me/assigned_instagram_accounts', { fields: 'id,username' }, auth);
-  const m = accts.data?.[0];
-  if (!m?.id) throw new Error('Instagram: no Instagram account was shared. Connect again and pick your Instagram business account.');
+  const list = (accts.data || []).filter((m) => m?.id);
+  if (!list.length) throw new Error('Instagram: no Instagram account was shared. Connect again and pick your Instagram business account.');
+  // the one picked this time: one not connected yet, else the first
+  const m = list.find((x) => !byIg(x.id)) || list[0];
   auth.igId = String(m.id);
   // messages for this account come to our webhook (also switchable in the App Dashboard)
   await graph('POST', `/${auth.igId}/subscribed_apps`, { subscribed_fields: 'messages' }, auth).catch((e) => console.error('[instagram] subscribe', e.message));
-  return saveAccount({ igId: auth.igId, username: m.username, token: t.access_token, exp: t.expires_in ? new Date(Date.now() + t.expires_in * 1000).toISOString() : null, mode: 'fb' });
+  return saveAccount({ igId: auth.igId, username: m.username, token: t.access_token, exp: t.expires_in ? new Date(Date.now() + t.expires_in * 1000).toISOString() : null, mode: 'fb', offerId });
 }
 
 /** The redirect back from Instagram: code -> short-lived token -> long-lived token -> account -> webhooks on. */
-export async function finishConnect(code, redirectUri) {
-  if (unified()) return finishUnified(code, redirectUri);
+export async function finishConnect(code, redirectUri, offerId = null) {
+  if (unified()) return finishUnified(code, redirectUri, offerId);
   const body = new URLSearchParams({
     client_id: process.env.IG_APP_ID,
     client_secret: process.env.IG_APP_SECRET,
@@ -169,15 +245,20 @@ export async function finishConnect(code, redirectUri) {
   // messages for this account come to our webhook
   await graph('POST', '/me/subscribed_apps', { subscribed_fields: 'messages' }, auth);
   const exp = new Date(Date.now() + (long.expires_in || 60 * 86400) * 1000).toISOString();
-  return saveAccount({ igId: String(m.user_id), username: m.username, token, exp, mode: 'ig' });
+  return saveAccount({ igId: String(m.user_id), username: m.username, token, exp, mode: 'ig', offerId });
 }
 
-/** Disconnect: the token and every stored message go. */
-export function disconnect(userId = uid()) {
+/** Disconnect one account: its token, its conversations and its automations go. */
+export function disconnect(igId) {
+  const userId = uid();
+  const a = byIg(igId);
+  if (!a || a.user_id !== userId) return;
   db.transaction(() => {
-    db.prepare('DELETE FROM ig_accounts WHERE user_id = ?').run(userId);
-    db.prepare('DELETE FROM ig_messages WHERE user_id = ?').run(userId);
-    db.prepare('DELETE FROM ig_peers WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM ig_messages WHERE user_id = ? AND peer_id IN (SELECT peer_id FROM ig_peers WHERE user_id = ? AND ig_id = ?)').run(userId, userId, a.ig_id);
+    db.prepare('DELETE FROM ig_peers WHERE user_id = ? AND ig_id = ?').run(userId, a.ig_id);
+    db.prepare('DELETE FROM ig_rule_runs WHERE rule_id IN (SELECT id FROM ig_rules WHERE user_id = ? AND ig_id = ?)').run(userId, a.ig_id);
+    db.prepare('DELETE FROM ig_rules WHERE user_id = ? AND ig_id = ?').run(userId, a.ig_id);
+    db.prepare('DELETE FROM ig_accounts WHERE id = ?').run(a.id);
   })();
 }
 
@@ -197,9 +278,8 @@ async function graph(method, path, params = {}, auth, body) {
   return readJson(r, method === 'POST' ? 'send' : 'read');
 }
 
-/** How to call Instagram for a user's account. Instagram-login tokens last 60 days, so they're refreshed after a week. */
-async function tokenFor(userId) {
-  const a = igAccount(userId);
+/** How to call Instagram as an account (a row). Instagram-login tokens last 60 days, so they're refreshed after a week. */
+async function tokenFor(a) {
   if (!a) throw new Error('Connect Instagram first');
   if (a.mode === 'fb') return { token: a.token, mode: 'fb', igId: a.ig_id };
   const ig = (token) => ({ token, mode: 'ig', igId: a.ig_id });
@@ -210,7 +290,7 @@ async function tokenFor(userId) {
       const j = await readJson(await fetch(`${GRAPH}/refresh_access_token?${q}`), 'refresh');
       if (j.access_token) {
         const exp = new Date(Date.now() + (j.expires_in || 60 * 86400) * 1000).toISOString();
-        db.prepare('UPDATE ig_accounts SET token = ?, token_exp = ?, refreshed_at = ? WHERE user_id = ?').run(j.access_token, exp, new Date().toISOString(), userId);
+        db.prepare('UPDATE ig_accounts SET token = ?, token_exp = ?, refreshed_at = ? WHERE id = ?').run(j.access_token, exp, new Date().toISOString(), a.id);
         return ig(j.access_token);
       }
     } catch (e) {
@@ -236,21 +316,22 @@ function describe(msg) {
   return '';
 }
 
-function save(userId, { mid, peer, fromMe, text, at }) {
+function save(a, { mid, peer, fromMe, text, at }) {
   if (!mid || !peer) return false;
   const r = db
     .prepare('INSERT OR IGNORE INTO ig_messages(user_id, mid, peer_id, from_me, text, at) VALUES(?, ?, ?, ?, ?, ?)')
-    .run(userId, String(mid), String(peer), fromMe ? 1 : 0, String(text || '').slice(0, 4000), at);
-  db.prepare('INSERT OR IGNORE INTO ig_peers(user_id, peer_id) VALUES(?, ?)').run(userId, String(peer));
+    .run(a.user_id, String(mid), String(peer), fromMe ? 1 : 0, String(text || '').slice(0, 4000), at);
+  db.prepare('INSERT OR IGNORE INTO ig_peers(user_id, peer_id, ig_id) VALUES(?, ?, ?)').run(a.user_id, String(peer), a.ig_id);
   return r.changes > 0;
 }
 
 /** Fill in a person's @username from one of their messages (the webhook doesn't carry it). */
-async function learnUsername(userId, peer, mid) {
+async function learnUsername(a, peer, mid) {
+  const userId = a.user_id;
   const p = db.prepare('SELECT username FROM ig_peers WHERE user_id = ? AND peer_id = ?').get(userId, peer);
   if (p?.username) return p.username;
   try {
-    const m = await graph('GET', `/${encodeURIComponent(mid)}`, { fields: 'from,to' }, await tokenFor(userId));
+    const m = await graph('GET', `/${encodeURIComponent(mid)}`, { fields: 'from,to' }, await tokenFor(a));
     const who = m.from?.id === peer ? m.from : (m.to?.data || []).find((x) => x.id === peer);
     if (who?.username) {
       db.prepare('UPDATE ig_peers SET username = ? WHERE user_id = ? AND peer_id = ?').run(who.username, userId, peer);
@@ -263,10 +344,10 @@ async function learnUsername(userId, peer, mid) {
 }
 
 /** The latest conversations (10, with their last 10 messages), right after connecting or on "Refresh". */
-export async function importRecent(userId = uid()) {
-  const a = igAccount(userId);
+export async function importRecent(a) {
   if (!a) throw new Error('Connect Instagram first');
-  const token = await tokenFor(userId);
+  const userId = a.user_id;
+  const token = await tokenFor(a);
   const convs = await graph('GET', `${self(token)}/conversations`, { platform: 'instagram', fields: 'id,updated_time', limit: '10' }, token);
   let added = 0;
   for (const c of (convs.data || []).slice(0, 10)) {
@@ -275,12 +356,12 @@ export async function importRecent(userId = uid()) {
       const fromMe = String(m.from?.id) === String(a.ig_id);
       const other = fromMe ? m.to?.data?.[0] : m.from;
       if (!other?.id) continue;
-      if (save(userId, { mid: m.id, peer: other.id, fromMe, text: m.message || '[Attachment]', at: unixIso(m.created_time) })) added++;
+      if (save(a, { mid: m.id, peer: other.id, fromMe, text: m.message || '[Attachment]', at: unixIso(m.created_time) })) added++;
       if (other.username) db.prepare("UPDATE ig_peers SET username = ? WHERE user_id = ? AND peer_id = ? AND username = ''").run(other.username, userId, String(other.id));
     }
   }
   // what was already there counts as read
-  db.prepare('UPDATE ig_peers SET read_at = ? WHERE user_id = ? AND read_at IS NULL').run(new Date().toISOString(), userId);
+  db.prepare('UPDATE ig_peers SET read_at = ? WHERE user_id = ? AND ig_id = ? AND read_at IS NULL').run(new Date().toISOString(), userId, a.ig_id);
   return { added };
 }
 
@@ -318,7 +399,7 @@ export function receive(payload) {
           }
           const text = describe(msg);
           if (!text) continue;
-          if (!save(a.user_id, { mid: msg.mid, peer, fromMe, text, at: unixIso(ev.timestamp) })) continue;
+          if (!save(a, { mid: msg.mid, peer, fromMe, text, at: unixIso(ev.timestamp) })) continue;
           n++;
           if (fromMe) {
             // sent from the Instagram app itself: the conversation is read up to here
@@ -328,18 +409,18 @@ export function receive(payload) {
           // after answering Meta: who it is, then a notification
           const first = db.prepare('SELECT count(*) n FROM ig_messages WHERE user_id = ? AND peer_id = ?').get(a.user_id, peer).n === 1;
           later.push(async () => {
-            const name = await learnUsername(a.user_id, peer, msg.mid);
+            const name = await learnUsername(a, peer, msg.mid);
             await asUser(a.user_id, () =>
               pushAll({ title: name ? `@${name} on Instagram` : 'New Instagram message', body: text.slice(0, 140), url: `/inbox?with=${encodeURIComponent(peer)}`, tag: `ig-${peer}` })
             );
-            await asUser(a.user_id, () => onMessage({ peer, mid: String(msg.mid), text, first, username: name }));
+            await asUser(a.user_id, () => onMessage(a, { peer, mid: String(msg.mid), text, first, username: name }));
           });
         }
         // comments on your posts (the "comments" webhook field): comment-to-DM automations
         for (const ch of entry.changes || []) {
           const v = ch.value || {};
           if (ch.field !== 'comments' || !v.id || String(v.from?.id) === String(a.ig_id)) continue;
-          later.push(() => asUser(a.user_id, () => onComment({ id: String(v.id), text: String(v.text || ''), from: v.from || {}, media: v.media?.id ? String(v.media.id) : null })));
+          later.push(() => asUser(a.user_id, () => onComment(a, { id: String(v.id), text: String(v.text || ''), from: v.from || {}, media: v.media?.id ? String(v.media.id) : null })));
         }
       }
     }
@@ -374,14 +455,16 @@ function windowFor(lastIn) {
 /** Conversations, newest first, with the last message, unread state, reply window and matching lead. */
 export function threads(offerId) {
   const userId = uid();
+  const acct = igAccountFor(offerId);
+  if (!acct) return [];
   const rows = db
     .prepare(
       `SELECT p.peer_id, p.username, p.read_at,
          (SELECT max(at) FROM ig_messages m WHERE m.user_id = p.user_id AND m.peer_id = p.peer_id) AS last_at,
          (SELECT max(at) FROM ig_messages m WHERE m.user_id = p.user_id AND m.peer_id = p.peer_id AND m.from_me = 0) AS last_in
-       FROM ig_peers p WHERE p.user_id = ? ORDER BY last_at DESC LIMIT 200`
+       FROM ig_peers p WHERE p.user_id = ? AND p.ig_id = ? ORDER BY last_at DESC LIMIT 200`
     )
-    .all(userId);
+    .all(userId, acct.ig_id);
   const last = db.prepare('SELECT text, from_me FROM ig_messages WHERE user_id = ? AND peer_id = ? ORDER BY at DESC, rowid DESC LIMIT 1');
   return rows
     .filter((r) => r.last_at)
@@ -401,15 +484,16 @@ export function threads(offerId) {
     });
 }
 
-export function unreadCount() {
+export function unreadCount(offerId) {
   const u = currentUser();
-  if (u == null || !igAccount(u)) return 0;
+  const acct = u == null ? null : igAccountFor(offerId, u);
+  if (!acct) return 0;
   return db
     .prepare(
-      `SELECT count(*) n FROM ig_peers p WHERE p.user_id = ? AND EXISTS (SELECT 1 FROM ig_messages m WHERE m.user_id = p.user_id AND m.peer_id = p.peer_id
+      `SELECT count(*) n FROM ig_peers p WHERE p.user_id = ? AND p.ig_id = ? AND EXISTS (SELECT 1 FROM ig_messages m WHERE m.user_id = p.user_id AND m.peer_id = p.peer_id
          AND m.from_me = 0 AND (p.read_at IS NULL OR m.at > p.read_at))`
     )
-    .get(u).n;
+    .get(u, acct.ig_id).n;
 }
 
 /** One conversation (oldest first). Opening it marks it read. */
@@ -433,7 +517,9 @@ export function threadForHandle(handle, offerId) {
   if (!raw.startsWith('@')) return null;
   const h = raw.slice(1).toLowerCase();
   if (!/^[a-z0-9._]{1,30}$/.test(h)) return null;
-  const p = db.prepare('SELECT peer_id FROM ig_peers WHERE user_id = ? AND lower(username) = ?').get(uid(), h);
+  const acct = igAccountFor(offerId);
+  if (!acct) return null;
+  const p = db.prepare('SELECT peer_id FROM ig_peers WHERE user_id = ? AND ig_id = ? AND lower(username) = ?').get(uid(), acct.ig_id, h);
   return p ? thread(p.peer_id, offerId, { markRead: false }) : null;
 }
 
@@ -448,22 +534,23 @@ export async function send(peer, text) {
   if (!th.window.open) throw new Error(`Instagram only lets you reply within ${humanAgent() ? '7 days' : '24 hours'} of their last message. They need to message you again first.`);
   const body = { recipient: { id: th.peer }, message: { text: t } };
   if (th.window.agent) Object.assign(body, { messaging_type: 'MESSAGE_TAG', tag: 'HUMAN_AGENT' });
-  const auth = await tokenFor(userId);
+  const peerRow = db.prepare('SELECT ig_id FROM ig_peers WHERE user_id = ? AND peer_id = ?').get(userId, th.peer);
+  const acct = (peerRow?.ig_id && byIg(peerRow.ig_id)) || igAccount(userId);
+  const auth = await tokenFor(acct);
   const r = await graph('POST', `${self(auth)}/messages`, {}, auth, body);
   const mid = r.message_id || `local-${crypto.randomUUID()}`;
   const at = new Date().toISOString();
   // the webhook echoes it back too; the shared message id keeps it to one copy
-  save(userId, { mid, peer: th.peer, fromMe: true, text: t, at });
+  save(acct, { mid, peer: th.peer, fromMe: true, text: t, at });
   db.prepare('UPDATE ig_peers SET read_at = ? WHERE user_id = ? AND peer_id = ?').run(at, userId, th.peer);
   return { id: mid, fromMe: true, text: t, at };
 }
 
 /** A Graph API call with this account's Unified-login token (graph.facebook.com), for Meta ads and the like. */
-export async function metaApi(method, path, params = {}, body) {
-  const userId = uid();
-  const a = igAccount(userId);
+export async function metaApi(offerId, method, path, params = {}, body) {
+  const a = igAccountFor(offerId, uid());
   if (!a || a.mode !== 'fb') throw new Error('Connect Instagram (Unified login) first');
-  return graph(method, path, params, await tokenFor(userId), body);
+  return graph(method, path, params, await tokenFor(a), body);
 }
 
 // ---------- automations ----------
@@ -497,6 +584,11 @@ CREATE TABLE IF NOT EXISTS ig_rule_runs (
 );
 CREATE INDEX IF NOT EXISTS ig_rule_runs_peer ON ig_rule_runs(rule_id, peer, at);
 `);
+// which Instagram account a rule runs on
+if (!db.prepare("SELECT 1 FROM pragma_table_info('ig_rules') WHERE name = 'ig_id'").get()) {
+  db.exec('ALTER TABLE ig_rules ADD COLUMN ig_id TEXT');
+  db.exec('UPDATE ig_rules SET ig_id = (SELECT a.ig_id FROM ig_accounts a WHERE a.user_id = ig_rules.user_id ORDER BY a.id LIMIT 1)');
+}
 
 export const RULE_KINDS = [
   { key: 'welcome', label: 'Welcome a first message', help: 'Someone DMs you for the first time' },
@@ -517,10 +609,15 @@ const shapeRule = (r) => ({
   runs: db.prepare('SELECT peer, status, reason, at FROM ig_rule_runs WHERE rule_id = ? ORDER BY id DESC LIMIT 5').all(r.id),
   sent: db.prepare("SELECT count(*) n FROM ig_rule_runs WHERE rule_id = ? AND status = 'sent'").get(r.id).n
 });
-export const listRules = () => db.prepare('SELECT * FROM ig_rules WHERE user_id = ? ORDER BY id').all(uid()).map(shapeRule);
+export function listRules(offerId) {
+  const a = igAccountFor(offerId, uid());
+  return a ? db.prepare('SELECT * FROM ig_rules WHERE user_id = ? AND ig_id = ? ORDER BY id').all(a.user_id, a.ig_id).map(shapeRule) : [];
+}
 
-export async function saveRule(o) {
+export async function saveRule(o, offerId) {
   const userId = uid();
+  const acct = igAccountFor(offerId, userId);
+  if (!acct) throw new Error('Connect an Instagram account for this offer first');
   const kind = RULE_KINDS.some((k) => k.key === o.kind) ? o.kind : null;
   if (!kind) throw new Error('Pick what starts it');
   const reply = String(o.reply || '').trim().slice(0, 1000);
@@ -534,17 +631,17 @@ export async function saveRule(o) {
   let id = Number(o.id) || null;
   if (id && db.prepare('SELECT 1 FROM ig_rules WHERE id = ? AND user_id = ?').get(id, userId))
     db.prepare('UPDATE ig_rules SET kind = ?, name = ?, keywords = ?, reply = ?, wait_minutes = ?, lead_offer = ?, enabled = ? WHERE id = ?').run(...f, id);
-  else id = Number(db.prepare('INSERT INTO ig_rules(kind, name, keywords, reply, wait_minutes, lead_offer, enabled, user_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)').run(...f, userId, new Date().toISOString()).lastInsertRowid);
+  else id = Number(db.prepare('INSERT INTO ig_rules(kind, name, keywords, reply, wait_minutes, lead_offer, enabled, user_id, created_at, ig_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(...f, userId, new Date().toISOString(), acct.ig_id).lastInsertRowid);
   // comment rules need comment notifications from Meta for this account
   if (kind === 'comment') {
-    const a = igAccount(userId);
-    if (a) await graph('POST', `${self(await tokenFor(userId))}/subscribed_apps`, { subscribed_fields: 'messages,comments' }, await tokenFor(userId)).catch((e) => console.error('[instagram] subscribe comments', e.message));
+    const auth = await tokenFor(acct);
+    await graph('POST', `${self(auth)}/subscribed_apps`, { subscribed_fields: 'messages,comments' }, auth).catch((e) => console.error('[instagram] subscribe comments', e.message));
   }
   return shapeRule(db.prepare('SELECT * FROM ig_rules WHERE id = ?').get(id));
 }
 export const deleteRule = (id) => db.prepare('DELETE FROM ig_rules WHERE id = ? AND user_id = ?').run(Number(id), uid()).changes;
 
-const rulesOf = (userId, kind) => db.prepare('SELECT * FROM ig_rules WHERE user_id = ? AND kind = ? AND enabled = 1 ORDER BY id').all(userId, kind);
+const rulesOf = (a, kind) => db.prepare('SELECT * FROM ig_rules WHERE user_id = ? AND ig_id = ? AND kind = ? AND enabled = 1 ORDER BY id').all(a.user_id, a.ig_id, kind);
 const words = (r) => r.keywords.split(',').map((k) => k.trim().toLowerCase()).filter(Boolean);
 const matches = (r, text) => {
   const w = words(r);
@@ -568,14 +665,13 @@ function addLead(r, username) {
   }
 }
 
-async function onMessage({ peer, mid, text, first, username }) {
-  const userId = uid();
+async function onMessage(a, { peer, mid, text, first, username }) {
   // one automatic reply per message: a matching keyword first, else the welcome
-  const kw = rulesOf(userId, 'keyword').find((r) => matches(r, text));
-  const r = kw || (first ? rulesOf(userId, 'welcome')[0] : null);
+  const kw = rulesOf(a, 'keyword').find((r) => matches(r, text));
+  const r = kw || (first ? rulesOf(a, 'welcome')[0] : null);
   // whoever messages becomes a lead where a rule says so (the welcome's offer for anyone new)
   if (r) addLead(r, username);
-  if (first) for (const w of rulesOf(userId, 'welcome')) addLead(w, username);
+  if (first) for (const w of rulesOf(a, 'welcome')) addLead(w, username);
   if (!r) return;
   // a keyword reply at most once a day per person; the welcome once ever
   const since = new Date(Date.now() - (r.kind === 'welcome' ? 3650 : 1) * 864e5).toISOString();
@@ -589,18 +685,18 @@ async function onMessage({ peer, mid, text, first, username }) {
   }
 }
 
-async function onComment({ id, text, from }) {
-  const userId = uid();
-  const r = rulesOf(userId, 'comment').find((x) => matches(x, text));
+async function onComment(a, { id, text, from }) {
+  const userId = a.user_id;
+  const r = rulesOf(a, 'comment').find((x) => matches(x, text));
   if (!r || !logRun(r, String(from.id || ''), `comment:${id}`, 'sending')) return;
   addLead(r, from.username);
   try {
     // a "private reply": a DM to whoever left the comment
-    const auth = await tokenFor(userId);
+    const auth = await tokenFor(a);
     const out = await graph('POST', `${self(auth)}/messages`, {}, auth, { recipient: { comment_id: id }, message: { text: fill(r, from.username) } });
     const peer = String(out.recipient_id || from.id || '');
     if (peer) {
-      save(userId, { mid: out.message_id || `cmt-${id}`, peer, fromMe: true, text: fill(r, from.username), at: new Date().toISOString() });
+      save(a, { mid: out.message_id || `cmt-${id}`, peer, fromMe: true, text: fill(r, from.username), at: new Date().toISOString() });
       if (from.username) db.prepare("UPDATE ig_peers SET username = ? WHERE user_id = ? AND peer_id = ? AND username = ''").run(from.username, userId, peer);
     }
     db.prepare("UPDATE ig_rule_runs SET status = 'sent', peer = ? WHERE rule_id = ? AND ref = ?").run(peer, r.id, `comment:${id}`);
@@ -613,15 +709,15 @@ async function onComment({ id, text, from }) {
 export async function followupTick() {
   for (const r of db.prepare("SELECT r.* FROM ig_rules r JOIN users u ON u.id = r.user_id WHERE r.kind = 'followup' AND r.enabled = 1 AND u.disabled = 0").all()) {
     await asUser(r.user_id, async () => {
-      if (!igAccount(r.user_id)) return;
+      if (!r.ig_id || !byIg(r.ig_id)) return;
       const now = Date.now();
       const rows = db
         .prepare(
           `SELECT m.peer_id, m.mid, m.at, p.username FROM ig_messages m JOIN ig_peers p ON p.user_id = m.user_id AND p.peer_id = m.peer_id
-           WHERE m.user_id = ? AND m.from_me = 0 AND m.at <= ? AND m.at > ?
+           WHERE m.user_id = ? AND p.ig_id = ? AND m.from_me = 0 AND m.at <= ? AND m.at > ?
              AND m.at = (SELECT max(at) FROM ig_messages x WHERE x.user_id = m.user_id AND x.peer_id = m.peer_id)`
         )
-        .all(r.user_id, new Date(now - r.wait_minutes * 60e3).toISOString(), new Date(now - WINDOW_MS + 10 * 60e3).toISOString());
+        .all(r.user_id, r.ig_id, new Date(now - r.wait_minutes * 60e3).toISOString(), new Date(now - WINDOW_MS + 10 * 60e3).toISOString());
       for (const m of rows) {
         if (!logRun(r, m.peer_id, `fu:${m.mid}`, 'sending')) continue;
         try {

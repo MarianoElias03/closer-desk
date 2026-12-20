@@ -75,10 +75,20 @@
       busy = false;
     }
   }
-  async function disconnect() {
-    if (!(await ask('Closer Desk forgets your Instagram account and deletes the messages it kept. Nothing changes on Instagram itself.', { title: 'Disconnect Instagram?', yes: 'Disconnect', no: 'Keep it' }))) return;
-    await fetch('/api/instagram', { method: 'DELETE' });
-    toast('Instagram disconnected');
+  async function disconnect(a = { igId: data.status.igId, username: data.status.username }) {
+    if (!(await ask(`Closer Desk forgets @${a.username} and deletes its conversations and Instagram automations. Nothing changes on Instagram itself.`, { title: `Disconnect @${a.username}?`, yes: 'Disconnect', no: 'Keep it' }))) return;
+    await fetch(`/api/instagram?ig=${encodeURIComponent(a.igId)}`, { method: 'DELETE' });
+    toast(`@${a.username} disconnected`);
+    await invalidateAll();
+  }
+  // which offer each Instagram account is on
+  let managing = $state(false);
+  const offerName = (id) => (id == null ? 'Every other offer' : data.offers.find((o) => o.id === id)?.name || 'An archived offer');
+  async function assign(a, offerId) {
+    const r = await fetch('/api/instagram', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'assign', igId: a.igId, offerId }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return toast(j.message || 'Could not move it', 'error');
+    toast(`@${a.username} is now on ${offerName(offerId)}`);
     await invalidateAll();
   }
   async function addLead(t) {
@@ -105,11 +115,38 @@
   {#if tab === 'sms'}
     <p class="muted">Texts to and from your {data.phone?.name} number. New ones arrive by themselves.</p>
   {:else if data.status.connected}
-    <p class="muted">Instagram messages to <b>@{data.status.username}</b>. New ones arrive by themselves.</p>
+    <p class="muted">Instagram messages to <b>@{data.status.username}</b>{data.status.accounts.length > 1 ? `, the account for ${data.offerName}` : ''}. New ones arrive by themselves. <button class="linkish blue" onclick={() => (managing = !managing)}>{managing ? 'Done' : data.status.accounts.length > 1 ? 'Accounts and offers' : 'Add an account for another offer'}</button></p>
   {:else}
     <p class="muted">Read and answer your Instagram DMs here, next to your leads.</p>
   {/if}
 </header>
+
+{#snippet accountList()}
+  <ul class="accts">
+    {#each data.status.accounts as a (a.igId)}
+      <li>
+        <strong>@{a.username}</strong>
+        <label class="sel"><span class="sr-only">Offer for @{a.username}</span>
+          <select value={a.offerId ?? ''} onchange={(e) => assign(a, e.currentTarget.value === '' ? null : Number(e.currentTarget.value))}>
+            <option value="">Every other offer</option>
+            {#each data.offers as o}<option value={o.id}>{o.name}</option>{/each}
+          </select>
+        </label>
+        <button class="linkish" onclick={() => disconnect(a)}>Disconnect</button>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
+{#if managing && data.status.connected}
+  <section class="panel manage">
+    <h2>Instagram accounts</h2>
+    <p class="muted small">Each offer uses its own account. "Every other offer" is used by offers that don't have one.</p>
+    {@render accountList()}
+    {#if data.status.configured}<a class="btn small" href="/api/instagram/connect" data-sveltekit-reload><Icon name="plus" size={14} />Connect an account for {data.offerName}</a>{/if}
+    <p class="faint small">When Facebook asks, pick the Instagram account you want for {data.offerName}. The account needs to be in your business portfolio first.</p>
+  </section>
+{/if}
 
 {#if both}
   <div class="tabs" role="tablist" aria-label="Inbox">
@@ -160,7 +197,11 @@
   </div>
 {:else if !data.status.connected}
   <section class="panel setup">
-    <h2><Icon name="chat" size={20} />Connect Instagram</h2>
+    <h2><Icon name="chat" size={20} />{data.status.accounts.length ? `Connect Instagram for ${data.offerName}` : 'Connect Instagram'}</h2>
+    {#if data.status.accounts.length}
+      <p class="muted">{data.offerName} has no Instagram account yet. Connect one for it, or put one you already have on it:</p>
+      {@render accountList()}
+    {/if}
     <ul class="facts">
       <li>Works with an Instagram <b>business or creator</b> account (Instagram settings, Account type and tools).</li>
       <li>Instagram only lets apps <b>reply</b>, within 24 hours of the person's last message. You can't start a conversation from here.</li>
@@ -195,7 +236,7 @@
       </ul>
       <div class="side-foot faint">
         <span>@{data.status.username}</span>
-        <button class="linkish" onclick={disconnect}>Disconnect</button>
+        <button class="linkish" onclick={() => disconnect()}>Disconnect</button>
       </div>
     </section>
 
@@ -258,6 +299,68 @@
     font-size: 11px;
     display: inline-grid;
     place-items: center;
+  }
+  .manage {
+    padding: 16px 18px;
+    display: grid;
+    gap: 10px;
+    margin-bottom: 16px;
+    justify-items: start;
+  }
+  .manage h2 {
+    margin: 0;
+    font-size: 17px;
+  }
+  .manage p {
+    margin: 0;
+  }
+  .manage .btn {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .accts {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+    width: 100%;
+  }
+  .accts li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 220px) auto;
+    gap: 10px;
+    align-items: center;
+    padding: 8px 10px;
+    border-radius: var(--r-ctl);
+    background: var(--raised);
+    border: 1px solid var(--line-2);
+  }
+  .accts strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .accts select {
+    width: 100%;
+    padding: 6px 8px;
+    border-radius: var(--r-ctl);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .linkish.blue {
+    color: var(--blue);
+    font-size: inherit;
+  }
+  @media (max-width: 520px) {
+    .accts li {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .accts .sel {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
   }
   .side-foot a {
     font-size: 13px;

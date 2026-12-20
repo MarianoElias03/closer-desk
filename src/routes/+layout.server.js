@@ -6,7 +6,7 @@ import { profileOf } from '$lib/server/profile.js';
 import { unreadTeams } from '$lib/server/teamFeed.js';
 import { newFeedbackCount } from '$lib/server/feedback.js';
 import { parseHours } from '$lib/hours.js';
-import { igAccount, unreadCount, igConfigured } from '$lib/server/instagram.js';
+import { igAccountFor, unreadCount, igConfigured } from '$lib/server/instagram.js';
 import { phoneInfo, smsUnread } from '$lib/server/phone/index.js';
 import { stripeInstall } from '$lib/server/stripe.js';
 export function load({ locals }) {
@@ -24,8 +24,11 @@ export function load({ locals }) {
     })(),
     formsNew: locals.offer ? newAnswerCount(locals.offer.id) : 0,
     // Instagram inbox: connected, and how many conversations wait for you
-    ig: { configured: igConfigured(), connected: !!igAccount(), unread: igAccount() ? unreadCount() : 0 },
-    adsOn: igAccount()?.mode === 'fb',
+    // Instagram for the open offer (its own account, or the one for other offers)
+    ...(() => {
+      const a = igAccountFor(locals.offer?.id);
+      return { ig: { configured: igConfigured(), connected: !!a, unread: a ? unreadCount(locals.offer?.id) : 0 }, adsOn: a?.mode === 'fb' };
+    })(),
     stripeOn: !!stripeInstall(),
     // the phone system (Aircall, JustCall, Dialpad, Zoom Phone), and unread texts
     ...(() => {
