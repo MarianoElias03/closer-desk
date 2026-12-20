@@ -44,7 +44,7 @@
   async function openOffer(r) {
     const res = await fetch(`/api/offers/${r.id}/open`, { method: 'POST' });
     if (!res.ok) return toast('Could not switch offer', 'error');
-    await invalidateAll();
+    await goto('/dashboard', { invalidateAll: true });
     toast(`Now on ${r.name}`);
   }
 </script>
@@ -71,7 +71,7 @@
     <article class="panel brief t-{toneOf(b.id)}">
       <header>
         <h3>{b.name}</h3>
-        <button class="btn small ghost" onclick={() => inOffer(b.id, '/')}>Open<Icon name="right" size={14} /></button>
+        <button class="btn small ghost" onclick={() => inOffer(b.id, '/dashboard')}>Open<Icon name="right" size={14} /></button>
       </header>
       <p class="faint small">{b.industry || 'No industry'} · {b.account || 'No email account'}{b.calendar ? '' : ' · personal calendar'}</p>
       <ul>

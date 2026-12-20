@@ -13,7 +13,7 @@ self.addEventListener('push', (e) => {
     self.registration.showNotification(m.title || 'Closer Desk', {
       body: m.body || '',
       tag: m.tag || undefined,
-      data: { url: m.url || '/' },
+      data: { url: m.url || '/dashboard' },
       requireInteraction: false
     })
   );
@@ -21,7 +21,7 @@ self.addEventListener('push', (e) => {
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const url = new URL(e.notification.data?.url || '/', self.location.origin).href;
+  const url = new URL(e.notification.data?.url || '/dashboard', self.location.origin).href;
   e.waitUntil(
     (async () => {
       const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

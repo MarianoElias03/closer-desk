@@ -1,6 +1,6 @@
 <script>
   // The homepage: what Closer Desk is and does, for people who come across the site. Signed-out
-  // visitors to / land here; signed-in people can open it too (the header's Dashboard takes them back).
+  // visitors to / land here; signed-in people go straight to their dashboard (+page.server.js).
   import { page } from '$app/state';
   import Icon from '$lib/components/Icon.svelte';
   import SiteHeader from '$lib/components/SiteHeader.svelte';
