@@ -92,7 +92,7 @@
   );
   const entries = $derived(show === 'updates' ? acts : show ? all.filter((d) => d.channel === show) : merged);
   const byChannel = $derived(Object.fromEntries(CHANNELS.map((c) => [c.key, all.filter((d) => d.channel === c.key).length])));
-  const ACT_ICON = { note: 'chat', callrec: 'handshake', edit: 'edit', notes: 'edit', details: 'edit', created: 'plus', import: 'upload', precall: 'dollar', pdf: 'upload', 'pdf-view': 'external', mail: 'mail', call: 'video', calendar: 'calendar', score: 'chart' };
+  const ACT_ICON = { note: 'chat', callrec: 'handshake', edit: 'edit', notes: 'edit', details: 'edit', created: 'plus', import: 'upload', precall: 'dollar', pdf: 'upload', 'pdf-view': 'external', mail: 'mail', call: 'video', calendar: 'calendar', score: 'chart', payment: 'dollar' };
   const actLong = (a) => a.detail && (a.detail.length > 160 || a.detail.split('\n').length > 3);
   const outcome = entryType;
   // only calls you made can go in the Dialling numbers, and DM outcomes in the DM Setting numbers

@@ -10,7 +10,7 @@
   <ul>
     <li><strong>Your account:</strong> your name, email, a scrambled form of your password (we can't read it), and the devices you're signed in on.</li>
     <li><strong>What you add:</strong> offers, leads and their contact details, calls, outcomes, notes, call recordings and their transcripts, and pre-call form answers.</li>
-    <li><strong>From services you connect:</strong> calendar events, recordings and summaries, emails with your leads, form answers, Instagram direct messages (and the senders' usernames) to and from your Instagram account, and calls (number, length, recording) and texts to and from the phone system you add (such as Aircall, JustCall or Dialpad), only from the accounts you connect yourself.</li>
+    <li><strong>From services you connect:</strong> calendar events, recordings and summaries, emails with your leads, form answers, Instagram direct messages (and the senders' usernames) to and from your Instagram account, calls (number, length, recording) and texts to and from the phone system you add (such as Aircall, JustCall or Dialpad), Meta ad performance for the ad account you share, and payment links, invoices and payments from your Stripe account, only from the accounts you connect yourself.</li>
     <li><strong>Technical:</strong> the IP address of sign-up, sign-in and reset requests (to stop abuse), and error logs.</li>
   </ul>
 
@@ -23,7 +23,7 @@
     <li>Our email provider, for sign-up codes and password resets.</li>
     <li>A speech-to-text service, when a recording is transcribed (the audio is sent to it for that).</li>
     <li>Cloudflare, for the check that stops bots signing up.</li>
-    <li>Services you connect yourself (such as Google, Meta for Instagram, Aircall, JustCall, Dialpad, Fathom, Tally or Zoom), under their own privacy policies.</li>
+    <li>Services you connect yourself (such as Google, Meta for Instagram and ads, Stripe, Aircall, JustCall, Dialpad, Fathom, Tally or Zoom), under their own privacy policies.</li>
   </ul>
   <p>Some of these may store or process information outside Australia.</p>
 

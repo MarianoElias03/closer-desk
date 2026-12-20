@@ -2,6 +2,7 @@ import { json, error } from '@sveltejs/kit';
 import { db, getCall, updateCall, createManualCall, closeDayFromCalls, getSettings, removeDial } from '$lib/server/db.js';
 import { callbackCalendarFor } from '$lib/server/callbackCal.js';
 import { dayKey } from '$lib/time.js';
+import { paidTotal } from '$lib/server/stripe.js';
 
 // Closed, logged from a lead: POST { subOutcome, service, cash, note, at? }. It goes on the lead's call (made
 // now, if they don't have a live one) so it counts on Closing like any other close. The guard has
@@ -27,7 +28,7 @@ export async function POST({ params, request }) {
       db.prepare('INSERT OR IGNORE INTO auto_lead_calls(call_id, lead_id, at) VALUES(?, ?, ?)').run(call.id, l.id, now);
     }
     const before = getCall(call.id);
-    const after = updateCall(call.id, { outcome: 'closed', subOutcome: b.subOutcome, service: b.service ?? '', cash: b.cash, ...(b.note ? { notes: [before.notes, b.note].filter(Boolean).join('\n') } : {}) });
+    const after = updateCall(call.id, { outcome: 'closed', subOutcome: b.subOutcome, service: b.service ?? '', cash: paidTotal(l.id) > 0 ? paidTotal(l.id) : b.cash, ...(b.note ? { notes: [before.notes, b.note].filter(Boolean).join('\n') } : {}) });
     const tz = getSettings().timezone;
     closeDayFromCalls(after.offerId, dayKey(after.start, tz));
     if (replaces) {

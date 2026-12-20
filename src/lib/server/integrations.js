@@ -4,6 +4,8 @@ import { tallyReady } from './forms.js';
 import { zoomConnected } from './zoom.js';
 import { igStatus } from './instagram.js';
 import { PROVIDERS, phoneInstall, manualHookUrl } from './phone/index.js';
+import { stripeInstall, reminderSettings } from './stripe.js';
+import { igAccount } from './instagram.js';
 
 /**
  * The Integrations page: every plugin an account can add, grouped, with whether it's on for this account.
@@ -54,6 +56,35 @@ export function catalog() {
       action: ig.connected ? 'Open Inbox' : 'Connect',
       installed: ig.connected,
       account: ig.connected ? `@${ig.username}` : '',
+      unavailable: !ig.configured && !ig.connected ? 'Not switched on for this site yet' : null
+    },
+    {
+      key: 'stripe',
+      name: 'Stripe',
+      category: 'Payments',
+      blurb: 'Send payment links and invoices from a lead. Payments land on the lead and set the cash on their close to what was actually paid, with reminders for unpaid ones.',
+      caps: ['Payment links', 'Invoices', 'Auto cash', 'Reminders'],
+      kind: 'stripe',
+      fields: [
+        { key: 'secretKey', label: 'Secret or restricted key', secret: true },
+        { key: 'currency', label: 'Currency (e.g. AUD)', secret: false, optional: true }
+      ],
+      help: 'In Stripe go to Developers, API keys. A restricted key is safest: give it write access to Customers, Invoices, Payment Links, Prices, Products and Webhook Endpoints, and read access to Checkout Sessions and Charges.',
+      installed: !!stripeInstall(),
+      account: stripeInstall()?.account || '',
+      reminders: stripeInstall() ? reminderSettings() : null
+    },
+    {
+      key: 'metaads',
+      name: 'Meta ads',
+      category: 'Messaging',
+      blurb: 'Ad spend, reach and results from your Meta ad account next to your bookings, closes and cash: cost per booked call, cost per close, return on ad spend.',
+      caps: ['Spend', 'Cost per close', 'ROAS'],
+      kind: 'link',
+      href: igAccount()?.mode === 'fb' ? '/reporting/ads' : '/inbox',
+      action: igAccount()?.mode === 'fb' ? 'Open Ads report' : 'Connect via Instagram',
+      installed: igAccount()?.mode === 'fb',
+      account: '',
       unavailable: !ig.configured && !ig.connected ? 'Not switched on for this site yet' : null
     },
     {

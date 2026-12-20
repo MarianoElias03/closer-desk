@@ -47,10 +47,12 @@
     { href: '/reporting/flow', label: 'Closer flow', icon: 'layers', role: 'closing' },
     // calls someone else reviewed (always there once there's feedback, whatever the offer's roles)
     { href: '/reporting/feedback', label: 'Feedback', icon: 'chat', role: 'closing', feedback: true },
+    // Meta ad spend against sales (once Instagram is connected with Unified login)
+    { href: '/reporting/ads', label: 'Ads', icon: 'bolt', ads: true },
     // the app-wide numbers, for admin accounts only
     { href: '/admin', label: 'Admin', icon: 'shield', admin: true }
   ];
-  const reports = $derived(REPORTS.filter((r) => (r.admin ? isAdmin : data.offer?.roles.includes(r.role) || (r.feedback && (data.feedbackNew || page.url.pathname.startsWith('/reporting/feedback'))))));
+  const reports = $derived(REPORTS.filter((r) => (r.admin ? isAdmin : r.ads ? !!data.adsOn : data.offer?.roles.includes(r.role) || (r.feedback && (data.feedbackNew || page.url.pathname.startsWith('/reporting/feedback'))))));
   // the Reporting bubble: pre-call forms to look at (where Bookings shows) plus calls with new feedback
   const formsShown = $derived(reports.some((r) => r.href === '/reporting/bookings') ? data.formsNew || 0 : 0);
   const reportsNew = $derived(formsShown + (data.feedbackNew || 0));

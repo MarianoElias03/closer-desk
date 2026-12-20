@@ -14,6 +14,7 @@
   import PreCallPanel from '$lib/components/PreCallPanel.svelte';
   import IgThread from '$lib/components/IgThread.svelte';
   import SmsThread from '$lib/components/SmsThread.svelte';
+  import LeadPayments from '$lib/components/LeadPayments.svelte';
   import { listOrder, dropFromOrder } from '$lib/leadOrder.js';
 
   let { data } = $props();
@@ -242,6 +243,12 @@
             <a class="btn small ghost" href="/inbox?with={encodeURIComponent(data.ig.peer)}">Open in Inbox</a>
           </div>
           <IgThread peer={data.ig.peer} initial={data.ig} compact />
+        </section>
+      {/if}
+
+      {#if data.stripeOn}
+        <section class="panel igp">
+          {#key lead.id}<LeadPayments {lead} offer={data.offer} smsOn={!!data.phone?.sms} />{/key}
         </section>
       {/if}
 

@@ -4,6 +4,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import { toast } from '$lib/toast.svelte.js';
   import { relative } from '$lib/fmt.js';
+  import IgRules from '$lib/components/IgRules.svelte';
 
   let { data } = $props();
 
@@ -225,13 +226,15 @@
 <header class="top">
   <div>
     <h1>Automations</h1>
-    <p class="muted">Send an email automatically when something happens to a lead. Checked every minute. Leads who asked not to be emailed are always skipped.</p>
+    <p class="muted">Send an email or text automatically when something happens to a lead, and reply on Instagram for you. Checked every minute. Leads who asked not to be contacted that way are always skipped.</p>
   </div>
   <div class="acts">
     <button class="btn" onclick={checkNow} disabled={checking}><Icon name="refresh" size={16} />{checking ? 'Checking' : 'Check now'}</button>
     <button class="btn primary" onclick={startNew} disabled={!!editing && !editing.id}><Icon name="plus" size={16} />New automation</button>
   </div>
 </header>
+
+{#if data.ig}<IgRules ig={data.ig} offers={data.allOffers} offerId={data.offerId} />{/if}
 
 {#if !data.accounts.length}
   <div class="note panel">
@@ -404,10 +407,12 @@
     </section>
   {/if}
 
-  <section class="panel soon">
-    <Icon name="chat" size={18} />
-    <p><strong>SMS automations</strong> {smsReady ? 'are ready.' : 'are coming. They need a phone integration to send texts, so for now automations send email only.'}</p>
-  </section>
+  {#if !smsReady}
+    <section class="panel soon">
+      <Icon name="chat" size={18} />
+      <p><strong>SMS automations</strong> send from a phone system. Add Aircall, JustCall or Dialpad under <a href="/integrations">Integrations</a> to switch them on.</p>
+    </section>
+  {/if}
 
   {#each data.automations as a (a.id)}
     {#if editing?.id === a.id}

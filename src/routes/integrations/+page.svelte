@@ -17,8 +17,8 @@
   let busy = $state(false);
   let hookUrl = $state(null);
 
-  const ORDER = ['Calling and texts', 'Messaging', 'Email and calendar', 'Recordings', 'Forms'];
-  const ICON = { 'Calling and texts': 'phone', Messaging: 'chat', 'Email and calendar': 'mail', Recordings: 'record', Forms: 'list' };
+  const ORDER = ['Calling and texts', 'Messaging', 'Payments', 'Email and calendar', 'Recordings', 'Forms'];
+  const ICON = { 'Calling and texts': 'phone', Messaging: 'chat', Payments: 'dollar', 'Email and calendar': 'mail', Recordings: 'record', Forms: 'list' };
   const shown = $derived(
     plugins.filter((p) => (filter === 'all' || (filter === 'on' ? p.installed : p.category === filter)) && (!q.trim() || (p.name + ' ' + p.blurb).toLowerCase().includes(q.trim().toLowerCase())))
   );
@@ -29,13 +29,22 @@
     open = p;
     fields = Object.fromEntries(p.fields.map((f) => [f.key, '']));
     hookUrl = p.hookUrl;
+    rem = p.reminders ? { ...p.reminders } : null;
+  }
+  let rem = $state(null);
+  async function saveRem() {
+    const r = await fetch('/api/stripe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'reminders', reminders: rem }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return toast(j.message || 'Could not save', 'error');
+    rem = j.reminders;
+    toast('Reminders saved');
   }
   const close = () => (open = null);
 
   async function install(e) {
     e.preventDefault();
     const p = open;
-    if (phoneOn && phoneOn.key !== p.key && !(await ask(`${p.name} replaces ${phoneOn.name}. Calls and texts kept from ${phoneOn.name} are removed from Closer Desk.`, { title: `Switch to ${p.name}?`, yes: `Use ${p.name}`, no: 'Cancel', danger: false })))
+    if (p.kind === 'phone' && phoneOn && phoneOn.key !== p.key && !(await ask(`${p.name} replaces ${phoneOn.name}. Calls and texts kept from ${phoneOn.name} are removed from Closer Desk.`, { title: `Switch to ${p.name}?`, yes: `Use ${p.name}`, no: 'Cancel', danger: false })))
       return;
     busy = true;
     try {
@@ -110,7 +119,7 @@
           <div class="foot">
             {#if p.unavailable}
               <span class="faint small">{p.unavailable}</span>
-            {:else if p.kind === 'phone'}
+            {:else if p.kind === 'phone' || p.kind === 'stripe'}
               <button class="btn small" class:primary={!p.installed} onclick={() => openPanel(p)}>{#if p.installed}<Icon name="settings" size={14} />Manage{:else}<Icon name="plus" size={14} />Add{/if}</button>
             {:else}
               <a class="btn small" class:primary={!p.installed} href={p.href}>{#if p.installed}<Icon name="settings" size={14} />{:else}<Icon name="plus" size={14} />{/if}{p.action}</a>
@@ -151,7 +160,7 @@
         <p class="muted small">{open.help}</p>
         {#each open.fields as f (f.key)}
           <label class="field">{f.label}
-            <input type={f.secret ? 'password' : 'text'} autocomplete="off" bind:value={fields[f.key]} placeholder={open.installed ? (f.secret ? 'Saved. Paste a new one to replace it' : 'Saved. Paste to change it') : ''} required={!open.installed} />
+            <input type={f.secret ? 'password' : 'text'} autocomplete="off" bind:value={fields[f.key]} placeholder={open.installed ? (f.secret ? 'Saved. Paste a new one to replace it' : 'Saved. Type to change it') : f.optional ? 'AUD' : ''} required={!open.installed && !f.optional} />
           </label>
         {/each}
         <button class="btn primary" disabled={busy}>{busy ? 'Checking…' : open.installed ? 'Save and reconnect' : `Add ${open.name}`}</button>
@@ -159,6 +168,21 @@
     {:else}
       <p class="muted small">{open.help}</p>
       {#if !open.installed}<button class="btn primary" disabled={busy} onclick={install}>Add {open.name}</button>{/if}
+    {/if}
+    {#if open.key === 'stripe' && open.installed && rem}
+      <form class="fields rem" onsubmit={(e) => (e.preventDefault(), saveRem())}>
+        <strong>Payment reminders</strong>
+        <label class="check"><input type="checkbox" bind:checked={rem.on} />Chase unpaid links and invoices automatically</label>
+        <div class="remrow">
+          <label class="field">First after (days)<input type="number" min="1" max="60" bind:value={rem.after} /></label>
+          <label class="field">Then every (days)<input type="number" min="1" max="60" bind:value={rem.every} /></label>
+          <label class="field">At most<input type="number" min="1" max="10" bind:value={rem.max} /></label>
+        </div>
+        <label class="field">Send by
+          <select bind:value={rem.channel}><option value="email">Email (the offer's account)</option><option value="sms">Text (your phone system)</option></select>
+        </label>
+        <button class="btn small">Save reminders</button>
+      </form>
     {/if}
     {#if open.installed}
       <button class="btn danger small rm" disabled={busy} onclick={() => remove(open)}><Icon name="trash" size={14} />Remove {open.name}</button>
@@ -366,6 +390,17 @@
     background: var(--raised);
     color: var(--ink);
     font-size: 12.5px;
+  }
+  .rem {
+    padding: 12px;
+    border-radius: var(--r-ctl);
+    background: var(--raised);
+    border: 1px solid var(--line-2);
+  }
+  .remrow {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
   }
   .rm {
     justify-self: start;

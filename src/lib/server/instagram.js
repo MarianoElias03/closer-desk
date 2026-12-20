@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import { db, asUser, currentUser, ownOffers } from './db.js';
+import { db, asUser, currentUser, ownOffers, createLead, getSettings, getOffer } from './db.js';
+import { dayKey } from '../time.js';
 import { pushAll } from './push.js';
 
 /**
@@ -325,12 +326,20 @@ export function receive(payload) {
             continue;
           }
           // after answering Meta: who it is, then a notification
+          const first = db.prepare('SELECT count(*) n FROM ig_messages WHERE user_id = ? AND peer_id = ?').get(a.user_id, peer).n === 1;
           later.push(async () => {
             const name = await learnUsername(a.user_id, peer, msg.mid);
             await asUser(a.user_id, () =>
               pushAll({ title: name ? `@${name} on Instagram` : 'New Instagram message', body: text.slice(0, 140), url: `/inbox?with=${encodeURIComponent(peer)}`, tag: `ig-${peer}` })
             );
+            await asUser(a.user_id, () => onMessage({ peer, mid: String(msg.mid), text, first, username: name }));
           });
+        }
+        // comments on your posts (the "comments" webhook field): comment-to-DM automations
+        for (const ch of entry.changes || []) {
+          const v = ch.value || {};
+          if (ch.field !== 'comments' || !v.id || String(v.from?.id) === String(a.ig_id)) continue;
+          later.push(() => asUser(a.user_id, () => onComment({ id: String(v.id), text: String(v.text || ''), from: v.from || {}, media: v.media?.id ? String(v.media.id) : null })));
         }
       }
     }
@@ -447,4 +456,186 @@ export async function send(peer, text) {
   save(userId, { mid, peer: th.peer, fromMe: true, text: t, at });
   db.prepare('UPDATE ig_peers SET read_at = ? WHERE user_id = ? AND peer_id = ?').run(at, userId, th.peer);
   return { id: mid, fromMe: true, text: t, at };
+}
+
+/** A Graph API call with this account's Unified-login token (graph.facebook.com), for Meta ads and the like. */
+export async function metaApi(method, path, params = {}, body) {
+  const userId = uid();
+  const a = igAccount(userId);
+  if (!a || a.mode !== 'fb') throw new Error('Connect Instagram (Unified login) first');
+  return graph(method, path, params, await tokenFor(userId), body);
+}
+
+// ---------- automations ----------
+// Instagram only allows replies, so these react to what people do: a welcome for a first message,
+// set replies for keywords, a DM to people who comment a keyword on your posts, and one follow-up
+// while the 24-hour window is still open. Each can also add the person as a lead.
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS ig_rules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  keywords TEXT NOT NULL DEFAULT '',
+  reply TEXT NOT NULL DEFAULT '',
+  wait_minutes INTEGER NOT NULL DEFAULT 0,
+  lead_offer INTEGER,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ig_rule_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  rule_id INTEGER NOT NULL,
+  peer TEXT NOT NULL DEFAULT '',
+  ref TEXT NOT NULL,
+  status TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  at TEXT NOT NULL,
+  UNIQUE (rule_id, ref)
+);
+CREATE INDEX IF NOT EXISTS ig_rule_runs_peer ON ig_rule_runs(rule_id, peer, at);
+`);
+
+export const RULE_KINDS = [
+  { key: 'welcome', label: 'Welcome a first message', help: 'Someone DMs you for the first time' },
+  { key: 'keyword', label: 'Reply to keywords', help: 'A DM contains one of the words' },
+  { key: 'comment', label: 'DM people who comment', help: 'Someone comments one of the words on your posts (any comment if blank)' },
+  { key: 'followup', label: 'Follow up before the window closes', help: 'They messaged, you haven’t replied, and this long has passed (under 24 hours)' }
+];
+
+const shapeRule = (r) => ({
+  id: r.id,
+  kind: r.kind,
+  name: r.name,
+  keywords: r.keywords,
+  reply: r.reply,
+  waitMinutes: r.wait_minutes,
+  leadOffer: r.lead_offer,
+  enabled: !!r.enabled,
+  runs: db.prepare('SELECT peer, status, reason, at FROM ig_rule_runs WHERE rule_id = ? ORDER BY id DESC LIMIT 5').all(r.id),
+  sent: db.prepare("SELECT count(*) n FROM ig_rule_runs WHERE rule_id = ? AND status = 'sent'").get(r.id).n
+});
+export const listRules = () => db.prepare('SELECT * FROM ig_rules WHERE user_id = ? ORDER BY id').all(uid()).map(shapeRule);
+
+export async function saveRule(o) {
+  const userId = uid();
+  const kind = RULE_KINDS.some((k) => k.key === o.kind) ? o.kind : null;
+  if (!kind) throw new Error('Pick what starts it');
+  const reply = String(o.reply || '').trim().slice(0, 1000);
+  if (!reply) throw new Error('Write the reply');
+  const keywords = String(o.keywords || '').split(',').map((k) => k.trim()).filter(Boolean).join(', ').slice(0, 300);
+  if (kind === 'keyword' && !keywords) throw new Error('Add at least one keyword');
+  const wait = kind === 'followup' ? Math.min(23 * 60, Math.max(15, Math.round(Number(o.waitMinutes) || 0))) : 0;
+  const leadOffer = o.leadOffer == null || o.leadOffer === '' ? null : Number(o.leadOffer);
+  if (leadOffer != null && !getOffer(leadOffer)) throw new Error('That offer is gone');
+  const f = [kind, String(o.name || '').trim().slice(0, 80), keywords, reply, wait, leadOffer, o.enabled === false ? 0 : 1];
+  let id = Number(o.id) || null;
+  if (id && db.prepare('SELECT 1 FROM ig_rules WHERE id = ? AND user_id = ?').get(id, userId))
+    db.prepare('UPDATE ig_rules SET kind = ?, name = ?, keywords = ?, reply = ?, wait_minutes = ?, lead_offer = ?, enabled = ? WHERE id = ?').run(...f, id);
+  else id = Number(db.prepare('INSERT INTO ig_rules(kind, name, keywords, reply, wait_minutes, lead_offer, enabled, user_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)').run(...f, userId, new Date().toISOString()).lastInsertRowid);
+  // comment rules need comment notifications from Meta for this account
+  if (kind === 'comment') {
+    const a = igAccount(userId);
+    if (a) await graph('POST', `${self(await tokenFor(userId))}/subscribed_apps`, { subscribed_fields: 'messages,comments' }, await tokenFor(userId)).catch((e) => console.error('[instagram] subscribe comments', e.message));
+  }
+  return shapeRule(db.prepare('SELECT * FROM ig_rules WHERE id = ?').get(id));
+}
+export const deleteRule = (id) => db.prepare('DELETE FROM ig_rules WHERE id = ? AND user_id = ?').run(Number(id), uid()).changes;
+
+const rulesOf = (userId, kind) => db.prepare('SELECT * FROM ig_rules WHERE user_id = ? AND kind = ? AND enabled = 1 ORDER BY id').all(userId, kind);
+const words = (r) => r.keywords.split(',').map((k) => k.trim().toLowerCase()).filter(Boolean);
+const matches = (r, text) => {
+  const w = words(r);
+  const t = String(text || '').toLowerCase();
+  return !w.length || w.some((k) => new RegExp(`(^|[^\\p{L}\\p{N}])${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'u').test(t));
+};
+const fill = (r, username) => r.reply.replace(/\{username\}/g, username ? `@${username}` : 'there').replace(/\{firstName\}/g, username || 'there');
+function logRun(r, peer, ref, status, reason = '') {
+  return db.prepare('INSERT OR IGNORE INTO ig_rule_runs(user_id, rule_id, peer, ref, status, reason, at) VALUES(?, ?, ?, ?, ?, ?, ?)').run(r.user_id, r.id, peer, ref, status, reason, new Date().toISOString()).changes > 0;
+}
+
+/** The person as a lead on the rule's offer (by @handle), if they aren't one yet. */
+function addLead(r, username) {
+  if (!r.lead_offer || !username) return;
+  const h = `@${username}`;
+  if (db.prepare('SELECT 1 FROM leads WHERE offer_id = ? AND lower(contact) = ?').get(r.lead_offer, h.toLowerCase())) return;
+  try {
+    createLead(r.lead_offer, h, dayKey(Date.now(), getSettings().timezone));
+  } catch (e) {
+    console.error('[instagram] add lead', e.message);
+  }
+}
+
+async function onMessage({ peer, mid, text, first, username }) {
+  const userId = uid();
+  // one automatic reply per message: a matching keyword first, else the welcome
+  const kw = rulesOf(userId, 'keyword').find((r) => matches(r, text));
+  const r = kw || (first ? rulesOf(userId, 'welcome')[0] : null);
+  // whoever messages becomes a lead where a rule says so (the welcome's offer for anyone new)
+  if (r) addLead(r, username);
+  if (first) for (const w of rulesOf(userId, 'welcome')) addLead(w, username);
+  if (!r) return;
+  // a keyword reply at most once a day per person; the welcome once ever
+  const since = new Date(Date.now() - (r.kind === 'welcome' ? 3650 : 1) * 864e5).toISOString();
+  if (db.prepare("SELECT 1 FROM ig_rule_runs WHERE rule_id = ? AND peer = ? AND status = 'sent' AND at > ?").get(r.id, peer, since)) return;
+  if (!logRun(r, peer, mid, 'sending')) return;
+  try {
+    await send(peer, fill(r, username));
+    db.prepare("UPDATE ig_rule_runs SET status = 'sent' WHERE rule_id = ? AND ref = ?").run(r.id, mid);
+  } catch (e) {
+    db.prepare("UPDATE ig_rule_runs SET status = 'failed', reason = ? WHERE rule_id = ? AND ref = ?").run(String(e.message).slice(0, 300), r.id, mid);
+  }
+}
+
+async function onComment({ id, text, from }) {
+  const userId = uid();
+  const r = rulesOf(userId, 'comment').find((x) => matches(x, text));
+  if (!r || !logRun(r, String(from.id || ''), `comment:${id}`, 'sending')) return;
+  addLead(r, from.username);
+  try {
+    // a "private reply": a DM to whoever left the comment
+    const auth = await tokenFor(userId);
+    const out = await graph('POST', `${self(auth)}/messages`, {}, auth, { recipient: { comment_id: id }, message: { text: fill(r, from.username) } });
+    const peer = String(out.recipient_id || from.id || '');
+    if (peer) {
+      save(userId, { mid: out.message_id || `cmt-${id}`, peer, fromMe: true, text: fill(r, from.username), at: new Date().toISOString() });
+      if (from.username) db.prepare("UPDATE ig_peers SET username = ? WHERE user_id = ? AND peer_id = ? AND username = ''").run(from.username, userId, peer);
+    }
+    db.prepare("UPDATE ig_rule_runs SET status = 'sent', peer = ? WHERE rule_id = ? AND ref = ?").run(peer, r.id, `comment:${id}`);
+  } catch (e) {
+    db.prepare("UPDATE ig_rule_runs SET status = 'failed', reason = ? WHERE rule_id = ? AND ref = ?").run(String(e.message).slice(0, 300), r.id, `comment:${id}`);
+  }
+}
+
+/** Follow-ups that are due: their last message is unanswered, the wait has passed, and the 24 hours haven't. */
+export async function followupTick() {
+  for (const r of db.prepare("SELECT r.* FROM ig_rules r JOIN users u ON u.id = r.user_id WHERE r.kind = 'followup' AND r.enabled = 1 AND u.disabled = 0").all()) {
+    await asUser(r.user_id, async () => {
+      if (!igAccount(r.user_id)) return;
+      const now = Date.now();
+      const rows = db
+        .prepare(
+          `SELECT m.peer_id, m.mid, m.at, p.username FROM ig_messages m JOIN ig_peers p ON p.user_id = m.user_id AND p.peer_id = m.peer_id
+           WHERE m.user_id = ? AND m.from_me = 0 AND m.at <= ? AND m.at > ?
+             AND m.at = (SELECT max(at) FROM ig_messages x WHERE x.user_id = m.user_id AND x.peer_id = m.peer_id)`
+        )
+        .all(r.user_id, new Date(now - r.wait_minutes * 60e3).toISOString(), new Date(now - WINDOW_MS + 10 * 60e3).toISOString());
+      for (const m of rows) {
+        if (!logRun(r, m.peer_id, `fu:${m.mid}`, 'sending')) continue;
+        try {
+          await send(m.peer_id, fill(r, m.username));
+          db.prepare("UPDATE ig_rule_runs SET status = 'sent' WHERE rule_id = ? AND ref = ?").run(r.id, `fu:${m.mid}`);
+        } catch (e) {
+          db.prepare("UPDATE ig_rule_runs SET status = 'failed', reason = ? WHERE rule_id = ? AND ref = ?").run(String(e.message).slice(0, 300), r.id, `fu:${m.mid}`);
+        }
+      }
+    });
+  }
+}
+let fuTimer = null;
+export function startIgAutomations() {
+  if (fuTimer || process.env.NO_AUTOMATIONS) return;
+  fuTimer = setInterval(() => followupTick().catch((e) => console.error('[instagram] follow-ups', e.message)), 5 * 60e3);
 }

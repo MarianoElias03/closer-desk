@@ -18,6 +18,9 @@ Built with an AI coding agent, then deployed to my homelab in a container of its
 - **Instagram DMs in an Inbox.** Connect a business or creator Instagram account and its DMs arrive live (with a notification). Reply from the Inbox, or from a lead's page when the lead's contact is their @handle. Instagram only allows replies within 24 hours of the person's last message; nobody can be messaged first.
 - **Integrations page.** A marketplace of plugins each account switches on for itself: phone systems (Aircall, JustCall, Dialpad, Zoom Phone), Instagram, Google, Zoom meetings, Fathom and Tally.
 - **Calls and texts through your phone system.** Call buttons open your phone system's dialer inside Closer Desk. Each call lands on the lead with that number, with its length and recording (transcribed and scored like an upload). A dial-pad outcome logged straight after joins that entry. Texts from your business number go both ways in the Inbox and on the lead's history; "STOP" switches the lead's texts off, and SMS automations send through it.
+- **Meta ads report.** Reporting > Ads reads the ad account shared with the Instagram connection: spend, reach, clicks and results per campaign, against the offer's booked calls, shows, closes and cash (cost per booked call, cost per close, return on ad spend).
+- **Instagram automations.** A welcome for first DMs, keyword replies, a DM to people who comment a keyword on your posts, and one follow-up before the 24-hour window closes; each can add the person as a lead.
+- **Stripe.** Payment links (sent by text or email) and invoices (Stripe emails them) from a lead. Payments land on the lead, the cash on their close becomes the total actually paid (refunds come off), and unpaid ones can be chased by email or text, by hand or on a schedule.
 - **Dictation in note boxes.** The mic button on any note box types what you say (Chrome, Edge and Safari).
 - **Pre-call box and prospect score.** Each offer can have its own pre-call checklist, sums and questions, plus a PDF and email to send before the call. Either can be switched off per offer.
 
@@ -147,6 +150,10 @@ Each account adds its own under Integrations by pasting its API keys. Webhooks c
 
 Only one phone system is on at a time. Check with your provider that two-way texting works on your country's numbers.
 
+## Stripe
+
+Each account adds its own under Integrations with a secret key or (safer) a restricted key with write access to Customers, Invoices, Payment Links, Prices, Products and Webhook Endpoints, and read access to Checkout Sessions and Charges. Connecting registers a webhook on that Stripe account (`/api/hooks/stripe?k=…`, signed with its own secret). Payments made through links created in Stripe itself are matched to a lead by email or phone.
+
 ## Instagram DMs
 
 One Meta app serves the whole site; each person connects their own Instagram business or creator account from the Inbox (no Facebook Page needed). New Meta apps use **API setup with Unified login**:
@@ -155,9 +162,9 @@ One Meta app serves the whole site; each person connects their own Instagram bus
 2. App settings > Basic: App domains `chiaro-studios.com`, privacy URL `/privacy`, terms `/terms`, data deletion URL `/delete-account`, a category and an icon.
 3. Instagram > API setup with Unified login: **Create new configuration** (the default one is fine) and copy its **configuration ID**. Register the redirect URL `https://<your site>/api/instagram/callback`.
 4. In the server's env file (`/etc/closer-desk.env`): `META_APP_ID` and `META_APP_SECRET` (App settings > Basic), `IG_CONFIG_ID` (the configuration ID), and `IG_WEBHOOK_TOKEN` (any random string). Restart.
-5. Configure webhooks on the same tab: callback `https://<your site>/api/instagram/webhook`, the same verify token, then subscribe to `messages`.
+5. Configure webhooks on the same tab: callback `https://<your site>/api/instagram/webhook`, the same verify token, then subscribe to `messages` (and `comments`, for comment-to-DM automations).
 6. App roles: add your Instagram account as a tester and accept the invite in Instagram. Switch the app to Live.
-7. Open Inbox, Connect Instagram, and pick your Instagram account.
+7. Open Inbox, Connect Instagram, and pick your Instagram account (and an ad account, for Reporting > Ads).
 
 Older apps that still have **API setup with Instagram login** can use `IG_APP_ID` and `IG_APP_SECRET` from that page instead of `IG_CONFIG_ID`. Instagram only allows replies within 24 hours of the person's last message. Other people's accounts need App Review (Advanced Access) and business verification.
 

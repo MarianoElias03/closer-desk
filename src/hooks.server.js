@@ -1,6 +1,8 @@
 import { redirect, json, error } from '@sveltejs/kit';
 import { startScheduler } from '$lib/server/sync.js';
 import { startAutomations } from '$lib/server/automations.js';
+import { startIgAutomations } from '$lib/server/instagram.js';
+import { startStripeReminders } from '$lib/server/stripe.js';
 import { startTranscripts } from '$lib/server/transcribe.js';
 import { startForms } from '$lib/server/forms.js';
 import { resolveOffer, asUser } from '$lib/server/db.js';
@@ -9,6 +11,8 @@ import { allowed } from '$lib/server/guard.js';
 import { logError } from '$lib/server/admin.js';
 startScheduler();
 startAutomations();
+startIgAutomations();
+startStripeReminders();
 startTranscripts();
 startForms();
 
@@ -25,6 +29,8 @@ const OPEN = [
   /^\/api\/instagram\/webhook$/,
   // calls and texts from phone systems (Aircall, JustCall, Dialpad); ?k= is the install's secret token
   /^\/api\/hooks\/phone$/,
+  // Stripe payments (?k= per account, signed with the endpoint secret)
+  /^\/api\/hooks\/stripe$/,
   /^\/mcp\/?$/,
   /^\/api\/mail-images\/[a-f0-9]{24}$/
 ];
