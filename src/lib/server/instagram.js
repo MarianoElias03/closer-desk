@@ -3,12 +3,16 @@ import { db, asUser, currentUser, ownOffers } from './db.js';
 import { pushAll } from './push.js';
 
 /**
- * Instagram DMs, through Meta's "Instagram API with Instagram Login" (a business or creator account,
- * no Facebook Page needed). One Meta app for the whole site, set in the server's environment:
- *   IG_APP_ID, IG_APP_SECRET   Instagram app ID and secret (App Dashboard > Instagram > API setup with Instagram login)
+ * Instagram DMs for a business or creator account (no Facebook Page needed). One Meta app for the whole
+ * site, set in the server's environment. Meta has two ways in, and new apps only get the first:
+ * - "API setup with Unified login" (Facebook Login for Business with a configuration):
+ *     META_APP_ID, META_APP_SECRET   App settings > Basic
+ *     IG_CONFIG_ID                   the Facebook Login for Business configuration made on the Instagram page
+ * - "API setup with Instagram login" (older apps):
+ *     IG_APP_ID, IG_APP_SECRET       Instagram app ID and secret from that page
+ * Both:
  *   IG_WEBHOOK_TOKEN           any long random string; the same one goes in the dashboard's webhook "Verify token"
- *   META_APP_SECRET            (optional) the App Secret from App settings > Basic, if it differs from IG_APP_SECRET;
- *                              Meta signs webhook deliveries with it
+ *   META_APP_SECRET            Meta signs webhook deliveries with the App Secret (App settings > Basic)
  *   IG_HUMAN_AGENT=1           (optional) only once Meta has approved the Human Agent feature: replies up to 7 days
  * Each user connects their own Instagram account (Settings or Inbox > Connect Instagram). Messages arrive
  * through the webhook at /api/instagram/webhook and are kept here, so the Inbox opens instantly and works
@@ -22,6 +26,10 @@ const GRAPH = (process.env.IG_GRAPH_BASE || 'https://graph.instagram.com').repla
 const OAUTH = (process.env.IG_OAUTH_BASE || 'https://api.instagram.com').replace(/\/$/, '');
 const AUTHORIZE = process.env.IG_AUTHORIZE_URL || 'https://www.instagram.com/oauth/authorize';
 const SCOPES = 'instagram_business_basic,instagram_business_manage_messages';
+// Unified login: Facebook's dialog and Graph API
+const FB_GRAPH = (process.env.IG_FB_GRAPH_BASE || 'https://graph.facebook.com').replace(/\/$/, '');
+const FB_DIALOG = process.env.IG_FB_DIALOG_URL || `https://www.facebook.com/dialog/oauth`;
+const unified = () => !!(process.env.IG_CONFIG_ID && process.env.META_APP_ID && process.env.META_APP_SECRET);
 const DAY = 864e5;
 export const WINDOW_MS = DAY;
 export const AGENT_MS = 7 * DAY;
@@ -57,7 +65,10 @@ CREATE TABLE IF NOT EXISTS ig_peers (
 );
 `);
 
-export const igConfigured = () => !!(process.env.IG_APP_ID && process.env.IG_APP_SECRET);
+// which way the account was connected: 'ig' (Instagram login) or 'fb' (Unified login)
+if (!db.prepare("SELECT 1 FROM pragma_table_info('ig_accounts') WHERE name = 'mode'").get()) db.exec("ALTER TABLE ig_accounts ADD COLUMN mode TEXT NOT NULL DEFAULT 'ig'");
+
+export const igConfigured = () => unified() || !!(process.env.IG_APP_ID && process.env.IG_APP_SECRET);
 const uid = () => {
   const u = currentUser();
   if (u == null) throw new Error('Not signed in');
@@ -74,6 +85,18 @@ export function igStatus() {
 // ---------- connecting ----------
 
 export function authorizeUrl(redirectUri, state) {
+  if (unified()) {
+    const q = new URLSearchParams({
+      client_id: process.env.META_APP_ID,
+      config_id: process.env.IG_CONFIG_ID,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      // a system-user-token configuration needs this
+      override_default_response_type: 'true',
+      state
+    });
+    return `${FB_DIALOG}?${q}`;
+  }
   const q = new URLSearchParams({ client_id: process.env.IG_APP_ID, redirect_uri: redirectUri, response_type: 'code', scope: SCOPES, state, enable_fb_login: 'false' });
   return `${AUTHORIZE}?${q}`;
 }
@@ -88,8 +111,39 @@ async function readJson(r, what) {
   return j;
 }
 
+function saveAccount({ igId, username, token, exp, mode }) {
+  const now = new Date().toISOString();
+  const userId = uid();
+  // one Instagram account belongs to one Closer Desk account at a time
+  db.prepare('DELETE FROM ig_accounts WHERE ig_id = ? AND user_id != ?').run(igId, userId);
+  db.prepare(
+    `INSERT INTO ig_accounts(user_id, ig_id, username, token, token_exp, refreshed_at, connected_at, mode) VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET ig_id = excluded.ig_id, username = excluded.username, token = excluded.token,
+       token_exp = excluded.token_exp, refreshed_at = excluded.refreshed_at, connected_at = excluded.connected_at, mode = excluded.mode`
+  ).run(userId, igId, username || '', token, exp, now, now, mode);
+  // bring in recent conversations in the background
+  importRecent(userId).catch((e) => console.error('[instagram] import', e.message));
+  return { username: username || '' };
+}
+
+/** Unified login: code -> business system-user token (doesn't expire) -> the Instagram account it was given. */
+async function finishUnified(code, redirectUri) {
+  const q = new URLSearchParams({ client_id: process.env.META_APP_ID, client_secret: process.env.META_APP_SECRET, redirect_uri: redirectUri, code: String(code) });
+  const t = await readJson(await fetch(`${FB_GRAPH}/${VERSION}/oauth/access_token?${q}`, { signal: AbortSignal.timeout(20000) }), 'sign-in');
+  if (!t.access_token) throw new Error('Instagram sign-in: no token came back');
+  const auth = { token: t.access_token, mode: 'fb', igId: null };
+  const accts = await graph('GET', '/me/assigned_instagram_accounts', { fields: 'id,username' }, auth);
+  const m = accts.data?.[0];
+  if (!m?.id) throw new Error('Instagram: no Instagram account was shared. Connect again and pick your Instagram business account.');
+  auth.igId = String(m.id);
+  // messages for this account come to our webhook (also switchable in the App Dashboard)
+  await graph('POST', `/${auth.igId}/subscribed_apps`, { subscribed_fields: 'messages' }, auth).catch((e) => console.error('[instagram] subscribe', e.message));
+  return saveAccount({ igId: auth.igId, username: m.username, token: t.access_token, exp: t.expires_in ? new Date(Date.now() + t.expires_in * 1000).toISOString() : null, mode: 'fb' });
+}
+
 /** The redirect back from Instagram: code -> short-lived token -> long-lived token -> account -> webhooks on. */
 export async function finishConnect(code, redirectUri) {
+  if (unified()) return finishUnified(code, redirectUri);
   const body = new URLSearchParams({
     client_id: process.env.IG_APP_ID,
     client_secret: process.env.IG_APP_SECRET,
@@ -106,26 +160,15 @@ export async function finishConnect(code, redirectUri) {
   const q = new URLSearchParams({ grant_type: 'ig_exchange_token', client_secret: process.env.IG_APP_SECRET, access_token: s.access_token });
   const long = await readJson(await fetch(`${GRAPH}/access_token?${q}`), 'sign-in');
   const token = long.access_token;
-  const me = await graph('GET', '/me', { fields: 'user_id,username' }, token);
+  const auth = { token, mode: 'ig' };
+  const me = await graph('GET', '/me', { fields: 'user_id,username' }, auth);
   const m = me.data?.[0] || me;
   if (!m.user_id) throw new Error('Instagram: could not read your account');
 
   // messages for this account come to our webhook
-  await graph('POST', '/me/subscribed_apps', { subscribed_fields: 'messages' }, token);
-
-  const now = new Date().toISOString();
+  await graph('POST', '/me/subscribed_apps', { subscribed_fields: 'messages' }, auth);
   const exp = new Date(Date.now() + (long.expires_in || 60 * 86400) * 1000).toISOString();
-  const userId = uid();
-  // one Instagram account belongs to one Closer Desk account at a time
-  db.prepare('DELETE FROM ig_accounts WHERE ig_id = ? AND user_id != ?').run(String(m.user_id), userId);
-  db.prepare(
-    `INSERT INTO ig_accounts(user_id, ig_id, username, token, token_exp, refreshed_at, connected_at) VALUES(?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(user_id) DO UPDATE SET ig_id = excluded.ig_id, username = excluded.username, token = excluded.token,
-       token_exp = excluded.token_exp, refreshed_at = excluded.refreshed_at, connected_at = excluded.connected_at`
-  ).run(userId, String(m.user_id), m.username || '', token, exp, now, now);
-  // bring in recent conversations in the background
-  importRecent(userId).catch((e) => console.error('[instagram] import', e.message));
-  return { username: m.username || '' };
+  return saveAccount({ igId: String(m.user_id), username: m.username, token, exp, mode: 'ig' });
 }
 
 /** Disconnect: the token and every stored message go. */
@@ -139,9 +182,12 @@ export function disconnect(userId = uid()) {
 
 // ---------- talking to Instagram ----------
 
-async function graph(method, path, params = {}, token, body) {
-  const q = new URLSearchParams({ ...params, access_token: token });
-  const r = await fetch(`${GRAPH}/${VERSION}${path}?${q}`, {
+// auth: { token, mode: 'ig' | 'fb', igId }. Unified login talks to graph.facebook.com and names the
+// Instagram account in the path where Instagram login says /me.
+const self = (auth) => (auth.mode === 'fb' ? `/${auth.igId}` : '/me');
+async function graph(method, path, params = {}, auth, body) {
+  const q = new URLSearchParams({ ...params, access_token: auth.token });
+  const r = await fetch(`${auth.mode === 'fb' ? FB_GRAPH : GRAPH}/${VERSION}${path}?${q}`, {
     method,
     headers: body ? { 'content-type': 'application/json' } : {},
     body: body ? JSON.stringify(body) : undefined,
@@ -150,10 +196,12 @@ async function graph(method, path, params = {}, token, body) {
   return readJson(r, method === 'POST' ? 'send' : 'read');
 }
 
-/** A usable token for a user's account, refreshed when it's been a while (long-lived tokens last 60 days). */
+/** How to call Instagram for a user's account. Instagram-login tokens last 60 days, so they're refreshed after a week. */
 async function tokenFor(userId) {
   const a = igAccount(userId);
   if (!a) throw new Error('Connect Instagram first');
+  if (a.mode === 'fb') return { token: a.token, mode: 'fb', igId: a.ig_id };
+  const ig = (token) => ({ token, mode: 'ig', igId: a.ig_id });
   const age = Date.now() - Date.parse(a.refreshed_at || a.connected_at);
   if (age > 7 * DAY) {
     try {
@@ -162,13 +210,13 @@ async function tokenFor(userId) {
       if (j.access_token) {
         const exp = new Date(Date.now() + (j.expires_in || 60 * 86400) * 1000).toISOString();
         db.prepare('UPDATE ig_accounts SET token = ?, token_exp = ?, refreshed_at = ? WHERE user_id = ?').run(j.access_token, exp, new Date().toISOString(), userId);
-        return j.access_token;
+        return ig(j.access_token);
       }
     } catch (e) {
       console.error('[instagram] refresh', e.message);
     }
   }
-  return a.token;
+  return ig(a.token);
 }
 
 const unixIso = (t) => {
@@ -218,7 +266,7 @@ export async function importRecent(userId = uid()) {
   const a = igAccount(userId);
   if (!a) throw new Error('Connect Instagram first');
   const token = await tokenFor(userId);
-  const convs = await graph('GET', '/me/conversations', { platform: 'instagram', fields: 'id,updated_time', limit: '10' }, token);
+  const convs = await graph('GET', `${self(token)}/conversations`, { platform: 'instagram', fields: 'id,updated_time', limit: '10' }, token);
   let added = 0;
   for (const c of (convs.data || []).slice(0, 10)) {
     const conv = await graph('GET', `/${encodeURIComponent(c.id)}`, { fields: 'messages.limit(10){id,created_time,from,to,message}' }, token);
@@ -391,7 +439,8 @@ export async function send(peer, text) {
   if (!th.window.open) throw new Error(`Instagram only lets you reply within ${humanAgent() ? '7 days' : '24 hours'} of their last message. They need to message you again first.`);
   const body = { recipient: { id: th.peer }, message: { text: t } };
   if (th.window.agent) Object.assign(body, { messaging_type: 'MESSAGE_TAG', tag: 'HUMAN_AGENT' });
-  const r = await graph('POST', '/me/messages', {}, await tokenFor(userId), body);
+  const auth = await tokenFor(userId);
+  const r = await graph('POST', `${self(auth)}/messages`, {}, auth, body);
   const mid = r.message_id || `local-${crypto.randomUUID()}`;
   const at = new Date().toISOString();
   // the webhook echoes it back too; the shared message id keeps it to one copy

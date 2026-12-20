@@ -124,9 +124,9 @@ Production build: `npm run build`, then `node build`. Set `PORT`, `HOST` and `DA
 | `CLOSER_MCP_TOKEN` | The server's own key for the MCP endpoint, for the first account (at least 24 characters). Personal access keys work without it |
 | `FIREBASE_SERVICE_ACCOUNT` | Notifications on the Android app: the Firebase project's service account key (a path to the .json, or the JSON). Everything that notifies a browser also goes to signed-in phones |
 | `FIREBASE_ANDROID_CONFIG` | The app's `google-services.json` from Firebase (a path, or the JSON). The app fetches what it needs from the server, so it isn't built into the app |
-| `IG_APP_ID`, `IG_APP_SECRET` | Instagram DMs: the Instagram app ID and secret from your Meta app (see "Instagram DMs" below). Without them the Inbox is hidden |
+| `META_APP_ID`, `META_APP_SECRET`, `IG_CONFIG_ID` | Instagram DMs with Unified login (new Meta apps): the app's ID and secret, and the Facebook Login for Business configuration ID (see "Instagram DMs" below) |
+| `IG_APP_ID`, `IG_APP_SECRET` | Instagram DMs for older apps with Instagram login, instead of `IG_CONFIG_ID` |
 | `IG_WEBHOOK_TOKEN` | Any long random string; the same one goes in the Meta app's webhook "Verify token" |
-| `META_APP_SECRET` | Only if webhook deliveries fail their signature check: the App Secret from App settings > Basic (it can differ from the Instagram app secret) |
 | `IG_HUMAN_AGENT` | `1` only once Meta has approved the Human Agent feature: replies allowed up to 7 days instead of 24 hours |
 | `LEGAL_UPDATED` | The "last updated" date on the terms and privacy pages |
 
@@ -149,17 +149,17 @@ Only one phone system is on at a time. Check with your provider that two-way tex
 
 ## Instagram DMs
 
-Uses Meta's "Instagram API with Instagram Login" (no Facebook Page needed). One Meta app serves the whole site; each person connects their own account from the Inbox.
+One Meta app serves the whole site; each person connects their own Instagram business or creator account from the Inbox (no Facebook Page needed). New Meta apps use **API setup with Unified login**:
 
-1. At developers.facebook.com, create an app of type **Business** and add the **Instagram** product, then pick "API setup with Instagram login".
-2. Copy the Instagram app ID and secret into `IG_APP_ID` and `IG_APP_SECRET`, pick a random `IG_WEBHOOK_TOKEN`, and restart.
-3. Under "Set up Instagram business login", add the redirect URL `https://<your site>/api/instagram/callback`.
-4. Under webhooks, set the callback URL `https://<your site>/api/instagram/webhook` with the same verify token, then subscribe to the `messages` field.
-5. Under App roles, add your Instagram account as an Instagram tester and accept the invite in Instagram (Settings, Apps and websites, Tester invites).
-6. Set the privacy policy URL to `https://<your site>/privacy` and the data deletion URL to `https://<your site>/delete-account`, then switch the app to **Live**.
-7. Open Inbox, Connect Instagram. Recent conversations come in, and new messages arrive by themselves.
+1. At developers.facebook.com, create a **Business** app with the use case "Manage messaging & content on Instagram".
+2. App settings > Basic: App domains `chiaro-studios.com`, privacy URL `/privacy`, terms `/terms`, data deletion URL `/delete-account`, a category and an icon.
+3. Instagram > API setup with Unified login: **Create new configuration** (the default one is fine) and copy its **configuration ID**. Register the redirect URL `https://<your site>/api/instagram/callback`.
+4. In the server's env file (`/etc/closer-desk.env`): `META_APP_ID` and `META_APP_SECRET` (App settings > Basic), `IG_CONFIG_ID` (the configuration ID), and `IG_WEBHOOK_TOKEN` (any random string). Restart.
+5. Configure webhooks on the same tab: callback `https://<your site>/api/instagram/webhook`, the same verify token, then subscribe to `messages`.
+6. App roles: add your Instagram account as a tester and accept the invite in Instagram. Switch the app to Live.
+7. Open Inbox, Connect Instagram, and pick your Instagram account.
 
-That covers accounts you own or have added as testers. For other people's accounts, Meta needs App Review for `instagram_business_manage_messages` (Advanced Access) and business verification.
+Older apps that still have **API setup with Instagram login** can use `IG_APP_ID` and `IG_APP_SECRET` from that page instead of `IG_CONFIG_ID`. Instagram only allows replies within 24 hours of the person's last message. Other people's accounts need App Review (Advanced Access) and business verification.
 
 ## Sign-in
 
