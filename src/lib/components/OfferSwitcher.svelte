@@ -29,7 +29,7 @@
         busy = false;
         if (!r.ok) return toast('Could not switch offer', 'error');
       }
-      await goto('/', { invalidateAll: true });
+      await goto('/dashboard', { invalidateAll: true });
       return toast(`Now on ${o.name}`);
     }
     if (o.id === offer.id) return;
