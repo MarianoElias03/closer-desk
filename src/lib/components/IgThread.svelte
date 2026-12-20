@@ -12,6 +12,17 @@
   let busy = $state(false);
   let list = $state();
   let lastPeer = null;
+  // photos, videos and links come live from Instagram when the chat opens (they aren't stored)
+  let live = $state({});
+  let liveFor = null;
+  async function loadMedia() {
+    if (!t?.messages.some((m) => m.kinds?.length)) return;
+    const key = `${peer}|${t.messages.filter((m) => m.kinds?.length).length}`;
+    if (liveFor === key) return;
+    liveFor = key;
+    const r = await fetch(`/api/instagram/media?peer=${encodeURIComponent(peer)}`).catch(() => null);
+    if (r?.ok) live = (await r.json()).media || {};
+  }
 
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const stamp = (iso) => {
@@ -33,6 +44,7 @@
     const j = await r.json();
     const grew = !t || j.messages.length !== t.messages.length;
     t = j;
+    loadMedia();
     if (grew) {
       await tick();
       if (list) list.scrollTop = list.scrollHeight;
@@ -45,12 +57,15 @@
       lastPeer = peer;
       if (!initial || initial.peer !== peer) t = null;
       draft = '';
+      live = {};
+      liveFor = null;
       load(!compact);
     }
   });
 
   onMount(() => {
     if (list) list.scrollTop = list.scrollHeight;
+    loadMedia();
     // new messages come in through the webhook; check every 10 seconds while this is on screen
     const i = setInterval(() => document.visibilityState === 'visible' && load(!compact), 10000);
     return () => clearInterval(i);
@@ -89,8 +104,12 @@
         {#if i === 0 || Date.parse(m.at) - Date.parse(t.messages[i - 1].at) > 36e5}
           <li class="when">{stamp(m.at)}</li>
         {/if}
-        <li class="m" class:me={m.fromMe} class:media={m.media?.length && !m.text} title={stamp(m.at)}>
-          {#each m.media || [] as a}
+        {@const media = live[m.id]?.length ? live[m.id] : null}
+        <li class="m" class:me={m.fromMe} class:media={media && !m.text} title={stamp(m.at)}>
+          {#if !media && m.kinds?.length}
+            <span class="att pending"><Icon name={m.kinds[0].type === 'video' || m.kinds[0].type === 'audio' ? 'record' : 'external'} size={14} />{m.kinds.map((k) => k.label).join(', ')}{live[m.id] ? ' (open it in Instagram)' : ''}</span>
+          {/if}
+          {#each media || [] as a}
             {#if a.type === 'image' || a.type === 'animated_image' || a.type === 'sticker'}
               <a class="att img" href={a.url} target="_blank" rel="noopener"><img src={a.preview || a.url} alt={a.label} loading="lazy" referrerpolicy="no-referrer" /></a>
             {:else if a.type === 'video'}
@@ -187,6 +206,17 @@
     max-height: 320px;
     border-radius: 12px;
     object-fit: cover;
+  }
+  .att.pending {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    font-size: 14px;
+    color: var(--ink-3);
+    font-style: italic;
+  }
+  .m.me .att.pending {
+    color: rgb(255 255 255 / 0.85);
   }
   .att.vid {
     width: min(280px, 100%);

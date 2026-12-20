@@ -14,7 +14,8 @@
     </a>
     <nav aria-label="Site">
       <a href="/#features" class="hide-s">Features</a>
-      <a href="/docs" class:on={on('/docs')}>Docs</a>
+      <a href="/docs" class="hide-s" class:on={on('/docs')}>Docs</a>
+      <a href="/changelog" class:on={on('/changelog')}>Changelog</a>
       {#if signedIn}
         <a class="btn primary small" href="/dashboard">Dashboard</a>
       {:else}
@@ -77,6 +78,7 @@
     font-weight: 800;
     font-size: 18px;
     letter-spacing: -0.01em;
+    white-space: nowrap;
   }
   nav {
     display: flex;

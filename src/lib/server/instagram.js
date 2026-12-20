@@ -94,8 +94,17 @@ if (!db.prepare("SELECT 1 FROM pragma_table_info('ig_accounts') WHERE name = 'of
     `);
   })();
 }
-// what was attached to a message (photos, videos, shared posts...): [{ type, url, preview, title }]
+// what kinds of things were attached to a message (["image", "share"]): only the kinds, never the
+// photo, video or its link. Those load live from Instagram when the chat is opened (liveMedia).
 if (!db.prepare("SELECT 1 FROM pragma_table_info('ig_messages') WHERE name = 'media'").get()) db.exec("ALTER TABLE ig_messages ADD COLUMN media TEXT NOT NULL DEFAULT '[]'");
+// links kept by the first version: keep only the kinds
+for (const r of db.prepare("SELECT rowid, media FROM ig_messages WHERE media LIKE '%\"url\"%'").all()) {
+  let kinds = [];
+  try {
+    kinds = JSON.parse(r.media).map((m) => m?.type || 'file');
+  } catch {}
+  db.prepare('UPDATE ig_messages SET media = ? WHERE rowid = ?').run(JSON.stringify(kinds), r.rowid);
+}
 // "Not a lead": no automations, follow-ups or auto-adding as a lead for this person
 if (!db.prepare("SELECT 1 FROM pragma_table_info('ig_peers') WHERE name = 'not_lead'").get()) db.exec('ALTER TABLE ig_peers ADD COLUMN not_lead INTEGER NOT NULL DEFAULT 0');
 // which account a conversation is on
@@ -360,7 +369,7 @@ function save(a, { mid, peer, fromMe, text, at, media = [] }) {
   if (!mid || !peer) return false;
   const r = db
     .prepare('INSERT OR IGNORE INTO ig_messages(user_id, mid, peer_id, from_me, text, at, media) VALUES(?, ?, ?, ?, ?, ?, ?)')
-    .run(a.user_id, String(mid), String(peer), fromMe ? 1 : 0, String(text || '').slice(0, 4000), at, JSON.stringify(media).slice(0, 8000));
+    .run(a.user_id, String(mid), String(peer), fromMe ? 1 : 0, String(text || '').slice(0, 4000), at, JSON.stringify(media.map((m) => m.type || 'file')).slice(0, 500));
   db.prepare('INSERT OR IGNORE INTO ig_peers(user_id, peer_id, ig_id) VALUES(?, ?, ?)').run(a.user_id, String(peer), a.ig_id);
   return r.changes > 0;
 }
@@ -399,8 +408,8 @@ export async function importRecent(a) {
       const media = mediaFromApi(m);
       const text = m.message || (media.length ? `[${mediaWord(media[0].type)}${media.length > 1 ? ` +${media.length - 1}` : ''}]` : '[Attachment]');
       if (save(a, { mid: m.id, peer: other.id, fromMe, text, at: unixIso(m.created_time), media })) added++;
-      // already here without its attachments (brought in before they were kept): fill them in
-      else if (media.length) db.prepare("UPDATE ig_messages SET media = ? WHERE user_id = ? AND mid = ? AND media = '[]'").run(JSON.stringify(media), userId, String(m.id));
+      // already here without the kinds of its attachments: note them (never the links)
+      else if (media.length) db.prepare("UPDATE ig_messages SET media = ? WHERE user_id = ? AND mid = ? AND media = '[]'").run(JSON.stringify(media.map((x) => x.type)), userId, String(m.id));
       if (other.username) db.prepare("UPDATE ig_peers SET username = ? WHERE user_id = ? AND peer_id = ? AND username = ''").run(other.username, userId, String(other.id));
     }
   }
@@ -552,17 +561,55 @@ export function thread(peer, offerId, { markRead = true } = {}) {
     .all(userId, p.peer_id)
     .slice(-300)
     .map((m) => {
-      let media = [];
+      let kinds = [];
       try {
-        media = JSON.parse(m.media || '[]').filter((x) => x && /^https:\/\//.test(x.url || '')).map((x) => ({ ...x, label: mediaWord(x.type) }));
+        kinds = JSON.parse(m.media || '[]').filter((k) => typeof k === 'string');
       } catch {}
-      // "[Photo]" is only a stand-in for lists: hide it when the photo itself is there
-      const placeholder = media.length && /^\[[^\]]+\]$/.test(m.text);
-      return { id: m.mid, fromMe: !!m.from_me, text: placeholder ? '' : m.text, at: m.at, media };
+      // "[Photo]" is only a stand-in for lists: in the chat the photo itself loads in its place
+      const placeholder = kinds.length && /^\[[^\]]+\]$/.test(m.text);
+      return { id: m.mid, fromMe: !!m.from_me, text: placeholder ? '' : m.text, at: m.at, kinds: kinds.map((k) => ({ type: k, label: mediaWord(k) })) };
     });
   if (markRead) db.prepare('UPDATE ig_peers SET read_at = ? WHERE user_id = ? AND peer_id = ?').run(new Date().toISOString(), userId, p.peer_id);
   const lastIn = [...messages].reverse().find((m) => !m.fromMe)?.at || null;
   return { peer: p.peer_id, username: p.username, handle: handleOf(p.username), messages, window: windowFor(lastIn), leadId: leadFor(offerId, p.username), notLead: !!p.not_lead };
+}
+
+// attachments fetched from Instagram for an open chat: kept in memory for a few minutes, never saved
+const liveCache = new Map(); // mid -> { at, media }
+const LIVE_MS = 10 * 60e3;
+
+/**
+ * The photos, videos and links in a conversation's messages, straight from Instagram (they aren't
+ * stored). Instagram lets apps read the 20 most recent messages of a chat; older ones show as a label.
+ * Returns { [messageId]: [{ type, url, preview, title, label }] }.
+ */
+export async function liveMedia(peer) {
+  const userId = uid();
+  const p = db.prepare('SELECT ig_id FROM ig_peers WHERE user_id = ? AND peer_id = ?').get(userId, String(peer));
+  const a = p?.ig_id ? byIg(p.ig_id) : null;
+  if (!a) return {};
+  const rows = db.prepare("SELECT mid FROM ig_messages WHERE user_id = ? AND peer_id = ? AND media != '[]' ORDER BY at DESC LIMIT 20").all(userId, String(peer));
+  const out = {};
+  const auth = await tokenFor(a);
+  for (const r of rows) {
+    const hit = liveCache.get(r.mid);
+    if (hit && Date.now() - hit.at < LIVE_MS) {
+      out[r.mid] = hit.media;
+      continue;
+    }
+    try {
+      const m = await graph('GET', `/${encodeURIComponent(r.mid)}`, { fields: 'attachments,shares,story' }, auth);
+      const media = mediaFromApi(m)
+        .filter((x) => /^https:\/\//.test(x.url || ''))
+        .map((x) => ({ ...x, label: mediaWord(x.type) }));
+      liveCache.set(r.mid, { at: Date.now(), media });
+      out[r.mid] = media;
+    } catch (e) {
+      out[r.mid] = [];
+    }
+  }
+  if (liveCache.size > 2000) for (const [k, v] of liveCache) if (Date.now() - v.at > LIVE_MS) liveCache.delete(k);
+  return out;
 }
 
 /** Mark a conversation "Not a lead" (or undo it): automations, follow-ups and auto-adding leave them alone. */

@@ -22,7 +22,7 @@ const OPEN = [
   /^\/(login|join|reset|terms|privacy|delete-account)\/?$/,
   // the public homepage (/) and docs; /about is the old address of the homepage
   /^\/$/,
-  /^\/(about|docs)(\/.*)?$/,
+  /^\/(about|docs|changelog)(\/.*)?$/,
   /^\/api\/auth\/(login|setup|status|join|signup|forgot|reset|google|username)$/,
   /^\/api\/google\/callback$/,
   // Meta's Instagram webhook (signed with the app secret)
@@ -37,7 +37,7 @@ const OPEN = [
 // what a new account can reach before it has a username and names, and its first offer (the welcome
 // page sets those up). Joining a team (or an organisation, which brings its offer) works too.
 const SETUP_OK = [
-  /^\/(welcome|verify|terms|privacy|docs|teams\/join|offers\/join)\/?$/,
+  /^\/(welcome|verify|terms|privacy|docs|changelog|teams\/join|offers\/join)\/?$/,
   /^\/api\/offers\/join$/,
   /^\/$/,
   /^\/api\/(onboarding|profile)(\/.*)?$/,

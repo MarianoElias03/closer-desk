@@ -120,7 +120,7 @@ claude mcp add --transport http closer-desk \
 <footer class="foot">
   <div class="in">
     <span>© {new Date().getFullYear()} Closer Desk</span>
-    <nav aria-label="Footer"><a href="/docs">Docs</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>{#if !signedIn}<a href="/login">Sign in</a>{/if}</nav>
+    <nav aria-label="Footer"><a href="/docs">Docs</a><a href="/changelog">Changelog</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>{#if !signedIn}<a href="/login">Sign in</a>{/if}</nav>
   </div>
 </footer>
 

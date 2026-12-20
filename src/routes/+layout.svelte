@@ -157,7 +157,7 @@
 <svelte:window onfocus={checkOffer} />
 <svelte:document onvisibilitychange={checkOffer} />
 
-{#if page.url.pathname === '/' || /^\/(login|verify|reset|terms|privacy|join|docs|welcome|offers\/join|delete-account)(\/.*)?$/.test(page.url.pathname) || !data.offer}
+{#if page.url.pathname === '/' || /^\/(login|verify|reset|terms|privacy|join|docs|changelog|welcome|offers\/join|delete-account)(\/.*)?$/.test(page.url.pathname) || !data.offer}
   {@render children()}
 {:else}
 <div class="shell">
