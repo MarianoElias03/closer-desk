@@ -181,6 +181,7 @@ fun HomeScreen(open: (Screen) -> Unit, onSignedOut: () -> Unit, dial: (DirLead) 
     var q by remember { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(callSetupDone(ctx)) }
+    var unread by remember { mutableStateOf(0) }
     val dir by app.directory.data.collectAsState()
 
     fun load() {
@@ -189,6 +190,7 @@ fun HomeScreen(open: (Screen) -> Unit, onSignedOut: () -> Unit, dial: (DirLead) 
             try {
                 dash = app.api.dashboard().also { lastDashboard = it }
                 err = null
+                unread = app.api.inboxUnread()
                 runCatching { app.directory.refresh() }
             } catch (e: Exception) {
                 err = e.message
@@ -244,10 +246,47 @@ fun HomeScreen(open: (Screen) -> Unit, onSignedOut: () -> Unit, dial: (DirLead) 
                 item { ErrorNote(err) }
                 val d = dash
                 if (d == null && loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                if (d != null) {
-                    item { Overview(d) }
-                    items(d.offers, key = { it.id }) { o -> OfferCardView(o) { open(Screen.Offer(o.id)) } }
+                if (d != null) item { Overview(d) }
+                item { Everything(unread, open) }
+                if (d != null) items(d.offers, key = { it.id }) { o -> OfferCardView(o) { open(Screen.Offer(o.id)) } }
+            }
+        }
+    }
+}
+
+/** Every part of Closer Desk, the same pages as on a computer, opened in the app and signed in. */
+private data class Place(val title: String, val path: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val sub: String)
+private val PLACES = listOf(
+    Place("Inbox", "/inbox", Icons.Default.Email, "Instagram DMs and texts"),
+    Place("Dashboard", "/dashboard", Icons.Default.Home, "Today on the open offer"),
+    Place("Leads", "/leads", Icons.Default.Person, "Lists, history, payments"),
+    Place("Reporting", "/reporting", Icons.Default.Info, "Dialling, closing, ads"),
+    Place("Calendar", "/calendar", Icons.Default.DateRange, "Booked calls and callbacks"),
+    Place("Teams", "/teams", Icons.Default.Star, "Leaderboard and timeline"),
+    Place("Automations", "/automations", Icons.Default.Build, "Emails, texts, Instagram"),
+    Place("Integrations", "/integrations", Icons.Default.Share, "Phone systems, Stripe, Instagram"),
+    Place("All offers", "/overall", Icons.Default.List, "Every offer together"),
+    Place("Settings", "/settings", Icons.Default.Settings, "Account, connections, hours")
+)
+
+@Composable
+private fun Everything(unread: Int, open: (Screen) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("EVERYTHING IN CLOSER DESK", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = C.ink3, modifier = Modifier.padding(top = 8.dp))
+        PLACES.chunked(2).forEach { row ->
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { p ->
+                    Panel(Modifier.weight(1f).fillMaxHeight().clickable { open(Screen.Web(p.path, null, p.title)) }) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(p.icon, null, tint = C.blue, modifier = Modifier.size(20.dp))
+                            Text(p.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            if (p.path == "/inbox" && unread > 0)
+                                Box(Modifier.clip(CircleShape).background(C.blue).padding(horizontal = 7.dp, vertical = 1.dp)) { Text("$unread", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        }
+                        Text(p.sub, color = C.ink3, fontSize = 12.sp, maxLines = 2)
+                    }
                 }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -424,6 +463,21 @@ fun OfferScreen(id: Int, open: (Screen) -> Unit, back: () -> Unit, dial: (DirLea
 fun WebScreen(path: String, offerId: Int?, title: String, back: () -> Unit) {
     val app = CloserApp.instance
     var web by remember { mutableStateOf<WebView?>(null) }
+    // a page asking for a file (a recording, a photo, a lead list): the phone's file picker
+    var pending by remember { mutableStateOf<android.webkit.ValueCallback<Array<Uri>>?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        pending?.onReceiveValue(android.webkit.WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data))
+        pending = null
+    }
+    // the page's mic button (dictation): the phone's speech-to-text, and what was said goes back to the page
+    var speechId by remember { mutableStateOf<String?>(null) }
+    val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val said = if (r.resultCode == android.app.Activity.RESULT_OK) r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty() else ""
+        val id = speechId ?: return@rememberLauncherForActivityResult
+        speechId = null
+        web?.evaluateJavascript("window.__cdSpeech&&window.__cdSpeech[${org.json.JSONObject.quote(id)}]&&window.__cdSpeech[${org.json.JSONObject.quote(id)}](${org.json.JSONObject.quote(said)})", null)
+    }
+    val ctxNow = LocalContext.current
     var canGoBack by remember { mutableStateOf(false) }
     BackHandler { if (web?.canGoBack() == true) web?.goBack() else back() }
     Column(Modifier.fillMaxSize().background(C.chalk)) {
@@ -446,7 +500,9 @@ fun WebScreen(path: String, offerId: Int?, title: String, back: () -> Unit) {
                                 ctx.startActivity(Intent(Intent.ACTION_DIAL, u))
                                 return true
                             }
-                            if (!u.toString().startsWith(app.prefs.server)) {
+                            // connecting Instagram, Google, Stripe and the like signs in on their sites, which
+                            // won't run inside an app: those open in the browser (sign in there first)
+                            if (!u.toString().startsWith(app.prefs.server) || u.path.orEmpty().matches(Regex("^/api/(instagram/connect|google/connect|settings/mail).*"))) {
                                 runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, u)) }
                                 return true
                             }
@@ -454,6 +510,42 @@ fun WebScreen(path: String, offerId: Int?, title: String, back: () -> Unit) {
                         }
                         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                             canGoBack = view.canGoBack()
+                        }
+                    }
+                    webChromeClient = object : android.webkit.WebChromeClient() {
+                        override fun onShowFileChooser(view: WebView, cb: android.webkit.ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                            pending?.onReceiveValue(null)
+                            pending = cb
+                            return runCatching { picker.launch(params.createIntent()); true }.getOrElse { pending = null; false }
+                        }
+                    }
+                    addJavascriptInterface(object {
+                        @android.webkit.JavascriptInterface
+                        fun listen(id: String) {
+                            post {
+                                speechId = id
+                                val i = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                    .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Speak now")
+                                runCatching { speech.launch(i) }.onFailure {
+                                    speechId = null
+                                    android.widget.Toast.makeText(ctxNow, "This phone has no speech-to-text app", android.widget.Toast.LENGTH_SHORT).show()
+                                    evaluateJavascript("window.__cdSpeech&&window.__cdSpeech[${org.json.JSONObject.quote(id)}]&&window.__cdSpeech[${org.json.JSONObject.quote(id)}]('')", null)
+                                }
+                            }
+                        }
+                    }, "CloserAppSpeech")
+                    // downloads (your data, a pre-call PDF, an export): saved to Downloads, signed in
+                    setDownloadListener { url, ua, cd, mime, _ ->
+                        runCatching {
+                            val req = android.app.DownloadManager.Request(Uri.parse(url))
+                                .addRequestHeader("Cookie", android.webkit.CookieManager.getInstance().getCookie(url).orEmpty())
+                                .addRequestHeader("User-Agent", ua)
+                                .setMimeType(mime)
+                                .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, android.webkit.URLUtil.guessFileName(url, cd, mime))
+                            (ctx.getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager).enqueue(req)
+                            android.widget.Toast.makeText(ctx, "Downloading to your Downloads folder", android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
                     loadUrl(app.prefs.server + path)

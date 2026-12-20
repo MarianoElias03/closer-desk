@@ -82,8 +82,23 @@ class MainActivity : ComponentActivity() {
         val path = i?.getStringExtra("path") ?: return
         val offer = i.getIntExtra("offer", 0).takeIf { it > 0 }
         if (stack.isEmpty()) stack.add(Screen.Home)
-        stack.add(Screen.Web(path, offer, "Lead"))
+        stack.add(Screen.Web(path, offer, titleFor(path)))
         i.removeExtra("path")
+    }
+
+    /** A page's name for the top bar, from its address. */
+    private fun titleFor(path: String): String = when {
+        path.startsWith("/leads/") -> "Lead"
+        path.startsWith("/leads") -> "Leads"
+        path.startsWith("/inbox") -> "Inbox"
+        path.startsWith("/calls/") -> "Call"
+        path.startsWith("/reporting") -> "Reporting"
+        path.startsWith("/calendar") -> "Calendar"
+        path.startsWith("/teams") -> "Teams"
+        path.startsWith("/automations") -> "Automations"
+        path.startsWith("/integrations") -> "Integrations"
+        path.startsWith("/settings") -> "Settings"
+        else -> "Closer Desk"
     }
 
     /** Ring a lead with the phone's own dialler; the card comes up as it connects. */

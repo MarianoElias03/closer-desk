@@ -18,12 +18,12 @@ fun setting(env: String, prop: String, fallback: String) =
 
 android {
     namespace = "app.closerdesk"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "app.closerdesk"
         minSdk = 29
-        targetSdk = 35
+        targetSdk = 36
         // CI run number keeps versionCode rising so each release installs over the last one
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionName = "${System.getenv("CD_VERSION_BASE") ?: "0.1"}." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0-dev")

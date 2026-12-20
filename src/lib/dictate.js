@@ -14,7 +14,9 @@ let active = null; // only one box listens at a time
 export function dictate(el) {
   if (typeof window === 'undefined') return {};
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Rec) return {};
+  // inside the Closer Desk Android app the page can't hear you, so the app's own speech-to-text does it
+  const native = window.CloserAppSpeech && typeof window.CloserAppSpeech.listen === 'function' ? window.CloserAppSpeech : null;
+  if (!Rec && !native) return {};
 
   // Android Chrome repeats itself in continuous mode, so there it listens a phrase at a time and restarts
   const android = /Android/i.test(navigator.userAgent);
@@ -101,6 +103,17 @@ export function dictate(el) {
     btn.title = 'Stop dictating';
     btn.setAttribute('aria-label', 'Stop dictating');
     btn.setAttribute('aria-pressed', 'true');
+    if (native) {
+      const id = Math.random().toString(36).slice(2);
+      window.__cdSpeech = window.__cdSpeech || {};
+      window.__cdSpeech[id] = (text) => {
+        delete window.__cdSpeech[id];
+        if (text) write(text);
+        stop();
+      };
+      native.listen(id);
+      return;
+    }
     try {
       listen();
     } catch {

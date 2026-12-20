@@ -81,6 +81,14 @@ class Api(private val prefs: Prefs) {
     suspend fun dashboard(): Dashboard = json.decodeFromString(Dashboard.serializer(), get("/api/app/dashboard"))
     suspend fun directory(): String = get("/api/app/directory")
 
+    /** Unread Instagram conversations and texts, for the Inbox tile. */
+    suspend fun inboxUnread(): Int {
+        fun n(s: String) = runCatching { json.parseToJsonElement(s).jsonObject["unread"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0 }.getOrDefault(0)
+        val ig = runCatching { n(get("/api/instagram")) }.getOrDefault(0)
+        val sms = runCatching { n(get("/api/phone")) }.getOrDefault(0)
+        return ig + sms
+    }
+
     /** Log an outcome on a lead, same rules as the pad on the lead page (a reason is required). */
     suspend fun logOutcome(lead: DirLead, body: JsonObject): String = post("/api/leads/${lead.id}/dials", body.toString(), lead.offerId)
 

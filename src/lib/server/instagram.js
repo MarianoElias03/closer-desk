@@ -565,8 +565,10 @@ export function thread(peer, offerId, { markRead = true } = {}) {
       try {
         kinds = JSON.parse(m.media || '[]').filter((k) => typeof k === 'string');
       } catch {}
+      // brought in before attachments were noted ("[Attachment]", or nothing at all): still an attachment
+      if (!kinds.length && (m.text === '' || m.text === '[Attachment]')) kinds = ['attachment'];
       // "[Photo]" is only a stand-in for lists: in the chat the photo itself loads in its place
-      const placeholder = kinds.length && /^\[[^\]]+\]$/.test(m.text);
+      const placeholder = kinds.length && (m.text === '' || /^\[[^\]]+\]$/.test(m.text));
       return { id: m.mid, fromMe: !!m.from_me, text: placeholder ? '' : m.text, at: m.at, kinds: kinds.map((k) => ({ type: k, label: mediaWord(k) })) };
     });
   if (markRead) db.prepare('UPDATE ig_peers SET read_at = ? WHERE user_id = ? AND peer_id = ?').run(new Date().toISOString(), userId, p.peer_id);
@@ -588,7 +590,10 @@ export async function liveMedia(peer) {
   const p = db.prepare('SELECT ig_id FROM ig_peers WHERE user_id = ? AND peer_id = ?').get(userId, String(peer));
   const a = p?.ig_id ? byIg(p.ig_id) : null;
   if (!a) return {};
-  const rows = db.prepare("SELECT mid FROM ig_messages WHERE user_id = ? AND peer_id = ? AND media != '[]' ORDER BY at DESC LIMIT 20").all(userId, String(peer));
+  // ones known to have an attachment, and older ones that only say "[Attachment]" (or nothing)
+  const rows = db
+    .prepare("SELECT mid FROM ig_messages WHERE user_id = ? AND peer_id = ? AND (media != '[]' OR text IN ('', '[Attachment]')) ORDER BY at DESC LIMIT 20")
+    .all(userId, String(peer));
   const out = {};
   const auth = await tokenFor(a);
   for (const r of rows) {
@@ -604,6 +609,11 @@ export async function liveMedia(peer) {
         .map((x) => ({ ...x, label: mediaWord(x.type) }));
       liveCache.set(r.mid, { at: Date.now(), media });
       out[r.mid] = media;
+      // note what kind it was, so lists say "[Photo]" rather than "[Attachment]" (never the link)
+      if (media.length)
+        db.prepare("UPDATE ig_messages SET media = ?, text = CASE WHEN text IN ('', '[Attachment]') THEN ? ELSE text END WHERE user_id = ? AND mid = ?").run(
+          JSON.stringify(media.map((x) => x.type)), `[${media[0].label}]`, userId, r.mid
+        );
     } catch (e) {
       out[r.mid] = [];
     }

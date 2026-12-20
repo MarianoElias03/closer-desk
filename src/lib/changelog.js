@@ -16,7 +16,10 @@ export const CHANGELOG = [
       'Photos, videos, voice messages and shared posts show in Instagram chats. They load live from Instagram and aren’t stored.',
       'Mark someone “Not a lead” so automations and follow-ups leave them alone.',
       'New apps connect Instagram through Meta’s Unified login.',
-      'Signed in, the homepage takes you straight to your dashboard, and opening an offer from All offers lands on its dashboard.'
+      'Signed in, the homepage takes you straight to your dashboard, and opening an offer from All offers lands on its dashboard.',
+      'Android app: everything in Closer Desk is now one tap away from the home screen (Inbox, Leads, Reporting, Calendar, Teams, Automations, Integrations and Settings), signed in, with uploads, downloads and the mic working inside the app.',
+      'Older Instagram messages that only said “[Attachment]” now load their photo or post too.',
+      'A public changelog, right here.'
     ]
   },
   {

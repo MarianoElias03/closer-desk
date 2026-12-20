@@ -107,7 +107,11 @@
         {@const media = live[m.id]?.length ? live[m.id] : null}
         <li class="m" class:me={m.fromMe} class:media={media && !m.text} title={stamp(m.at)}>
           {#if !media && m.kinds?.length}
-            <span class="att pending"><Icon name={m.kinds[0].type === 'video' || m.kinds[0].type === 'audio' ? 'record' : 'external'} size={14} />{m.kinds.map((k) => k.label).join(', ')}{live[m.id] ? ' (open it in Instagram)' : ''}</span>
+            {#if live[m.id]}
+              <a class="att link" href="https://www.instagram.com/direct/inbox/" target="_blank" rel="noopener"><Icon name="external" size={14} /><span>{m.kinds.map((k) => k.label).join(', ')}: open it in Instagram</span></a>
+            {:else}
+              <span class="att pending"><Icon name={m.kinds[0].type === 'video' || m.kinds[0].type === 'audio' ? 'record' : 'external'} size={14} />{m.kinds.map((k) => k.label).join(', ')}</span>
+            {/if}
           {/if}
           {#each media || [] as a}
             {#if a.type === 'image' || a.type === 'animated_image' || a.type === 'sticker'}
