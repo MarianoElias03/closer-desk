@@ -5,6 +5,7 @@
   import { toast } from '$lib/toast.svelte.js';
   import { relative } from '$lib/fmt.js';
   import IgRules from '$lib/components/IgRules.svelte';
+  import InsertField from '$lib/components/InsertField.svelte';
 
   let { data } = $props();
 
@@ -348,11 +349,7 @@
           <textarea bind:this={bodyEl} bind:value={editing.body} rows="9"></textarea>
         </label>
         {/if}
-        <div class="phs" aria-label="Insert a placeholder">
-          {#each data.placeholders as [ph, what]}
-            <button type="button" class="ph" title={what} onclick={() => insert(ph)}>{ph}</button>
-          {/each}
-        </div>
+        <div class="phs"><InsertField kind={editing.channel === 'sms' ? 'sms' : 'email'} oninsert={insert} /></div>
       </div>
 
       <aside class="preview" aria-live="polite">

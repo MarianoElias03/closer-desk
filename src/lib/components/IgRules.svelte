@@ -5,18 +5,31 @@
   import { toast } from '$lib/toast.svelte.js';
   import { ask } from '$lib/confirm.svelte.js';
   import { relative } from '$lib/fmt.js';
+  import InsertField from './InsertField.svelte';
 
   let { ig, offers, offerId } = $props();
   let rules = $state(ig.rules);
   let editing = $state(null);
   let busy = $state(false);
+  let replyEl = $state();
+  // put a lead detail where the cursor is in the reply
+  function insert(token) {
+    const el = replyEl;
+    const v = editing.reply || '';
+    const [s, e] = el ? [el.selectionStart ?? v.length, el.selectionEnd ?? v.length] : [v.length, v.length];
+    editing.reply = v.slice(0, s) + token + v.slice(e);
+    requestAnimationFrame(() => {
+      el?.focus();
+      if (el) el.selectionStart = el.selectionEnd = s + token.length;
+    });
+  }
 
   const kindOf = (k) => ig.kinds.find((x) => x.key === k);
   const EXAMPLES = {
-    welcome: 'Hey {username}! Thanks for reaching out. What’s the main thing you want help with right now?',
+    welcome: 'Hey {firstName|there}! Thanks for reaching out. What’s the main thing you want help with right now?',
     keyword: 'Here’s the link to book a free call: https://…',
     comment: 'Hey! Here’s the info you asked for: https://…',
-    followup: 'Just checking in {username}, did you still want to chat about this?'
+    followup: 'Just checking in {firstName|there}, did you still want to chat about this?'
   };
   function start(kind = 'welcome') {
     editing = { id: null, kind, name: '', keywords: '', reply: '', waitMinutes: 180, leadOffer: offerId, enabled: true };
@@ -93,9 +106,12 @@
         </label>
       {/if}
       <label class="field">Reply
-        <textarea use:dictate bind:value={editing.reply} rows="3" maxlength="1000" placeholder={EXAMPLES[editing.kind]}></textarea>
-        <small class="faint">{'{username}'} becomes their @handle.</small>
+        <textarea use:dictate bind:this={replyEl} bind:value={editing.reply} rows="3" maxlength="1000" placeholder={EXAMPLES[editing.kind]}></textarea>
       </label>
+      <div class="insrow">
+        <InsertField kind="instagram" oninsert={insert} />
+        <small class="faint">Their name and business come from their lead, when their @handle is one.</small>
+      </div>
       <label class="field">Add them as a lead on
         <select bind:value={editing.leadOffer}>
           <option value={null}>Don't add them</option>
@@ -196,6 +212,13 @@
   .kinds small {
     color: var(--ink-3);
     font-size: 12px;
+  }
+  .insrow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-top: -4px;
   }
   .acts {
     display: flex;

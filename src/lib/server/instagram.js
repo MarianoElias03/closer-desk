@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { db, asUser, currentUser, ownOffers, createLead, getSettings, getOffer } from './db.js';
 import { dayKey } from '../time.js';
+import { fillMerge, leadValues } from '../merge.js';
 import { pushAll } from './push.js';
 
 /**
@@ -650,7 +651,13 @@ const matches = (r, text) => {
   const t = String(text || '').toLowerCase();
   return !w.length || w.some((k) => new RegExp(`(^|[^\\p{L}\\p{N}])${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'u').test(t));
 };
-const fill = (r, username) => r.reply.replace(/\{username\}/g, username ? `@${username}` : 'there').replace(/\{firstName\}/g, username || 'there');
+// the reply with the person's details: their @handle, and the name and business from their lead (when
+// that @handle is a lead on one of your offers), with fallbacks for what's missing
+function fill(r, username) {
+  const lead = username ? db.prepare(`SELECT contact, business, email, phone, suburb FROM leads WHERE lower(contact) = ? AND ${ownOffers()} ORDER BY updated_at DESC LIMIT 1`).get(`@${String(username).toLowerCase()}`) : null;
+  const offer = r.lead_offer ? getOffer(r.lead_offer)?.name || '' : '';
+  return fillMerge(r.reply, { ...leadValues({ ...(lead || {}), username }), offer, myName: '' });
+}
 function logRun(r, peer, ref, status, reason = '') {
   return db.prepare('INSERT OR IGNORE INTO ig_rule_runs(user_id, rule_id, peer, ref, status, reason, at) VALUES(?, ?, ?, ?, ?, ?, ?)').run(r.user_id, r.id, peer, ref, status, reason, new Date().toISOString()).changes > 0;
 }

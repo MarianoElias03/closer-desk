@@ -1,4 +1,5 @@
 import { db, getSettings, getOffer, logActivity, actor, ownRows, ownOffers, ownsOffer, currentUser, asUser, ownerId } from './db.js';
+import { MERGE_FIELDS, leadValues, fillMerge, unknownFields, usesField } from '../merge.js';
 import { phoneInfo, sendSms } from './phone/index.js';
 import { sendMail, signatureFor, signatureText } from './mail.js';
 import { offerAccount } from './calendars.js';
@@ -85,16 +86,8 @@ export const TRIGGERS = [
 const TRIGGER_KEYS = TRIGGERS.map((t) => t.key);
 const valueLabel = (trigger, v) => TRIGGERS.find((t) => t.key === trigger)?.values?.find(([k]) => k === v)?.[1] || v;
 
-export const PLACEHOLDERS = [
-  ['{firstName}', "First name (or \"there\")"],
-  ['{contact}', 'Full name (or the business)'],
-  ['{business}', 'Business (or the name)'],
-  ['{callTime}', 'Booked call time'],
-  ['{joinLink}', 'Link to join the call'],
-  ['{offer}', 'Offer name'],
-  ['{myName}', 'Name on the sending account'],
-  ['{signature}', 'Your signature for the sending account (Settings > Email accounts)']
-];
+// what can go in a message (the editor's Insert menu): lead details with fallbacks, {firstName|mate}
+export const PLACEHOLDERS = MERGE_FIELDS;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const nowIso = () => new Date().toISOString();
@@ -278,9 +271,8 @@ function context(a, { lead, call }) {
   return {
     to: (lead?.email || '').trim() || (c?.email || '').trim(),
     values: {
-      firstName: contact.split(/\s+/)[0] || 'there',
-      contact: contact || business || 'there',
-      business: business || contact || 'your business',
+      // empty where the lead doesn't have it: fillMerge puts in the fallback
+      ...leadValues({ ...lead, contact, business, email: lead?.email || c?.email || '', phone: lead?.phone || c?.phone || '' }),
       callTime: liveCall ? `${callWhen(liveCall.start)} (${getSettings().timezone.split('/').pop().replace(/_/g, ' ')} time)` : '',
       joinLink: liveCall?.join_url || '',
       offer: getOffer(offerId)?.name || '',
@@ -290,10 +282,8 @@ function context(a, { lead, call }) {
   };
 }
 
-const used = (text, key) => text.includes(`{${key}}`);
-export function fill(text, values) {
-  return String(text || '').replace(/\{(\w+)\}/g, (m, k) => (k in values ? values[k] : m));
-}
+const used = (text, key) => usesField(text, key);
+export const fill = (text, values) => fillMerge(text, values);
 const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 // [words](https://link) becomes a link; bare links are linked too. The signature goes in as Gmail has it.
 export const MD_LINK = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
@@ -323,7 +313,7 @@ export function composeSms(a, target) {
   else if (!to) skip = 'No phone number';
   else if (used(a.body, 'callTime') && !values.callTime) skip = 'Uses {callTime} but there is no booked call';
   else if (used(a.body, 'joinLink') && !values.joinLink) skip = 'Uses {joinLink} but the call has no join link';
-  const unknown = [...new Set([...a.body.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).filter((k) => !(k in values) && k !== 'signature'))];
+  const unknown = unknownFields(a.body);
   if (!skip && unknown.length) skip = `Unknown placeholder ${unknown.map((k) => `{${k}}`).join(', ')}`;
   const text = fill(a.body, { ...values, signature: values.myName || '' }).replace(MD_LINK, '$1 ($2)').replace(SIG_MARK, values.myName || '').trim();
   return { to, subject: '', text, skip, values };
@@ -340,7 +330,7 @@ export function compose(a, target) {
   else if (!EMAIL_RE.test(to)) skip = `Email address doesn't look right (${to})`;
   else if (used(tpl, 'callTime') && !values.callTime) skip = 'Uses {callTime} but there is no booked call';
   else if (used(tpl, 'joinLink') && !values.joinLink) skip = 'Uses {joinLink} but the call has no join link';
-  const unknown = [...new Set([...tpl.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).filter((k) => !(k in values)))];
+  const unknown = unknownFields(tpl);
   if (!skip && unknown.length) skip = `Unknown placeholder ${unknown.map((k) => `{${k}}`).join(', ')}`;
   const sig = signatureFor(a.fromEmail);
   const subject = fill(a.subject, { ...values, signature: '' }).replace(/\s+/g, ' ').trim();
