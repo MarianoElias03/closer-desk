@@ -81,6 +81,21 @@
     toast(`@${a.username} disconnected`);
     await invalidateAll();
   }
+  // "Keep sharing" hides the notice for this offer on this device
+  let keepShared = $state(false);
+  $effect(() => {
+    try {
+      keepShared = localStorage.getItem(`closer.igShared.${data.offerId}`) === '1';
+    } catch {
+      keepShared = false;
+    }
+  });
+  function keepSharing() {
+    keepShared = true;
+    try {
+      localStorage.setItem(`closer.igShared.${data.offerId}`, '1');
+    } catch {}
+  }
   // which offer each Instagram account is on
   let managing = $state(false);
   const offerName = (id) => (id == null ? 'Every other offer' : data.offers.find((o) => o.id === id)?.name || 'An archived offer');
@@ -137,6 +152,18 @@
     {/each}
   </ul>
 {/snippet}
+
+{#if data.status.connected && data.status.shared && !managing && tab === 'instagram' && !keepShared}
+  <section class="panel shared">
+    <p><b>{data.offerName}</b> is using <b>@{data.status.username}</b>, shared with your other offers that don't have their own account.</p>
+    <div class="acts">
+      {#if data.status.configured}<a class="btn small primary" href="/api/instagram/connect" data-sveltekit-reload><Icon name="plus" size={14} />Connect a separate account for {data.offerName}</a>{/if}
+      <button class="btn small" onclick={() => assign({ igId: data.status.igId, username: data.status.username }, data.offerId)}>Use @{data.status.username} only for {data.offerName}</button>
+      <button class="btn small ghost" onclick={keepSharing}>Keep sharing</button>
+    </div>
+    <p class="faint small">In the Facebook window, pick the other Instagram account. If it doesn't ask, choose "Edit settings" there to pick a different one.</p>
+  </section>
+{/if}
 
 {#if managing && data.status.connected}
   <section class="panel manage">
@@ -299,6 +326,31 @@
     font-size: 11px;
     display: inline-grid;
     place-items: center;
+  }
+  .shared {
+    padding: 14px 16px;
+    display: grid;
+    gap: 10px;
+    margin-bottom: 16px;
+    border-color: color-mix(in srgb, var(--blue) 40%, var(--line-2));
+  }
+  .shared p {
+    margin: 0;
+  }
+  .shared .acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .shared .btn {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    max-width: 100%;
+    white-space: normal;
+    text-align: left;
+    height: auto;
+    min-height: 32px;
   }
   .manage {
     padding: 16px 18px;

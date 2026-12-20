@@ -130,6 +130,8 @@ export function igStatus(offerId) {
     username: a?.username || '',
     igId: a?.ig_id || null,
     connectedAt: a?.connected_at || null,
+    // this offer is borrowing the account shared by offers without their own
+    shared: !!a && a.offer_id == null,
     accounts: igAccounts().map((x) => ({ igId: x.ig_id, username: x.username, offerId: x.offer_id, mode: x.mode }))
   };
 }
