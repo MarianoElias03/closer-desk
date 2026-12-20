@@ -17,7 +17,8 @@ export default {
         'style-src': ['self', 'unsafe-inline', 'https://fonts.googleapis.com'],
         'font-src': ['self', 'https://fonts.gstatic.com'],
         'img-src': ['self', 'data:', 'blob:', 'https:'],
-        'media-src': ['self', 'blob:'],
+        // Instagram videos and voice messages play from Meta's CDN
+        'media-src': ['self', 'blob:', 'https:'],
         'connect-src': ['self'],
         // phone systems' dialers (Integrations)
         'frame-src': ['self', CF, 'https://workspace.aircall.io', 'https://app.justcall.io', 'https://dialpad.com'],

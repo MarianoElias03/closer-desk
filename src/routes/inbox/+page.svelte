@@ -119,6 +119,13 @@
     const t = setTimeout(() => invalidateAll(), 800);
     return () => clearTimeout(t);
   });
+  // "Not a lead": automations, follow-ups and auto-adding leave them alone
+  async function notLead(t) {
+    const r = await fetch('/api/instagram/thread', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ peer: t.peer, notLead: !t.notLead }) });
+    if (!r.ok) return toast('Could not change it', 'error');
+    toast(t.notLead ? `${t.handle || 'They'} can get automations again` : `${t.handle || 'They'} marked not a lead: no automations or follow-ups`);
+    await refreshList();
+  }
   const openSms = (peer) => goto(`/inbox?tab=sms&with=${encodeURIComponent(peer)}`, { noScroll: true, keepFocus: true });
   const open = (peer) => goto(`/inbox?with=${encodeURIComponent(peer)}`, { noScroll: true, keepFocus: true });
 </script>
@@ -245,13 +252,13 @@
     <section class="panel side">
       <div class="side-head">
         <input type="search" bind:value={q} placeholder="Search conversations" aria-label="Search conversations" />
-        <button class="btn small ghost" onclick={pull} disabled={busy} title="Bring in recent conversations from Instagram"><Icon name="refresh" size={15} /></button>
+        <button class="btn small ghost" onclick={pull} disabled={busy} title="Bring in recent conversations from Instagram" aria-label="Refresh"><span class="spin" class:on={busy}><Icon name="refresh" size={15} /></span></button>
       </div>
       <ul class="threads">
         {#each shown as t (t.peer)}
           <li>
             <button class="t" class:on={t.peer === openPeer} class:unread={t.unread} onclick={() => open(t.peer)}>
-              <span class="who">{t.handle || 'Instagram user'}{#if t.leadId}<span class="tag">Lead</span>{/if}</span>
+              <span class="who">{t.handle || 'Instagram user'}{#if t.notLead}<span class="tag off">Not a lead</span>{:else if t.leadId}<span class="tag">Lead</span>{/if}</span>
               <span class="when faint">{relative(t.lastAt)}</span>
               <span class="last">{t.lastFromMe ? 'You: ' : ''}{t.lastText}</span>
               {#if t.unread}<span class="dot" aria-label="Unread"></span>{/if}
@@ -276,10 +283,17 @@
           {#if current?.handle}
             <a class="btn small ghost" href="https://instagram.com/{current.handle.slice(1)}" target="_blank" rel="noopener"><Icon name="external" size={14} /><span class="hide-s">Profile</span></a>
           {/if}
-          {#if current?.leadId}
-            <a class="btn small" href="/leads/{current.leadId}"><Icon name="users" size={14} />Open lead</a>
-          {:else if current?.handle}
-            <button class="btn small" onclick={() => addLead(current)}><Icon name="plus" size={14} />Add as lead</button>
+          {#if current && !current.notLead}
+            {#if current.leadId}
+              <a class="btn small" href="/leads/{current.leadId}"><Icon name="users" size={14} />Open lead</a>
+            {:else if current.handle}
+              <button class="btn small" onclick={() => addLead(current)}><Icon name="plus" size={14} />Add as lead</button>
+            {/if}
+          {/if}
+          {#if current}
+            <button class="btn small ghost" class:on={current.notLead} onclick={() => notLead(current)} title={current.notLead ? 'Treat them as a lead again' : 'No automations, follow-ups or auto-adding for this person'}>
+              <Icon name={current.notLead ? 'undo' : 'x'} size={14} /><span class="hide-s">{current.notLead ? 'Undo not a lead' : 'Not a lead'}</span>
+            </button>
           {/if}
         </div>
         {#key openPeer}
@@ -539,6 +553,21 @@
     height: 8px;
     border-radius: 50%;
     background: var(--blue);
+  }
+  .spin {
+    display: inline-flex;
+  }
+  .spin.on {
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .tag.off {
+    background: var(--iron-soft);
+    color: var(--ink-3);
   }
   .tag {
     font-size: 11px;

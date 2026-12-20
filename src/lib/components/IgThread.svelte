@@ -89,7 +89,21 @@
         {#if i === 0 || Date.parse(m.at) - Date.parse(t.messages[i - 1].at) > 36e5}
           <li class="when">{stamp(m.at)}</li>
         {/if}
-        <li class="m" class:me={m.fromMe} title={stamp(m.at)}>{m.text}</li>
+        <li class="m" class:me={m.fromMe} class:media={m.media?.length && !m.text} title={stamp(m.at)}>
+          {#each m.media || [] as a}
+            {#if a.type === 'image' || a.type === 'animated_image' || a.type === 'sticker'}
+              <a class="att img" href={a.url} target="_blank" rel="noopener"><img src={a.preview || a.url} alt={a.label} loading="lazy" referrerpolicy="no-referrer" /></a>
+            {:else if a.type === 'video'}
+              <!-- svelte-ignore a11y_media_has_caption -->
+              <video class="att vid" src={a.url} poster={a.preview || undefined} controls preload="metadata"></video>
+            {:else if a.type === 'audio'}
+              <audio class="att aud" src={a.url} controls preload="none"></audio>
+            {:else}
+              <a class="att link" href={a.url} target="_blank" rel="noopener"><Icon name="external" size={14} /><span>{a.label}{a.title ? `: ${a.title}` : ''}</span></a>
+            {/if}
+          {/each}
+          {#if m.text}<span class="txt">{m.text}</span>{/if}
+        </li>
       {:else}
         <li class="faint pad">No messages yet.</li>
       {/each}
@@ -157,6 +171,46 @@
     overflow-wrap: anywhere;
     line-height: 1.4;
     font-size: 15px;
+  }
+  .m {
+    display: grid;
+    gap: 6px;
+  }
+  .m.media {
+    padding: 4px;
+    background: none;
+    border-color: transparent;
+  }
+  .att.img img {
+    display: block;
+    max-width: min(260px, 100%);
+    max-height: 320px;
+    border-radius: 12px;
+    object-fit: cover;
+  }
+  .att.vid {
+    width: min(280px, 100%);
+    border-radius: 12px;
+    background: #000;
+  }
+  .att.aud {
+    width: min(260px, 100%);
+  }
+  .att.link {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: var(--iron-soft);
+    color: var(--ink);
+    text-decoration: none;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+  .m.me .att.link {
+    background: rgb(255 255 255 / 0.18);
+    color: #fff;
   }
   .m.me {
     align-self: flex-end;

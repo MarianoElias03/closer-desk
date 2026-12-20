@@ -94,6 +94,10 @@ if (!db.prepare("SELECT 1 FROM pragma_table_info('ig_accounts') WHERE name = 'of
     `);
   })();
 }
+// what was attached to a message (photos, videos, shared posts...): [{ type, url, preview, title }]
+if (!db.prepare("SELECT 1 FROM pragma_table_info('ig_messages') WHERE name = 'media'").get()) db.exec("ALTER TABLE ig_messages ADD COLUMN media TEXT NOT NULL DEFAULT '[]'");
+// "Not a lead": no automations, follow-ups or auto-adding as a lead for this person
+if (!db.prepare("SELECT 1 FROM pragma_table_info('ig_peers') WHERE name = 'not_lead'").get()) db.exec('ALTER TABLE ig_peers ADD COLUMN not_lead INTEGER NOT NULL DEFAULT 0');
 // which account a conversation is on
 if (!db.prepare("SELECT 1 FROM pragma_table_info('ig_peers') WHERE name = 'ig_id'").get()) {
   db.exec('ALTER TABLE ig_peers ADD COLUMN ig_id TEXT');
@@ -314,19 +318,49 @@ const unixIso = (t) => {
   return Number.isFinite(d) ? new Date(d).toISOString() : new Date().toISOString();
 };
 
-function describe(msg) {
+const MEDIA_WORD = { image: 'Photo', video: 'Video', audio: 'Voice message', file: 'File', share: 'Shared post', story_mention: 'Mentioned you in their story', story_reply: 'Replied to your story', ig_reel: 'Reel', reel: 'Reel', link: 'Link', animated_image: 'GIF', sticker: 'Sticker' };
+const mediaWord = (t) => MEDIA_WORD[t] || 'Attachment';
+
+/** What's attached to a webhook message, with its link: [{ type, url, preview, title }]. */
+function mediaOf(msg) {
+  const list = [...(msg.attachments || []), ...(msg.attachment ? [msg.attachment] : [])].map((a) => ({
+    type: a.type || 'file',
+    url: a.payload?.url || a.payload?.link || null,
+    preview: a.payload?.preview_url || null,
+    title: a.payload?.title || ''
+  }));
+  // a reply to your story links the story
+  if (msg.reply_to?.story?.url) list.push({ type: 'story_reply', url: msg.reply_to.story.url, preview: null, title: '' });
+  return list.filter((m) => m.url || m.type);
+}
+
+/** The message as text for lists and notifications: its words, else what was sent ("[Photo]"). */
+function describe(msg, media = mediaOf(msg)) {
   if (msg.text) return String(msg.text);
-  const a = msg.attachments?.[0] || msg.attachment;
-  if (a?.type) return { image: '[Photo]', video: '[Video]', audio: '[Voice message]', file: '[File]', share: '[Shared post]', story_mention: '[Mentioned you in their story]', ig_reel: '[Reel]', reel: '[Reel]' }[a.type] || `[${a.type}]`;
+  if (media.length) return `[${mediaWord(media[0].type)}${media.length > 1 ? ` +${media.length - 1}` : ''}]`;
   if (msg.is_unsupported) return '[A message Instagram can’t show here]';
   return '';
 }
 
-function save(a, { mid, peer, fromMe, text, at }) {
+/** Attachments from the Conversations API (a message read back with fields attachments, shares, story). */
+function mediaFromApi(m) {
+  const out = [];
+  for (const a of m.attachments?.data || []) {
+    if (a.image_data) out.push({ type: a.image_data.animated_gif_url ? 'animated_image' : 'image', url: a.image_data.url || a.image_data.animated_gif_url, preview: a.image_data.preview_url || null, title: '' });
+    else if (a.video_data) out.push({ type: 'video', url: a.video_data.url, preview: a.video_data.preview_url || null, title: '' });
+    else if (a.file_url) out.push({ type: /audio/.test(a.mime_type || '') ? 'audio' : 'file', url: a.file_url, preview: null, title: a.name || '' });
+  }
+  for (const sh of m.shares?.data || []) out.push({ type: 'share', url: sh.link || null, preview: null, title: sh.name || sh.description || '' });
+  if (m.story?.mention?.link) out.push({ type: 'story_mention', url: m.story.mention.link, preview: null, title: '' });
+  if (m.story?.reply_to?.link) out.push({ type: 'story_reply', url: m.story.reply_to.link, preview: null, title: '' });
+  return out;
+}
+
+function save(a, { mid, peer, fromMe, text, at, media = [] }) {
   if (!mid || !peer) return false;
   const r = db
-    .prepare('INSERT OR IGNORE INTO ig_messages(user_id, mid, peer_id, from_me, text, at) VALUES(?, ?, ?, ?, ?, ?)')
-    .run(a.user_id, String(mid), String(peer), fromMe ? 1 : 0, String(text || '').slice(0, 4000), at);
+    .prepare('INSERT OR IGNORE INTO ig_messages(user_id, mid, peer_id, from_me, text, at, media) VALUES(?, ?, ?, ?, ?, ?, ?)')
+    .run(a.user_id, String(mid), String(peer), fromMe ? 1 : 0, String(text || '').slice(0, 4000), at, JSON.stringify(media).slice(0, 8000));
   db.prepare('INSERT OR IGNORE INTO ig_peers(user_id, peer_id, ig_id) VALUES(?, ?, ?)').run(a.user_id, String(peer), a.ig_id);
   return r.changes > 0;
 }
@@ -357,12 +391,16 @@ export async function importRecent(a) {
   const convs = await graph('GET', `${self(token)}/conversations`, { platform: 'instagram', fields: 'id,updated_time', limit: '10' }, token);
   let added = 0;
   for (const c of (convs.data || []).slice(0, 10)) {
-    const conv = await graph('GET', `/${encodeURIComponent(c.id)}`, { fields: 'messages.limit(10){id,created_time,from,to,message}' }, token);
+    const conv = await graph('GET', `/${encodeURIComponent(c.id)}`, { fields: 'messages.limit(10){id,created_time,from,to,message,attachments,shares,story}' }, token);
     for (const m of conv.messages?.data || []) {
       const fromMe = String(m.from?.id) === String(a.ig_id);
       const other = fromMe ? m.to?.data?.[0] : m.from;
       if (!other?.id) continue;
-      if (save(a, { mid: m.id, peer: other.id, fromMe, text: m.message || '[Attachment]', at: unixIso(m.created_time) })) added++;
+      const media = mediaFromApi(m);
+      const text = m.message || (media.length ? `[${mediaWord(media[0].type)}${media.length > 1 ? ` +${media.length - 1}` : ''}]` : '[Attachment]');
+      if (save(a, { mid: m.id, peer: other.id, fromMe, text, at: unixIso(m.created_time), media })) added++;
+      // already here without its attachments (brought in before they were kept): fill them in
+      else if (media.length) db.prepare("UPDATE ig_messages SET media = ? WHERE user_id = ? AND mid = ? AND media = '[]'").run(JSON.stringify(media), userId, String(m.id));
       if (other.username) db.prepare("UPDATE ig_peers SET username = ? WHERE user_id = ? AND peer_id = ? AND username = ''").run(other.username, userId, String(other.id));
     }
   }
@@ -403,9 +441,10 @@ export function receive(payload) {
             db.prepare('DELETE FROM ig_messages WHERE user_id = ? AND mid = ?').run(a.user_id, String(msg.mid));
             continue;
           }
-          const text = describe(msg);
+          const media = mediaOf(msg);
+          const text = describe(msg, media);
           if (!text) continue;
-          if (!save(a, { mid: msg.mid, peer, fromMe, text, at: unixIso(ev.timestamp) })) continue;
+          if (!save(a, { mid: msg.mid, peer, fromMe, text, at: unixIso(ev.timestamp), media })) continue;
           n++;
           if (fromMe) {
             // sent from the Instagram app itself: the conversation is read up to here
@@ -465,7 +504,7 @@ export function threads(offerId) {
   if (!acct) return [];
   const rows = db
     .prepare(
-      `SELECT p.peer_id, p.username, p.read_at,
+      `SELECT p.peer_id, p.username, p.read_at, p.not_lead,
          (SELECT max(at) FROM ig_messages m WHERE m.user_id = p.user_id AND m.peer_id = p.peer_id) AS last_at,
          (SELECT max(at) FROM ig_messages m WHERE m.user_id = p.user_id AND m.peer_id = p.peer_id AND m.from_me = 0) AS last_in
        FROM ig_peers p WHERE p.user_id = ? AND p.ig_id = ? ORDER BY last_at DESC LIMIT 200`
@@ -485,7 +524,8 @@ export function threads(offerId) {
         lastFromMe: !!l?.from_me,
         unread: !!r.last_in && (!r.read_at || r.read_at < r.last_in),
         window: windowFor(r.last_in),
-        leadId: leadFor(offerId, r.username)
+        leadId: leadFor(offerId, r.username),
+        notLead: !!r.not_lead
       };
     });
 }
@@ -508,13 +548,35 @@ export function thread(peer, offerId, { markRead = true } = {}) {
   const p = db.prepare('SELECT * FROM ig_peers WHERE user_id = ? AND peer_id = ?').get(userId, String(peer));
   if (!p) return null;
   const messages = db
-    .prepare('SELECT mid, from_me, text, at FROM ig_messages WHERE user_id = ? AND peer_id = ? ORDER BY at, rowid')
+    .prepare('SELECT mid, from_me, text, at, media FROM ig_messages WHERE user_id = ? AND peer_id = ? ORDER BY at, rowid')
     .all(userId, p.peer_id)
     .slice(-300)
-    .map((m) => ({ id: m.mid, fromMe: !!m.from_me, text: m.text, at: m.at }));
+    .map((m) => {
+      let media = [];
+      try {
+        media = JSON.parse(m.media || '[]').filter((x) => x && /^https:\/\//.test(x.url || '')).map((x) => ({ ...x, label: mediaWord(x.type) }));
+      } catch {}
+      // "[Photo]" is only a stand-in for lists: hide it when the photo itself is there
+      const placeholder = media.length && /^\[[^\]]+\]$/.test(m.text);
+      return { id: m.mid, fromMe: !!m.from_me, text: placeholder ? '' : m.text, at: m.at, media };
+    });
   if (markRead) db.prepare('UPDATE ig_peers SET read_at = ? WHERE user_id = ? AND peer_id = ?').run(new Date().toISOString(), userId, p.peer_id);
   const lastIn = [...messages].reverse().find((m) => !m.fromMe)?.at || null;
-  return { peer: p.peer_id, username: p.username, handle: handleOf(p.username), messages, window: windowFor(lastIn), leadId: leadFor(offerId, p.username) };
+  return { peer: p.peer_id, username: p.username, handle: handleOf(p.username), messages, window: windowFor(lastIn), leadId: leadFor(offerId, p.username), notLead: !!p.not_lead };
+}
+
+/** Mark a conversation "Not a lead" (or undo it): automations, follow-ups and auto-adding leave them alone. */
+export function setNotLead(peer, on) {
+  const userId = uid();
+  const n = db.prepare('UPDATE ig_peers SET not_lead = ? WHERE user_id = ? AND peer_id = ?').run(on ? 1 : 0, userId, String(peer)).changes;
+  if (!n) throw new Error('Conversation not found');
+  return !!on;
+}
+/** Is this person marked "Not a lead" on this account (by Instagram id or @handle)? */
+function isNotLead(a, peer, username) {
+  return !!db
+    .prepare('SELECT 1 FROM ig_peers WHERE user_id = ? AND ig_id = ? AND not_lead = 1 AND (peer_id = ? OR (? != \'\' AND lower(username) = ?))')
+    .get(a.user_id, a.ig_id, String(peer || ''), String(username || ''), String(username || '').toLowerCase());
 }
 
 /** The conversation with a lead, found by its @handle. */
@@ -678,6 +740,7 @@ function addLead(r, username) {
 }
 
 async function onMessage(a, { peer, mid, text, first, username }) {
+  if (isNotLead(a, peer, username)) return;
   // one automatic reply per message: a matching keyword first, else the welcome
   const kw = rulesOf(a, 'keyword').find((r) => matches(r, text));
   const r = kw || (first ? rulesOf(a, 'welcome')[0] : null);
@@ -699,6 +762,7 @@ async function onMessage(a, { peer, mid, text, first, username }) {
 
 async function onComment(a, { id, text, from }) {
   const userId = a.user_id;
+  if (isNotLead(a, from.id, from.username)) return;
   const r = rulesOf(a, 'comment').find((x) => matches(x, text));
   if (!r || !logRun(r, String(from.id || ''), `comment:${id}`, 'sending')) return;
   addLead(r, from.username);
@@ -726,7 +790,7 @@ export async function followupTick() {
       const rows = db
         .prepare(
           `SELECT m.peer_id, m.mid, m.at, p.username FROM ig_messages m JOIN ig_peers p ON p.user_id = m.user_id AND p.peer_id = m.peer_id
-           WHERE m.user_id = ? AND p.ig_id = ? AND m.from_me = 0 AND m.at <= ? AND m.at > ?
+           WHERE m.user_id = ? AND p.ig_id = ? AND p.not_lead = 0 AND m.from_me = 0 AND m.at <= ? AND m.at > ?
              AND m.at = (SELECT max(at) FROM ig_messages x WHERE x.user_id = m.user_id AND x.peer_id = m.peer_id)`
         )
         .all(r.user_id, r.ig_id, new Date(now - r.wait_minutes * 60e3).toISOString(), new Date(now - WINDOW_MS + 10 * 60e3).toISOString());

@@ -1,5 +1,5 @@
 import { json, error } from '@sveltejs/kit';
-import { thread, send } from '$lib/server/instagram.js';
+import { thread, send, setNotLead } from '$lib/server/instagram.js';
 
 // one conversation (?peer=<Instagram id>, only ever from your own stored conversations)
 export function GET({ url, locals }) {
@@ -7,10 +7,11 @@ export function GET({ url, locals }) {
   if (!t) error(404, 'Conversation not found');
   return json(t);
 }
-// send a reply: { peer, text }
+// send a reply: { peer, text } | mark "Not a lead": { peer, notLead: true|false }
 export async function POST({ request }) {
-  const { peer, text } = await request.json().catch(() => ({}));
+  const { peer, text, notLead } = await request.json().catch(() => ({}));
   try {
+    if (typeof notLead === 'boolean') return json({ notLead: setNotLead(String(peer || ''), notLead) });
     return json(await send(String(peer || ''), text));
   } catch (e) {
     error(400, e.message);
