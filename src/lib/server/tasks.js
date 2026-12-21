@@ -124,7 +124,9 @@ export function listTasks({ leadId = null, open = false } = {}) {
     : db.prepare(`${SELECT} WHERE t.user_id = ? ${open ? 'AND t.done_at IS NULL' : ''} ORDER BY t.due_date, t.id`).all(userId);
   const now = Date.now();
   const list = rows.map((r) => shape(r, now));
+  // callbacks with a day and no time show as tasks: everywhere, and on their own lead
   if (!leadId && open) list.push(...timelessCallbacks(now));
+  if (leadId) list.push(...timelessCallbacks(now).filter((t) => t.leadId === Number(leadId)));
   return list.sort((a, b) => a.done - b.done || (a.done ? 0 : a.remindAt.localeCompare(b.remindAt)));
 }
 

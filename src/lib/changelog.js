@@ -34,7 +34,8 @@ export const CHANGELOG = [
       'Edit sidebar: drag the tabs into your order and hide the ones you don’t use (also in Settings > Sidebar). It’s saved to your account, so it’s the same everywhere.',
       'Today lines up: both columns end level, and a call that needs an outcome shows its buttons under the name so the name isn’t cut off.',
       'Add a task on Today for a specific day and time, not just your next admin time.',
-      'The email box on a lead has a Template dropdown with all your templates, and “New template…” to make one without leaving the email. It goes straight into the email once saved.'
+      'The email box on a lead has a Template dropdown with all your templates, and “New template…” to make one without leaving the email. It goes straight into the email once saved.',
+      'A lead’s Tasks box now shows its callbacks too, so you can tick them off or reschedule them right there.'
     ]
   },
   {

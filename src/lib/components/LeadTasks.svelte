@@ -91,7 +91,7 @@
   {#if open.length}
     <ul class="list">
       {#each open as t (t.id)}
-        <TaskRow task={t} {tz} {today} showLead={false} ondeleted={remove} />
+        <TaskRow task={t} {tz} {today} showLead={false} ondeleted={t.callback ? null : remove} />
       {/each}
     </ul>
   {:else if !adding}
