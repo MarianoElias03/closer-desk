@@ -38,6 +38,15 @@ export function load({ locals }) {
     // your business hours (Calendar's business-hours view)
     hours: parseHours(s['calendar.hours']),
     // your day plan (Settings > Business hours), shown on Today and the Calendar only
-    blocks: parseBlocks(s['calendar.blocks'])
+    blocks: parseBlocks(s['calendar.blocks']),
+    // your sidebar's order and what you've hidden (Tasks starts hidden)
+    navLayout: (() => {
+      try {
+        const v = JSON.parse(s['nav.layout'] || '');
+        return { order: Array.isArray(v.order) ? v.order : [], hidden: Array.isArray(v.hidden) ? v.hidden : ['/tasks'] };
+      } catch {
+        return { order: [], hidden: ['/tasks'] };
+      }
+    })()
   };
 }

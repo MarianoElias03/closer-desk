@@ -9,6 +9,8 @@
   import FormSettings from '$lib/components/FormSettings.svelte';
   import EmailTemplates from '$lib/components/EmailTemplates.svelte';
   import DayPlan from '$lib/components/DayPlan.svelte';
+  import NavEditor from '$lib/components/NavEditor.svelte';
+  import { NAV, orderNav } from '$lib/nav.js';
   import { toast } from '$lib/toast.svelte.js';
   import { relative } from '$lib/fmt.js';
   import { signOut } from '$lib/signOut.js';
@@ -129,6 +131,17 @@
     {:else if !data.notify.verified || !data.notify.mailOn}
       <p class="faint">{data.notify.mailOn ? 'Confirm your email under Account to get these.' : "This server can't send email yet, so these are switched off for now."}</p>
     {/if}
+  </section>
+
+  <section class="panel" id="sidebar">
+    <h2>Sidebar</h2>
+    <p class="faint small">Drag to put the tabs in your order, and hide the ones you don't use. On a computer you can also do this with Edit sidebar under the tabs.</p>
+    {#key page.data.navLayout}
+      <NavEditor
+        items={orderNav(NAV.filter((n) => !n.all && (!n.role || page.data.offer?.roles.includes(n.role)) && (!n.inbox || page.data.ig?.configured || page.data.ig?.connected || page.data.phone?.sms)), page.data.navLayout)}
+        layout={page.data.navLayout}
+      />
+    {/key}
   </section>
 
   <EmailTemplates />

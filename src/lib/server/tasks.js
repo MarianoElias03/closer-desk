@@ -1,4 +1,4 @@
-import { db, asUser, currentUser, getSettings, atFrom } from './db.js';
+import { db, asUser, currentUser, getSettings, atFrom, updateColdLead, updateCall, cleanTime } from './db.js';
 import { pushAll } from './push.js';
 import { dayKey, addDays } from '../time.js';
 import { parseHours, parseBlocks, blocksOn, toMin } from '../hours.js';
@@ -88,26 +88,30 @@ export function timelessCallbacks(now = Date.now()) {
      ORDER BY (date IS NULL), at DESC, id DESC LIMIT 1`
   );
   const out = [];
+  const ticked = new Set(db.prepare('SELECT key FROM callback_done WHERE user_id = ?').all(userId).map((r) => r.key));
   for (const l of leads) {
     const d = latest.get(l.id);
-    if (d?.outcome !== 'callback' || d.cb_time) continue;
+    if (d?.outcome !== 'callback' || d.cb_time || ticked.has(`lead:${l.id}:${l.follow_up}`)) continue;
     const name = l.contact || l.business || l.phone || 'lead';
     const at = atFrom(l.follow_up, start);
     out.push({ id: `cb-${l.id}`, leadId: l.id, offerId: l.offer_id, lead: name, title: `Call back ${name}`, note: [d.reason, d.note].filter(Boolean).join(' · '), when: 'day', date: l.follow_up, time: null, remindAt: at, due: Date.parse(at) <= now, notified: false, done: false, callback: true });
   }
-  // closing calls marked "callback" with a day and no time (until you book or log the next call)
+  // closing calls marked "callback" (until you book or log the next call): these aren't on your
+  // calendar, so they're tasks for their day, at their time if one was given
   const calls = db
     .prepare(
-      `SELECT c.id, c.offer_id, c.prospect, c.callback_date, (SELECT l.id FROM leads l WHERE l.call_id = c.id LIMIT 1) AS lead_id
+      `SELECT c.id, c.offer_id, c.prospect, c.callback_date, c.callback_time, (SELECT l.id FROM leads l WHERE l.call_id = c.id LIMIT 1) AS lead_id
        FROM calls c JOIN offers o ON o.id = c.offer_id
-       WHERE o.user_id = ? AND c.outcome = 'callback' AND c.callback_date BETWEEN ? AND ? AND (c.callback_time IS NULL OR c.callback_time = '')`
+       WHERE o.user_id = ? AND c.outcome = 'callback' AND c.callback_date BETWEEN ? AND ?`
     )
     .all(userId, addDays(today, -30), addDays(today, 30));
   for (const c of calls) {
+    if (ticked.has(`call:${c.id}:${c.callback_date}`)) continue;
     if (c.lead_id && out.some((t) => t.leadId === c.lead_id)) continue;
     const name = c.prospect || 'them';
-    const at = atFrom(c.callback_date, start);
-    out.push({ id: `cc-${c.id}`, leadId: c.lead_id, offerId: c.offer_id, lead: name, title: `Call back ${name}`, note: 'After your sales call', when: 'day', date: c.callback_date, time: null, remindAt: at, due: Date.parse(at) <= now, notified: false, done: false, callback: true });
+    const time = cleanTime(c.callback_time);
+    const at = atFrom(c.callback_date, time || start);
+    out.push({ id: `cc-${c.id}`, leadId: c.lead_id, offerId: c.offer_id, lead: name, title: `Call back ${name}`, note: 'After your sales call', when: time ? 'time' : 'day', date: c.callback_date, time, remindAt: at, due: Date.parse(at) <= now, notified: false, done: false, callback: true });
   }
   return out;
 }
@@ -167,7 +171,55 @@ export function getTask(id) {
   return r ? shape(r) : null;
 }
 
+/** Tick off a callback shown as a task ('cb-<lead>' / 'cc-<call>') for the day it's set for. */
+function callbackDone(id) {
+  const userId = uid();
+  const t = timelessCallbacks().find((x) => x.id === id);
+  if (!t) throw new Error('That callback is already done or gone');
+  const key = id.startsWith('cb-') ? `lead:${t.leadId}:${t.date}` : `call:${id.slice(3)}:${t.date}`;
+  db.prepare('INSERT OR IGNORE INTO callback_done(user_id, key, at) VALUES(?, ?, ?)').run(userId, key, new Date().toISOString());
+  return { ...t, done: true };
+}
+
+/**
+ * Move a task or a callback to another day (and maybe a time). A callback given a time goes on your
+ * calendar like any timed callback; a task given a time reminds you then.
+ */
+export function reschedule(id, date, time) {
+  if (!DATE.test(date || '')) throw new Error('Pick the new day');
+  const t = TIME.test(time || '') ? time : null;
+  const sid = String(id);
+  if (sid.startsWith('cb-')) {
+    const leadId = Number(sid.slice(3));
+    const l = db.prepare('SELECT l.id, l.offer_id FROM leads l JOIN offers o ON o.id = l.offer_id WHERE l.id = ? AND o.user_id = ?').get(leadId, uid());
+    if (!l) throw new Error('Lead not found');
+    updateColdLead(l.offer_id, l.id, { followUp: date });
+    const d = db.prepare("SELECT id FROM lead_dials WHERE lead_id = ? AND label = '' AND outcome = 'callback' ORDER BY (date IS NULL), at DESC, id DESC LIMIT 1").get(l.id);
+    if (d) db.prepare('UPDATE lead_dials SET cb_time = ? WHERE id = ?').run(cleanTime(t), d.id);
+    return { leadId: l.id, calendar: !!t };
+  }
+  if (sid.startsWith('cc-')) {
+    updateCall(sid.slice(3), { callbackDate: date, callbackTime: t || '' });
+    return { calendar: false };
+  }
+  const row = db.prepare('SELECT at_kind FROM lead_tasks WHERE id = ? AND user_id = ?').get(Number(id), uid());
+  if (!row) throw new Error('Task not found');
+  const kind = t ? 'time' : row.at_kind === 'time' ? 'day' : row.at_kind;
+  db.prepare('UPDATE lead_tasks SET due_date = ?, due_time = ?, at_kind = ?, notified_at = NULL, done_at = NULL WHERE id = ?').run(date, t, kind, Number(id));
+  return { task: getTask(id) };
+}
+
+/** Done tasks from the last two weeks (the Tasks page). */
+export function recentDone() {
+  const since = new Date(Date.now() - 14 * 864e5).toISOString();
+  return db.prepare(`${SELECT} WHERE t.user_id = ? AND t.done_at >= ? ORDER BY t.done_at DESC LIMIT 100`).all(uid(), since).map((r) => shape(r));
+}
+
 export function setDone(id, done) {
+  if (/^c[bc]-/.test(String(id))) {
+    if (!done) throw new Error('Set the callback again on the lead');
+    return callbackDone(String(id));
+  }
   const n = db.prepare('UPDATE lead_tasks SET done_at = ? WHERE id = ? AND user_id = ?').run(done ? new Date().toISOString() : null, Number(id), uid()).changes;
   if (!n) throw new Error('Task not found');
   return getTask(id);

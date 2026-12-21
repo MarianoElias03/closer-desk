@@ -146,6 +146,7 @@
 </header>
 
 <div class="grid" class:solo={!has('sdr') && !has('dm')}>
+  <div class="col">
   {#if !has('sdr') && has('dm')}
   <DmPad today={data.today} day={data.dmToday} leads={data.dmOpenLeads} />
   {/if}
@@ -206,6 +207,9 @@
   </section>
   {/if}
 
+  <TasksPanel />
+  </div>
+
   <div class="col">
   <section class="panel calls">
     <div class="sec-head">
@@ -242,8 +246,6 @@
       </ul>
     {/if}
   </section>
-
-  <TasksPanel />
   </div>
 
   <section class="panel month">

@@ -3,7 +3,8 @@
   import { page } from '$app/state';
   import Icon from './Icon.svelte';
   import { toast } from '$lib/toast.svelte.js';
-  import { taskState, markDone, refreshDue, remindLabel } from '$lib/tasks.svelte.js';
+  import { taskState, refreshDue, remindLabel } from '$lib/tasks.svelte.js';
+  import TaskRow from './TaskRow.svelte';
   import { dayKey } from '$lib/time.js';
 
   let tasks = $state(null);
@@ -100,19 +101,7 @@
       <h3 class:due={g.key === 'due'}>{g.label}</h3>
       <ul>
         {#each g.items as t (t.id)}
-          <li class:due={t.due}>
-            {#if t.callback}
-              <a class="tick cbk" href={t.leadId ? `/leads/${t.leadId}?offer=${t.offerId}` : `/reporting/closing?offer=${t.offerId}`} data-sveltekit-reload title="Open the lead to call and log what happened" aria-label="Open {t.lead}"><Icon name="phone" size={12} /></a>
-            {:else}
-              <button class="tick" onclick={() => markDone(t)} aria-label="Mark {t.title} done"></button>
-            {/if}
-            <span class="tx">
-              <b>{t.title}</b>
-              <span class="small faint">
-                {#if t.callback}Callback{t.note ? `, ${t.note}` : ''}{' · '}{t.due ? (t.date < today ? `was due ${t.date.slice(8)}/${t.date.slice(5, 7)}` : 'today') : remindLabel(t, tz)}{:else}{#if t.leadId}<a href="/leads/{t.leadId}?offer={t.offerId}" data-sveltekit-reload>{t.lead || 'Lead'}</a>{' · '}{/if}{t.due ? 'Due now' : remindLabel(t, tz)}{/if}
-              </span>
-            </span>
-          </li>
+          <TaskRow task={t} {tz} {today} />
         {/each}
       </ul>
     {/each}
@@ -169,32 +158,6 @@
     display: grid;
     gap: 6px;
   }
-  li {
-    display: flex;
-    align-items: start;
-    gap: 10px;
-    padding: 8px 10px;
-    border-radius: 10px;
-    border: 1px solid var(--line-2);
-    background: var(--raised);
-  }
-  li.due {
-    border-color: color-mix(in srgb, var(--yellow) 60%, transparent);
-    background: var(--yellow-soft);
-  }
-  .tick {
-    flex: none;
-    width: 20px;
-    height: 20px;
-    margin-top: 1px;
-    border-radius: 6px;
-    border: 2px solid var(--line);
-    background: var(--raised);
-    padding: 0;
-  }
-  .tick:hover {
-    border-color: var(--green);
-  }
   .sec-head {
     flex-wrap: wrap;
     gap: 8px;
@@ -236,19 +199,6 @@
     font-size: 13px;
     color: var(--ink-2);
     text-decoration: underline;
-  }
-  .cbk {
-    display: grid;
-    place-items: center;
-    border-color: color-mix(in srgb, var(--yellow) 70%, transparent);
-    color: var(--yellow-ink);
-  }
-  .tx {
-    flex: 1;
-    display: grid;
-    gap: 2px;
-    min-width: 0;
-    overflow-wrap: anywhere;
   }
   @media (max-width: 620px) {
     .tp {

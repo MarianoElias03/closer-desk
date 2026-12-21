@@ -1047,7 +1047,13 @@ db.exec(`CREATE TABLE IF NOT EXISTS lead_tasks (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS lead_tasks_open ON lead_tasks(user_id, done_at, notified_at);
-CREATE INDEX IF NOT EXISTS lead_tasks_lead ON lead_tasks(lead_id);`);
+CREATE INDEX IF NOT EXISTS lead_tasks_lead ON lead_tasks(lead_id);
+CREATE TABLE IF NOT EXISTS callback_done (
+  user_id INTEGER NOT NULL,
+  key TEXT NOT NULL,
+  at TEXT NOT NULL,
+  PRIMARY KEY (user_id, key)
+);`);
 
 // email templates you start an email from (files attached to one are call_files under 'tpl:<id>')
 db.exec(`CREATE TABLE IF NOT EXISTS email_templates (

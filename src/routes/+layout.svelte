@@ -5,6 +5,9 @@
   import Icon from '$lib/components/Icon.svelte';
   import Toasts from '$lib/components/Toasts.svelte';
   import TaskAlerts from '$lib/components/TaskAlerts.svelte';
+  import NavEditor from '$lib/components/NavEditor.svelte';
+  import { NAV, orderNav, DEFAULT_HIDDEN } from '$lib/nav.js';
+  import { taskState } from '$lib/tasks.svelte.js';
   import CallPicker from '$lib/components/CallPicker.svelte';
   import LeadPanel from '$lib/components/LeadPanel.svelte';
   import Tour from '$lib/components/Tour.svelte';
@@ -19,24 +22,6 @@
   let { data, children } = $props();
   let syncing = $state(false);
 
-  const NAV = [
-    { href: '/dashboard', label: 'Today', icon: 'today' },
-    { href: '/dm', label: 'DM Setting', icon: 'chat', role: 'dm' },
-    { href: '/leads', label: 'Leads', icon: 'users' },
-    // Instagram DMs; in the phone's bottom bar only once Instagram is connected
-    { href: '/inbox', label: 'Inbox', icon: 'mail', inbox: true },
-    // Dialling, Closing, Bookings and Closer flow: one Reporting tab, with tabs across the top of each
-    { href: '/reporting', label: 'Reporting', short: 'Reports', icon: 'chart', reports: true },
-    { href: '/calendar', label: 'Calendar', icon: 'calendar' },
-    { href: '/teams', label: 'Teams', icon: 'trophy' },
-    { href: '/overall', label: 'Overall', icon: 'chart', all: true },
-    { href: '/overall/calendar', label: 'Calendar', icon: 'calendar', all: true },
-    // not in the phone's bottom bar (it's full); on a phone it's reached from Settings
-    { href: '/automations', label: 'Automations', icon: 'bolt', desktop: true },
-    { href: '/integrations', label: 'Integrations', icon: 'layers', desktop: true },
-    { href: '/settings', label: 'Settings', icon: 'settings' }
-    // Admin: from Settings, and a Reporting tab for admin accounts
-  ];
   // Inside an offer: only the tabs for the roles picked on it (no Overall). On "All offers" (the
   // Overall page): just Overall, since every other tab belongs to one offer.
   const allOffers = $derived(page.url.pathname.startsWith('/overall'));
@@ -67,11 +52,15 @@
     page.url.pathname;
     queueMicrotask(() => document.querySelector('.rtabs a.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' }));
   });
-  const nav = $derived(
-    (allOffers ? NAV.filter((n) => n.all) : NAV.filter((n) => !n.all && (!n.role || data.offer?.roles.includes(n.role)) && (!n.reports || reports.length))).filter(
+  // every tab this offer can have, in your order (Edit sidebar); then without the ones you've hidden
+  const navAll = $derived.by(() => {
+    const list = (allOffers ? NAV.filter((n) => n.all) : NAV.filter((n) => !n.all && (!n.role || data.offer?.roles.includes(n.role)) && (!n.reports || reports.length))).filter(
       (n) => (!n.admin || isAdmin) && (!n.inbox || data.ig?.configured || data.ig?.connected || data.phone?.sms)
-    )
-  );
+    );
+    return orderNav(list, data.navLayout);
+  });
+  const nav = $derived(allOffers ? navAll : navAll.filter((n) => !(data.navLayout?.hidden || DEFAULT_HIDDEN).includes(n.href) || active(n.href)));
+  let editingNav = $state(false);
   // an admin looking at someone else's account ("view as" from the admin console)
   async function stopViewAs() {
     await fetch('/api/admin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'stop-view-as' }) });
@@ -168,7 +157,7 @@
       <span class="name">Closer Desk<small>Sales tracker</small></span>
     </a>
     <div class="offer"><OfferSwitcher offer={data.offer} offers={data.offers} /></div>
-    <nav>
+    <nav class:hide={editingNav}>
       {#each nav as n}
         <a href={hrefFor(n)} class:active={active(n.href)} class:desk={n.desktop || (n.inbox && !data.ig?.connected && !data.phone?.sms)} aria-current={active(n.href) ? 'page' : undefined}>
           <Icon name={n.icon} size={19} />
@@ -176,9 +165,17 @@
           {#if n.inbox && inboxNew}<span class="nbadge" title="{inboxNew} unread conversation{inboxNew === 1 ? '' : 's'}">{inboxNew}</span>{/if}
           {#if n.href === '/teams' && data.teamsNew}<span class="nbadge" title="{data.teamsNew} new on your teams' timelines">{data.teamsNew}</span>{/if}
           {#if n.href === '/reporting' && reportsNew}<span class="nbadge" title={reportsNewTitle}>{reportsNew}</span>{/if}
+          {#if n.href === '/tasks' && taskState.due.length}<span class="nbadge" title="{taskState.due.length} due">{taskState.due.length}</span>{/if}
         </a>
       {/each}
     </nav>
+    {#if !allOffers}
+      {#if editingNav}
+        <div class="navedit"><NavEditor items={navAll} layout={data.navLayout} ondone={() => (editingNav = false)} compact /></div>
+      {:else}
+        <button class="editnav" onclick={() => (editingNav = true)} title="Reorder or hide sidebar items"><Icon name="edit" size={13} />Edit sidebar</button>
+      {/if}
+    {/if}
     {#if !allOffers}<div class="timer"><WorkTimer offerId={data.offer.id} /></div>{/if}
     <button class="sync" onclick={sync} disabled={syncing} title="Pull calendar events and Fathom recordings now">
       <span class="spin" class:on={syncing}><Icon name="refresh" size={16} /></span>
@@ -234,6 +231,7 @@
     position: sticky;
     top: 0;
     height: 100vh;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 22px;
@@ -393,6 +391,31 @@
   .timer-m {
     display: none;
   }
+  nav.hide {
+    display: none;
+  }
+  .editnav {
+    align-self: start;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 2px 0 0 10px;
+    padding: 2px 4px;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 12px;
+    color: var(--ink-3);
+    cursor: pointer;
+    opacity: 0.8;
+  }
+  .editnav:hover {
+    color: var(--ink);
+    opacity: 1;
+  }
+  .navedit {
+    margin-top: 6px;
+  }
   .lbl-s {
     display: none;
   }
@@ -449,9 +472,12 @@
       backdrop-filter: blur(12px);
       border-right: 0;
       border-top: 1px solid var(--line-2);
+      overflow: visible;
     }
     .brand,
     .me,
+    .editnav,
+    .navedit,
     .sync,
     .timer,
     .offer {

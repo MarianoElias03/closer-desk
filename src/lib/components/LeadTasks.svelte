@@ -5,6 +5,7 @@
   import Icon from './Icon.svelte';
   import { toast } from '$lib/toast.svelte.js';
   import { taskState, markDone, refreshDue, remindLabel } from '$lib/tasks.svelte.js';
+  import TaskRow from './TaskRow.svelte';
 
   let { lead } = $props();
   let tasks = $state([]);
@@ -90,15 +91,7 @@
   {#if open.length}
     <ul class="list">
       {#each open as t (t.id)}
-        <li class:due={t.due}>
-          <button class="tick" onclick={() => markDone(t)} aria-label="Mark {t.title} done"></button>
-          <span class="tx">
-            <b>{t.title}</b>
-            {#if t.note}<span class="muted small">{t.note}</span>{/if}
-            <span class="small {t.due ? 'duetxt' : 'faint'}"><Icon name="clock" size={12} />{t.due ? 'Due now' : remindLabel(t, tz)}</span>
-          </span>
-          <button class="btn small ghost" onclick={() => remove(t)} aria-label="Delete {t.title}"><Icon name="trash" size={14} /></button>
-        </li>
+        <TaskRow task={t} {tz} {today} showLead={false} ondeleted={remove} />
       {/each}
     </ul>
   {:else if !adding}
