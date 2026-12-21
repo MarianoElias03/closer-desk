@@ -53,7 +53,7 @@
 
 <section class="panel tp" id="tasks">
   <div class="sec-head">
-    <h2>Tasks</h2>
+    <h2>Today's tasks</h2>
     {#if tasks?.length}<span class="faint small">{tasks.length} open</span>{/if}
   </div>
   <form class="quick" onsubmit={add}>
@@ -70,11 +70,15 @@
       <ul>
         {#each g.items as t (t.id)}
           <li class:due={t.due}>
-            <button class="tick" onclick={() => markDone(t)} aria-label="Mark {t.title} done"></button>
+            {#if t.callback}
+              <a class="tick cbk" href="/leads/{t.leadId}" title="Open the lead to call and log what happened" aria-label="Open {t.lead}"><Icon name="phone" size={12} /></a>
+            {:else}
+              <button class="tick" onclick={() => markDone(t)} aria-label="Mark {t.title} done"></button>
+            {/if}
             <span class="tx">
               <b>{t.title}</b>
               <span class="small faint">
-                {#if t.leadId}<a href="/leads/{t.leadId}">{t.lead || 'Lead'}</a>{' · '}{/if}{t.due ? 'Due now' : remindLabel(t, tz)}
+                {#if t.callback}Callback{t.note ? `, ${t.note}` : ''}{' · '}{t.due ? (t.date < today ? `was due ${t.date.slice(8)}/${t.date.slice(5, 7)}` : 'today') : remindLabel(t, tz)}{:else}{#if t.leadId}<a href="/leads/{t.leadId}">{t.lead || 'Lead'}</a>{' · '}{/if}{t.due ? 'Due now' : remindLabel(t, tz)}{/if}
               </span>
             </span>
           </li>
@@ -156,6 +160,12 @@
   }
   .tick:hover {
     border-color: var(--green);
+  }
+  .cbk {
+    display: grid;
+    place-items: center;
+    border-color: color-mix(in srgb, var(--yellow) 70%, transparent);
+    color: var(--yellow-ink);
   }
   .tx {
     flex: 1;

@@ -12,6 +12,9 @@ import { parseHours, parseBlocks, blocksOn, toMin } from '../hours.js';
  *   next two weeks, it's due when your business hours start that day.
  * - 'day': when your business hours start that day
  * The reminder time is worked out from your plan as it is now, so moving a block moves its tasks.
+ *
+ * Callbacks set for a day with no time aren't on the calendar: they show here as a task for that day
+ * ("Call back Amy"), due when your business hours start, until you log what happened on the lead.
  */
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -68,18 +71,47 @@ function shape(r, now = Date.now()) {
   };
 }
 
-/** Your tasks: on one lead (open first, then done), or every open one. */
+/** Callbacks with a day and no time (latest outcome on the lead, no booked call), from a month back to a month ahead. */
+export function timelessCallbacks(now = Date.now()) {
+  const userId = uid();
+  const s = getSettings();
+  const today = dayKey(now, s.timezone);
+  const start = parseHours(s['calendar.hours']).start;
+  const leads = db
+    .prepare(
+      `SELECT l.id, l.offer_id, l.contact, l.business, l.phone, l.follow_up FROM leads l JOIN offers o ON o.id = l.offer_id LEFT JOIN calls c ON c.id = l.call_id
+       WHERE o.user_id = ? AND l.follow_up BETWEEN ? AND ? AND (l.call_id IS NULL OR c.id IS NULL OR c.status = 'cancelled')`
+    )
+    .all(userId, addDays(today, -30), addDays(today, 30));
+  const latest = db.prepare(
+    `SELECT outcome, reason, note, cb_time FROM lead_dials WHERE lead_id = ? AND label = '' AND outcome IS NOT NULL AND outcome != ''
+     ORDER BY (date IS NULL), at DESC, id DESC LIMIT 1`
+  );
+  const out = [];
+  for (const l of leads) {
+    const d = latest.get(l.id);
+    if (d?.outcome !== 'callback' || d.cb_time) continue;
+    const name = l.contact || l.business || l.phone || 'lead';
+    const at = atFrom(l.follow_up, start);
+    out.push({ id: `cb-${l.id}`, leadId: l.id, offerId: l.offer_id, lead: name, title: `Call back ${name}`, note: [d.reason, d.note].filter(Boolean).join(' · '), when: 'day', date: l.follow_up, time: null, remindAt: at, due: Date.parse(at) <= now, notified: false, done: false, callback: true });
+  }
+  return out;
+}
+
+/** Your tasks: on one lead (open first, then done), or every open one (with timeless callbacks). */
 export function listTasks({ leadId = null, open = false } = {}) {
   const userId = uid();
   const rows = leadId
     ? db.prepare(`${SELECT} WHERE t.user_id = ? AND t.lead_id = ? ORDER BY (t.done_at IS NOT NULL), t.done_at DESC, t.due_date, t.id`).all(userId, Number(leadId))
     : db.prepare(`${SELECT} WHERE t.user_id = ? ${open ? 'AND t.done_at IS NULL' : ''} ORDER BY t.due_date, t.id`).all(userId);
   const now = Date.now();
-  return rows.map((r) => shape(r, now)).sort((a, b) => a.done - b.done || (a.done ? 0 : a.remindAt.localeCompare(b.remindAt)));
+  const list = rows.map((r) => shape(r, now));
+  if (!leadId && open) list.push(...timelessCallbacks(now));
+  return list.sort((a, b) => a.done - b.done || (a.done ? 0 : a.remindAt.localeCompare(b.remindAt)));
 }
 
-/** Tasks that have reminded you and aren't done (the alert on every page). */
-export const dueTasks = () => listTasks({ open: true }).filter((t) => t.due);
+/** Tasks that have reminded you and aren't done (the alert on every page; callbacks stay on Today). */
+export const dueTasks = () => listTasks({ open: true }).filter((t) => t.due && !t.callback);
 
 function clean(b) {
   const title = String(b.title || '').replace(/\s+/g, ' ').trim().slice(0, 160);

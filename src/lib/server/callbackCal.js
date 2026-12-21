@@ -7,8 +7,9 @@ import { dayKey, addDays } from '../time.js';
 
 /**
  * Callbacks on the calendar. A lead whose latest outcome is a callback, with a follow-up date of today
- * or later and no booked call, gets one event on the primary Google Calendar: at the callback time if
- * one was given (15 minutes, reminder 10 minutes before), otherwise all day.
+ * or later, a callback time and no booked call, gets one event on the primary Google Calendar at that
+ * time (15 minutes, reminder 10 minutes before). A callback with a day but no time stays off the
+ * calendar: it shows as a task on Today for that day instead.
  *
  * The CRM is the source of truth and this keeps the calendar in step with it: a new date or time moves
  * the event, and once the callback is no longer wanted (they booked, another outcome, undo, the lead
@@ -39,6 +40,8 @@ function wanted(today) {
   for (const l of leads) {
     const d = latest.get(l.id);
     if (d?.outcome !== 'callback') continue;
+    // no time: not on the calendar, it's a task on Today for that day instead (tasks.js)
+    if (!d.cb_time) continue;
     out.set(l.id, { ...l, time: d.cb_time || null, reason: d.reason || '', note: d.note || '' });
   }
   return out;

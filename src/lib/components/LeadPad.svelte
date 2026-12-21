@@ -82,10 +82,6 @@
     if (busy || !String(reason || '').trim()) return;
     const followUp = outcome === 'callback' ? cbDate || addDays(today, 1) : null;
     const book = outcome === 'booked' && !hasCall && !bkSkip;
-    if (outcome === 'callback' && !cbTime) {
-      toast('Pick a time for the callback first', 'error');
-      return timeBox?.focus();
-    }
     if (book && (!bkDate || !bkTime)) {
       toast('Pick the date and time of the call first', 'error');
       return timeBox?.focus();
@@ -212,7 +208,8 @@
             <button class="btn small" class:primary={cbDate === addDays(today, n)} onclick={() => (cbDate = addDays(today, n))}>{label}</button>
           {/each}
           <input type="date" bind:value={cbDate} min={today} aria-label="Callback date" />
-          <input type="time" bind:this={timeBox} bind:value={cbTime} required aria-label="Callback time" title="Goes on your calendar as a 15-minute slot" />
+          <input type="time" bind:this={timeBox} bind:value={cbTime} aria-label="Callback time (optional)" title="Optional. With a time it goes on your calendar as a 15-minute slot; without one it's a task on Today for that day" />
+          <span class="faint small cbhint">{cbTime ? 'Goes on your calendar' : 'No time: a task for that day, not on your calendar'}</span>
         </div>
       {:else if pending === 'booked' && !hasCall}
         <div class="cb">
