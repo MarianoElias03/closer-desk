@@ -51,8 +51,8 @@
     testing = true;
     try {
       const j = await call('/api/forms', 'POST', { action: 'test' });
-      const bits = [j.pushed ? `a notification to ${j.pushed} browser${j.pushed === 1 ? '' : 's'}` : null, j.emailed ? `an email to ${j.emailed}` : null].filter(Boolean);
-      toast(bits.length ? `Sent ${bits.join(' and ')}` : 'Nothing to send to yet. Turn on notifications or pick an email first.', bits.length ? undefined : 'error');
+      const bits = [j.pushed ? `a notification to ${j.pushed} device${j.pushed === 1 ? '' : 's'} (browsers and phones)` : null, j.emailed ? `an email to ${j.emailed}` : null].filter(Boolean);
+      toast(bits.length ? `Sent ${bits.join(' and ')}` : 'Nothing to send to yet. Turn on notifications here, or sign in to the Android app and allow notifications.', bits.length ? undefined : 'error');
     } catch (e) {
       toast(e.message, 'error');
     } finally {
