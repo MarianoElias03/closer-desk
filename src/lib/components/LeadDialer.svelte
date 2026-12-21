@@ -20,6 +20,72 @@
   const current = $derived((currentId != null && leads.find((l) => l.id === currentId)) || queue[0] || null);
   const due = $derived(allQueued.filter((l) => isDue(l, today)).length);
 
+  // Power dial: once started, each lead you move on to rings by itself after a short countdown, through
+  // your phone system's dialer (or this device's phone app when there's none). You log the outcome here.
+  const WAITS = [3, 5, 10];
+  let power = $state(false);
+  let wait = $state(read('cd-power-wait', 5));
+  let countdown = $state(0);
+  let calledId = null;
+  let timer = null;
+  function read(k, d) {
+    try {
+      const n = Number(localStorage.getItem(k));
+      return WAITS.includes(n) ? n : d;
+    } catch {
+      return d;
+    }
+  }
+  function setWait(n) {
+    wait = n;
+    try {
+      localStorage.setItem('cd-power-wait', String(n));
+    } catch {}
+  }
+  const stopTimer = () => {
+    clearInterval(timer);
+    timer = null;
+    countdown = 0;
+  };
+  const hasNumber = (l) => /\d/.test(String(l?.phone || ''));
+  function ring() {
+    stopTimer();
+    if (!current) return;
+    calledId = current.id;
+    if (!hasNumber(current)) {
+      toast(`${leadName(current)} has no number, skipped`);
+      skip();
+      return;
+    }
+    // a tel: link, so it goes through the same path as every Call button
+    const a = document.createElement('a');
+    a.href = `tel:${current.phone}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+  function startPower() {
+    power = true;
+    ring();
+  }
+  function stopPower() {
+    power = false;
+    stopTimer();
+  }
+  // the next lead comes up: count down, then ring
+  $effect(() => {
+    const id = current?.id;
+    if (!power || id == null || id === calledId) return;
+    stopTimer();
+    if (!hasNumber(current)) return void ring();
+    countdown = wait;
+    timer = setInterval(() => {
+      countdown -= 1;
+      if (countdown <= 0) ring();
+    }, 1000);
+    return stopTimer;
+  });
+
   function logged(e) {
     last = { leadId: e.lead.id, dialId: e.dialId, outcome: e.outcome, name: e.name };
     currentId = null;
@@ -35,6 +101,8 @@
       if (!r.ok) throw new Error();
       const j = await r.json().catch(() => ({}));
       last = null;
+      // back on that lead to log it again, not to ring it again
+      calledId = u.leadId;
       currentId = u.leadId;
       toast(`Took back the ${SDR_OUTCOMES.find((o) => o.key === u.outcome).label.toLowerCase()} on ${u.name}${calendarNote(j.calendar)}`);
       await invalidateAll();
@@ -79,10 +147,29 @@
       </p>
     </div>
     <div class="hacts">
+      {#if current && !power}<button class="btn small primary" onclick={startPower}><Icon name="phone" size={15} />Power dial</button>{/if}
+      {#if power}<button class="btn small" onclick={stopPower}><Icon name="pause" size={15} />Stop power dial</button>{/if}
       {#if skipped.length}<button class="btn small ghost" onclick={() => (skipped = [])}>Bring back {skipped.length} skipped</button>{/if}
       <button class="btn small ghost" onclick={undo} disabled={!last || busy}><Icon name="undo" size={15} />Undo</button>
     </div>
   </div>
+
+  {#if power && current}
+    <div class="power" role="status">
+      {#if countdown > 0}
+        <span><strong>Calling {leadName(current)} in {countdown}</strong></span>
+        <button class="btn small primary" onclick={ring}>Call now</button>
+        <button class="btn small ghost" onclick={stopPower}>Pause</button>
+      {:else}
+        <span><strong>Power dial is on.</strong> Log the outcome and the next lead rings by itself.</span>
+      {/if}
+      <label class="wait">Wait
+        <select value={wait} onchange={(e) => setWait(Number(e.currentTarget.value))}>
+          {#each WAITS as n (n)}<option value={n}>{n} seconds</option>{/each}
+        </select>
+      </label>
+    </div>
+  {/if}
 
   {#if current}
     {#key current.id}
@@ -134,6 +221,38 @@
   }
   .small {
     font-size: 13px;
+  }
+  .hacts {
+    flex-wrap: wrap;
+  }
+  .power {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: var(--blue-soft);
+    border: 1px solid color-mix(in srgb, var(--blue) 35%, transparent);
+    font-size: 14px;
+  }
+  .power > span {
+    flex: 1 1 220px;
+  }
+  .wait {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+  .wait select {
+    font: inherit;
+    color: var(--ink);
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 4px 6px;
   }
   .lead {
     display: grid;

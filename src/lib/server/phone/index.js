@@ -76,6 +76,8 @@ const uid = () => {
 };
 const row = (userId, key) => db.prepare('SELECT * FROM integrations WHERE user_id = ? AND key = ?').get(userId, key);
 const parse = (r) => (r ? { ...r, config: JSON.parse(r.config || '{}'), meta: JSON.parse(r.meta || '{}') } : null);
+// does this install get deliveries? (Zoom Phone only once its app's details are in)
+const hooked = (a, config) => (a.usesWebhook ? a.usesWebhook(config) : true);
 export const hookUrlFor = (origin, token) => `${origin.replace(/\/$/, '')}/api/hooks/phone?k=${token}`;
 const origin = () => (process.env.ORIGIN || '').replace(/\/$/, '');
 
@@ -92,7 +94,7 @@ export function phoneInfo(userId = currentUser()) {
   const p = phoneInstall(userId);
   if (!p) return null;
   const a = PROVIDERS[p.key];
-  return { key: p.key, name: a.name, dialer: a.caps.dialer, sms: a.caps.sms, calls: a.caps.calls, account: p.account, numbers: (p.meta.numbers || []).map((n) => n.number).filter(Boolean) };
+  return { key: p.key, name: a.name, dialer: a.caps.dialer, sms: a.caps.sms, calls: a.caps.calls && hooked(a, p.config), account: p.account, numbers: (p.meta.numbers || []).map((n) => n.number).filter(Boolean) };
 }
 
 /** Install (or update) a phone system: check the keys, register webhooks, keep it. Replaces another phone system. */
@@ -106,7 +108,7 @@ export async function installPhone(key, fields = {}, siteOrigin = origin()) {
     const v = String(fields[f.key] ?? '').trim();
     // a blank secret keeps the saved one
     config[f.key] = v || cur?.config?.[f.key] || '';
-    if (!config[f.key]) throw new Error(`Add the ${f.label}`);
+    if (!config[f.key] && !f.optional) throw new Error(`Add the ${f.label}`);
   }
   // tidy the old webhook before making a new one
   if (cur) await a.disconnect(cur.config, cur.meta).catch(() => {});
@@ -118,7 +120,7 @@ export async function installPhone(key, fields = {}, siteOrigin = origin()) {
     `INSERT INTO integrations(user_id, key, config, meta, secret, hook_token, account, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id, key) DO UPDATE SET config = excluded.config, meta = excluded.meta, secret = excluded.secret, hook_token = excluded.hook_token, account = excluded.account`
   ).run(userId, key, JSON.stringify(config), JSON.stringify({ ...res.meta, numbers: res.numbers }), res.secret || null, token, res.account || a.name, new Date().toISOString());
-  return { account: res.account, numbers: res.numbers.length, hookUrl: a.caps.autoWebhook ? null : hookUrlFor(siteOrigin, token) };
+  return { account: res.account, numbers: res.numbers.length, hookUrl: a.caps.autoWebhook || !hooked(a, config) ? null : hookUrlFor(siteOrigin, token) };
 }
 
 /** Remove: the provider's webhook goes (best effort), then the keys and every call and text kept from it. */
@@ -136,8 +138,8 @@ export async function removePhone(key, userId = uid()) {
 
 /** The webhook URL to paste, for providers whose webhooks are set in their own dashboard. */
 export function manualHookUrl(key, siteOrigin = origin()) {
-  const r = row(uid(), key);
-  return r && !PROVIDERS[key].caps.autoWebhook ? hookUrlFor(siteOrigin, r.hook_token) : null;
+  const r = parse(row(uid(), key));
+  return r && !PROVIDERS[key].caps.autoWebhook && hooked(PROVIDERS[key], r.config) ? hookUrlFor(siteOrigin, r.hook_token) : null;
 }
 
 // ---------- leads by number ----------
@@ -152,10 +154,15 @@ const blocksSms = (l) => String(l?.dnc || '').split(',').includes('sms');
 
 // ---------- deliveries ----------
 
-/** One delivery to /api/hooks/phone. Saves straight away; recordings and notifications follow. */
+/**
+ * One delivery to /api/hooks/phone. Saves straight away; recordings and notifications follow. Returns what
+ * to answer with when the provider wants more than a 200 (Zoom's URL check), else null.
+ */
 export function receiveHook(token, raw, headers, siteOrigin = origin()) {
   const inst = parse(db.prepare('SELECT * FROM integrations WHERE hook_token = ?').get(String(token || '')));
   if (!inst || !PROVIDERS[inst.key]) throw Object.assign(new Error('Unknown webhook'), { status: 404 });
+  const reply = PROVIDERS[inst.key].reply?.(raw, headers, inst);
+  if (reply) return reply;
   const events = PROVIDERS[inst.key].parse(raw, headers, inst, hookUrlFor(siteOrigin, token));
   const later = [];
   asUser(inst.user_id, () => {
@@ -170,7 +177,7 @@ export function receiveHook(token, raw, headers, siteOrigin = origin()) {
         for (const job of later) await job().catch((e) => logError(e, { userId: inst.user_id, path: `/api/hooks/phone (${inst.key})` }));
       });
     }, 0);
-  return events.length;
+  return null;
 }
 
 const fmtDur = (s) => (s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`);
@@ -212,7 +219,7 @@ function ingestCall(inst, ev, later) {
     db.prepare('UPDATE phone_calls SET recording = 1 WHERE user_id = ? AND provider = ? AND ext_id = ?').run(userId, inst.key, ev.id);
     later.push(async () => {
       try {
-        const r = await fetch(ev.recordingUrl, { headers: ev.recordingAuth && a.recordingHeaders ? a.recordingHeaders(inst.config) : {}, signal: AbortSignal.timeout(120000) });
+        const r = await fetch(ev.recordingUrl, { headers: ev.recordingAuth && a.recordingHeaders ? await a.recordingHeaders(inst.config) : {}, signal: AbortSignal.timeout(120000) });
         if (!r.ok || !r.body) throw new Error(`${a.name} recording: HTTP ${r.status}`);
         const type = r.headers.get('content-type') || 'audio/mpeg';
         const ext = /wav/.test(type) ? 'wav' : /mp4|m4a/.test(type) ? 'm4a' : 'mp3';

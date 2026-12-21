@@ -2,12 +2,13 @@ import { json, error } from '@sveltejs/kit';
 import { receiveHook } from '$lib/server/phone/index.js';
 import { logError } from '$lib/server/admin.js';
 
-// Calls and texts from Aircall, JustCall and Dialpad. Open (they have no session): ?k= is the install's
+// Calls and texts from Aircall, JustCall, Dialpad and Zoom Phone. Open (they have no session): ?k= is the install's
 // secret token, and each provider's own check (token, signature) runs too.
 export async function POST({ request, url }) {
   const raw = await request.text();
   try {
-    receiveHook(url.searchParams.get('k'), raw, request.headers, process.env.ORIGIN || url.origin);
+    const reply = receiveHook(url.searchParams.get('k'), raw, request.headers, process.env.ORIGIN || url.origin);
+    if (reply) return json(reply);
   } catch (e) {
     if (e.status === 401 || e.status === 404) {
       logError(e, { path: '/api/hooks/phone' });

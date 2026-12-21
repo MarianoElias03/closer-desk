@@ -160,7 +160,7 @@
         <p class="muted small">{open.help}</p>
         {#each open.fields as f (f.key)}
           <label class="field">{f.label}
-            <input type={f.secret ? 'password' : 'text'} autocomplete="off" bind:value={fields[f.key]} placeholder={open.installed ? (f.secret ? 'Saved. Paste a new one to replace it' : 'Saved. Type to change it') : f.optional ? 'AUD' : ''} required={!open.installed && !f.optional} />
+            <input type={f.secret ? 'password' : 'text'} autocomplete="off" bind:value={fields[f.key]} placeholder={open.installed ? (f.secret ? 'Saved. Paste a new one to replace it' : 'Saved. Type to change it') : f.optional ? f.placeholder || 'Optional' : ''} required={!open.installed && !f.optional} />
           </label>
         {/each}
         <button class="btn primary" disabled={busy}>{busy ? 'Checking…' : open.installed ? 'Save and reconnect' : `Add ${open.name}`}</button>

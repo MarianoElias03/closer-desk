@@ -16,13 +16,13 @@ const PHONE_BLURB = {
   aircall: 'Call from inside Closer Desk with the Aircall dialer. Calls and their recordings land on the lead, and texts from your Aircall number go both ways in the Inbox.',
   justcall: 'Call with the JustCall dialer inside Closer Desk. Calls, recordings and texts from your JustCall numbers come back onto the lead and into the Inbox.',
   dialpad: 'Dialpad’s mini dialer inside Closer Desk. Calls, recordings and texts from your Dialpad number come back onto the lead and into the Inbox.',
-  zoomphone: 'Call buttons open the call in your Zoom app, from your Zoom Phone number. Texts and call logging aren’t available for Zoom Phone yet.'
+  zoomphone: 'Call buttons open the call in your Zoom app, from your Zoom Phone number. Add a Zoom app and calls and their recordings land on the lead too. Texts aren’t available for Zoom Phone.'
 };
 const PHONE_CAPS = {
   aircall: ['Calls in app', 'Texts', 'Recordings', 'Call logging'],
   justcall: ['Calls in app', 'Texts', 'Recordings', 'Call logging'],
   dialpad: ['Calls in app', 'Texts', 'Recordings', 'Call logging'],
-  zoomphone: ['Calls (Zoom app)']
+  zoomphone: ['Calls (Zoom app)', 'Recordings', 'Call logging']
 };
 
 export function catalog(offerId) {
@@ -40,7 +40,7 @@ export function catalog(offerId) {
       blurb: PHONE_BLURB[a.key],
       caps: PHONE_CAPS[a.key],
       kind: 'phone',
-      fields: a.fields.map(({ key, label, secret }) => ({ key, label, secret: !!secret })),
+      fields: a.fields.map(({ key, label, secret, optional }) => ({ key, label, secret: !!secret, optional: !!optional })),
       help: a.help,
       webhookHelp: a.webhookHelp || null,
       installed: phone?.key === a.key,
@@ -69,7 +69,7 @@ export function catalog(offerId) {
       kind: 'stripe',
       fields: [
         { key: 'secretKey', label: 'Secret or restricted key', secret: true },
-        { key: 'currency', label: 'Currency (e.g. AUD)', secret: false, optional: true }
+        { key: 'currency', label: 'Currency (e.g. AUD)', secret: false, optional: true, placeholder: 'AUD' }
       ],
       help: 'In Stripe go to Developers, API keys. A restricted key is safest: give it write access to Customers, Invoices, Payment Links, Prices, Products and Webhook Endpoints, and read access to Checkout Sessions and Charges.',
       installed: !!stripeInstall(),
