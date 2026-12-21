@@ -7,8 +7,12 @@
   import { toast } from '$lib/toast.svelte.js';
   import { ask } from '$lib/confirm.svelte.js';
 
+  // embedded: opened from the email box on a lead ("New template…"), straight into a new template;
+  // onclose(template or null) when you're done with it
+  let { embedded = false, onclose = null } = $props();
+
   let list = $state(null);
-  let editing = $state(null); // { id?, name, subject, body, offerId, files }
+  let editing = $state(embedded ? { id: null, name: '', subject: '', body: '', offerId: page.data.offer?.id ?? '', files: [] } : null); // { id?, name, subject, body, offerId, files }
   let busy = $state(false);
   let uploading = $state(false);
   let bodyEl = $state();
@@ -45,6 +49,8 @@
       editing = { ...j.template, offerId: j.template.offerId ?? '' };
       await load();
       toast('Template saved');
+      // made from the email box: saving puts it straight into that email
+      if (embedded && e) onclose?.(editing);
       return true;
     } catch (err) {
       toast(err.message, 'error');
@@ -92,12 +98,14 @@
   }
 </script>
 
-<section class="panel settings-card" id="templates">
+<section class="panel settings-card" class:embedded id={embedded ? undefined : 'templates'}>
   <div class="head">
-    <h2>Email templates</h2>
+    <h2>{embedded ? 'New email template' : 'Email templates'}</h2>
     {#if !editing}<button class="btn small" onclick={() => edit(null)}><Icon name="plus" size={14} />New template</button>{/if}
   </div>
-  <p class="faint small">Emails you send often, like a post-call brief with the assessment documents attached. Pick one under <b>Start from</b> when you email a lead; their details fill in, and you can change anything before sending.</p>
+  <p class="faint small">
+    {#if embedded}Write it once and pick it from <b>Template</b> whenever you email a lead. Use Insert lead detail for things like their first name, so it fits everyone.{:else}Emails you send often, like a post-call brief with the assessment documents attached. Pick one from <b>Template</b> when you email a lead (or make a new one there); their details fill in, and you can change anything before sending.{/if}
+  </p>
 
   {#if editing}
     <form class="edit" onsubmit={save}>
@@ -128,9 +136,9 @@
         <small class="faint">Up to 20 MB together. Your signature is added when you send, if it's switched on.</small>
       </div>
       <div class="acts">
-        {#if editing.id}<button type="button" class="btn small ghost danger" onclick={() => remove(editing)}>Delete</button>{/if}
+        {#if editing.id && !embedded}<button type="button" class="btn small ghost danger" onclick={() => remove(editing)}>Delete</button>{/if}
         <span class="sp"></span>
-        <button type="button" class="btn small ghost" onclick={() => (editing = null)}>Done</button>
+        <button type="button" class="btn small ghost" onclick={() => (embedded ? onclose?.(editing.id ? editing : null) : (editing = null))}>{embedded ? (editing.id ? 'Use it' : 'Cancel') : 'Done'}</button>
         <button class="btn small primary" disabled={busy}>{busy ? 'Saving…' : 'Save template'}</button>
       </div>
     </form>
@@ -153,6 +161,15 @@
 </section>
 
 <style>
+  .embedded {
+    padding: 22px;
+    margin: 0;
+  }
+  @media (max-width: 560px) {
+    .embedded {
+      padding: 16px;
+    }
+  }
   .head {
     display: flex;
     justify-content: space-between;

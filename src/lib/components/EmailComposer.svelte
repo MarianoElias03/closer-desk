@@ -6,6 +6,7 @@
   import { invalidateAll } from '$app/navigation';
   import Icon from './Icon.svelte';
   import { toast } from '$lib/toast.svelte.js';
+  import EmailTemplates from './EmailTemplates.svelte';
 
   // automation: an id to start from straight away (e.g. 'Send an automation')
   let { lead, onclose, automation = null } = $props();
@@ -15,6 +16,23 @@
 
   let extraCc = $state('');
   let sending = $state(false);
+
+  // a template made from here ("New template…") goes straight into this email
+  let making = $state(false);
+  async function made(t) {
+    making = false;
+    if (!t) return (picked = picked);
+    const j = await fetch(`/api/leads/${lead.id}/email`).then((r) => r.json()).catch(() => null);
+    if (j) info = { ...info, templates: j.templates };
+    await useStart(`t:${t.id}`);
+  }
+  function pick(v) {
+    if (v === 'new') {
+      making = true;
+      return;
+    }
+    useStart(v);
+  }
 
   $effect(() => {
     fetch(`/api/leads/${lead.id}/email`)
@@ -85,6 +103,11 @@
     }
   }
   function onkey(e) {
+    // the New template window is on top: Esc closes just that
+    if (making) {
+      if (e.key === 'Escape') (e.preventDefault(), made(null));
+      return;
+    }
     if (e.key === 'Escape') {
       e.preventDefault();
       close();
@@ -110,9 +133,9 @@
   {:else if !info.accounts.length}
     <p class="warn">This offer has no email account yet. Pick one in <a href="/settings#offer-account">Settings > Account for this offer</a>.</p>
   {:else}
-    {#if info.automations?.length || info.templates?.length}
-      <label class="field">Start from
-        <select value={picked} onchange={(e) => useStart(e.currentTarget.value)}>
+    <div class="field tplf">
+      <span class="tplh"><label for="tpl-pick">Template</label><a class="small" href="/settings#templates">Manage templates</a></span>
+        <select id="tpl-pick" value={picked} onchange={(e) => pick(e.currentTarget.value)}>
           <option value="">A blank email</option>
           {#if info.templates?.length}
             <optgroup label="Templates">
@@ -124,10 +147,10 @@
               {#each info.automations as a}<option value="a:{a.id}">{a.name}{a.enabled ? '' : ' (switched off)'}</option>{/each}
             </optgroup>
           {/if}
+          <option value="new">+ New template…</option>
         </select>
-      </label>
-      {#if pickedA?.problem}<p class="warn small">On its own this automation wouldn't send to them: {pickedA.problem}. Check the message before sending.</p>{/if}
-    {/if}
+    </div>
+    {#if pickedA?.problem}<p class="warn small">On its own this automation wouldn't send to them: {pickedA.problem}. Check the message before sending.</p>{/if}
     <div class="two">
       <label class="field">From
         <select bind:value={m.from}>{#each info.accounts as a}<option value={a.email}>{a.name ? `${a.name} <${a.email}>` : a.email}</option>{/each}</select>
@@ -177,7 +200,42 @@
   </div>
 </div>
 
+{#if making}
+  <div class="scrim top" role="presentation"></div>
+  <div class="tpldlg" role="dialog" aria-modal="true" aria-label="New email template">
+    <EmailTemplates embedded onclose={made} />
+  </div>
+{/if}
+
 <style>
+  .tplf {
+    display: grid;
+    gap: 6px;
+  }
+  .tplh {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .tplh a {
+    font-weight: 500;
+  }
+  .scrim.top {
+    z-index: 62;
+  }
+  .tpldlg {
+    position: fixed;
+    z-index: 63;
+    left: 50%;
+    top: 3vh;
+    transform: translateX(-50%);
+    width: min(720px, calc(100% - 24px));
+    max-height: 94vh;
+    overflow: auto;
+    border-radius: 16px;
+    box-shadow: 0 24px 60px -20px rgba(20, 30, 50, 0.5);
+  }
   .scrim {
     position: fixed;
     inset: 0;
