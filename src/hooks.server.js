@@ -3,6 +3,7 @@ import { startScheduler } from '$lib/server/sync.js';
 import { startAutomations } from '$lib/server/automations.js';
 import { startIgAutomations } from '$lib/server/instagram.js';
 import { startStripeReminders } from '$lib/server/stripe.js';
+import { startTaskReminders } from '$lib/server/tasks.js';
 import { startTranscripts } from '$lib/server/transcribe.js';
 import { startForms } from '$lib/server/forms.js';
 import { resolveOffer, asUser } from '$lib/server/db.js';
@@ -13,6 +14,7 @@ startScheduler();
 startAutomations();
 startIgAutomations();
 startStripeReminders();
+startTaskReminders();
 startTranscripts();
 startForms();
 

@@ -58,6 +58,7 @@ export function GET({ locals }) {
     month_notes: tidy(rows('month_meta', inOffers, ...offerIds)),
     work_sessions: tidy(rows('work_sessions', inOffers, ...offerIds)),
     automations: tidy(rows('automations', 'user_id = ?', U), ['user_id', 'dial_cursor', 'lead_cursor', 'call_cursor']),
+    tasks: tidy(rows('lead_tasks', 'user_id = ?', U), ['user_id']),
     email_templates: tidy(rows('email_templates', 'user_id = ?', U), ['user_id']).map((t) => ({ ...t, files: rows('call_files', 'call_id = ?', `tpl:${t.id}`).map((f) => f.name) })),
     fathom_recordings: tidy(rows('fathom', 'user_id = ?', U), ['user_id'])
   };

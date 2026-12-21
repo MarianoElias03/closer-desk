@@ -97,7 +97,7 @@ export function wipeOffer(o) {
       run('DELETE FROM form_answers WHERE call_id = ?', c);
       run('UPDATE leads SET call_id = NULL WHERE call_id = ?', c);
     }
-    for (const l of leads) for (const t of ['lead_cal', 'lead_precall', 'lead_precall_values', 'auto_lead_calls']) run(`DELETE FROM ${t} WHERE lead_id = ?`, l);
+    for (const l of leads) for (const t of ['lead_cal', 'lead_precall', 'lead_precall_values', 'auto_lead_calls', 'lead_tasks']) run(`DELETE FROM ${t} WHERE lead_id = ?`, l);
     run('DELETE FROM form_answers WHERE offer_id = ?', id);
     run('DELETE FROM work_sessions WHERE offer_id = ?', id);
     run('DELETE FROM calls WHERE offer_id = ?', id);

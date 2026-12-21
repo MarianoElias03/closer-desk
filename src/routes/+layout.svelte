@@ -4,6 +4,7 @@
   import { invalidateAll } from '$app/navigation';
   import Icon from '$lib/components/Icon.svelte';
   import Toasts from '$lib/components/Toasts.svelte';
+  import TaskAlerts from '$lib/components/TaskAlerts.svelte';
   import CallPicker from '$lib/components/CallPicker.svelte';
   import LeadPanel from '$lib/components/LeadPanel.svelte';
   import Tour from '$lib/components/Tour.svelte';
@@ -220,6 +221,7 @@
 
 <Toasts />
 <ConfirmDialog />
+{#if data.user && !data.user.viewAs}<TaskAlerts />{/if}
 {#if data.user}<Dialer /><CallPicker tz={data.tz} /><LeadPanel />{#if data.offer}<Tour />{/if}{/if}
 
 <style>

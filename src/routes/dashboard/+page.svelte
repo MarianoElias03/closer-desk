@@ -7,6 +7,7 @@
   import StackBar from '$lib/components/StackBar.svelte';
   import CallRow from '$lib/components/CallRow.svelte';
   import DmPad from '$lib/components/DmPad.svelte';
+  import TasksPanel from '$lib/components/TasksPanel.svelte';
   import { SDR_OUTCOMES, sdrSummary, closeSummary, dmSummary, sdrTotal, sdrSpoken } from '$lib/stats.js';
   import { pct, money, num, dayLabel, monthLabel } from '$lib/fmt.js';
   import { dayKey } from '$lib/time.js';
@@ -205,6 +206,7 @@
   </section>
   {/if}
 
+  <div class="col">
   <section class="panel calls">
     <div class="sec-head">
       <h2>Today's calls</h2>
@@ -240,6 +242,9 @@
       </ul>
     {/if}
   </section>
+
+  <TasksPanel />
+  </div>
 
   <section class="panel month">
     <div class="sec-head">
@@ -524,6 +529,11 @@
   }
   .month {
     grid-column: 1 / -1;
+  }
+  .col {
+    display: grid;
+    gap: 20px;
+    min-width: 0;
   }
   .month-cols {
     display: grid;

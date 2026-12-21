@@ -14,6 +14,7 @@
   import PreCallPanel from '$lib/components/PreCallPanel.svelte';
   import IgThread from '$lib/components/IgThread.svelte';
   import SmsThread from '$lib/components/SmsThread.svelte';
+  import LeadTasks from '$lib/components/LeadTasks.svelte';
   import LeadPayments from '$lib/components/LeadPayments.svelte';
   import { listOrder, dropFromOrder } from '$lib/leadOrder.js';
 
@@ -245,6 +246,8 @@
           <IgThread peer={data.ig.peer} initial={data.ig} compact />
         </section>
       {/if}
+
+      {#key lead.id}<LeadTasks {lead} />{/key}
 
       {#if data.stripeOn}
         <section class="panel igp">

@@ -1031,6 +1031,24 @@ if (!hasColumn('lead_dials', 'channel')) db.exec("ALTER TABLE lead_dials ADD COL
 // (scored against your closer flow); calendar calls are closing calls unless you say otherwise
 if (!hasColumn('lead_dials', 'call_type')) db.exec("ALTER TABLE lead_dials ADD COLUMN call_type TEXT NOT NULL DEFAULT 'sdr'");
 
+// tasks you set yourself, on a lead or on their own (tasks.js): reminded at a time, or when your next admin block starts
+db.exec(`CREATE TABLE IF NOT EXISTS lead_tasks (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  offer_id INTEGER,
+  lead_id INTEGER,
+  title TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  due_date TEXT NOT NULL,
+  due_time TEXT,
+  at_kind TEXT NOT NULL DEFAULT 'admin',
+  notified_at TEXT,
+  done_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS lead_tasks_open ON lead_tasks(user_id, done_at, notified_at);
+CREATE INDEX IF NOT EXISTS lead_tasks_lead ON lead_tasks(lead_id);`);
+
 // email templates you start an email from (files attached to one are call_files under 'tpl:<id>')
 db.exec(`CREATE TABLE IF NOT EXISTS email_templates (
   id INTEGER PRIMARY KEY,
@@ -1407,6 +1425,7 @@ export function deleteColdLead(offerId, id) {
     if (!l) return;
     for (const d of db.prepare('SELECT * FROM lead_dials WHERE lead_id = ? AND counted = 1').all(l.id)) bumpEntry(offerId, d, -1);
     db.prepare('DELETE FROM lead_dials WHERE lead_id = ?').run(l.id);
+    db.prepare('DELETE FROM lead_tasks WHERE lead_id = ?').run(l.id);
     db.prepare('DELETE FROM leads WHERE id = ?').run(l.id);
   })();
 }
@@ -1617,6 +1636,7 @@ function matchLeadCalls() {
 function foldLead(fromId, intoId) {
   db.prepare('UPDATE lead_activity SET lead_id = ? WHERE lead_id = ?').run(intoId, fromId);
   db.prepare('UPDATE auto_lead_calls SET lead_id = ? WHERE lead_id = ?').run(intoId, fromId);
+  db.prepare('UPDATE lead_tasks SET lead_id = ? WHERE lead_id = ?').run(intoId, fromId);
   db.prepare("DELETE FROM leads WHERE id = ? AND source = 'booking'").run(fromId);
 }
 
