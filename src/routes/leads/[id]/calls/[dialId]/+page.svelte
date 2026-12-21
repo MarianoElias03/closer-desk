@@ -55,31 +55,60 @@
     if (!r.ok) return toast(j.message || 'Could not start the transcript', 'error');
     invalidateAll();
   }
+  async function upload(f) {
+    if (!f || busy) return;
+    busy = true;
+    try {
+      const r = await fetch(`${base}/files`, { method: 'POST', headers: { 'content-type': f.type || 'application/octet-stream', 'x-file-name': encodeURIComponent(f.name) }, body: f });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.message || 'Could not upload the recording');
+      toast('Recording added');
+      await invalidateAll();
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      busy = false;
+    }
+  }
+  // no file-type filter: some file pickers (KDE's) hide .wav files behind one. The server checks it's audio or video.
   function attach() {
     const i = document.createElement('input');
     i.type = 'file';
-    i.accept = 'audio/*,video/*,.m4a,.mp3,.wav,.mp4,.mov,.amr,.ogg';
-    i.onchange = async () => {
-      const f = i.files?.[0];
-      if (!f) return;
-      busy = true;
-      try {
-        const r = await fetch(`${base}/files`, { method: 'POST', headers: { 'content-type': f.type || 'application/octet-stream', 'x-file-name': encodeURIComponent(f.name) }, body: f });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.message || 'Could not upload the recording');
-        toast('Recording added');
-        await invalidateAll();
-      } catch (e) {
-        toast(e.message, 'error');
-      } finally {
-        busy = false;
-      }
-    };
+    i.onchange = () => upload(i.files?.[0]);
     i.click();
+  }
+  // drop a recording anywhere on the page (from your file manager or Chrome's downloads)
+  let dragging = $state(false);
+  let depth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  function onenter(e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth++;
+    dragging = true;
+  }
+  function onover(e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  }
+  function onleave(e) {
+    if (!hasFiles(e)) return;
+    depth = Math.max(0, depth - 1);
+    if (!depth) dragging = false;
+  }
+  function ondrop(e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth = 0;
+    dragging = false;
+    upload(e.dataTransfer.files?.[0]);
   }
 </script>
 
 <svelte:head><title>{data.lead.name}, call · Closer Desk</title></svelte:head>
+<svelte:window ondragenter={onenter} ondragover={onover} ondragleave={onleave} ondrop={ondrop} />
+{#if dragging}<div class="dropall" aria-hidden="true"><span><Icon name="upload" size={22} />Drop the recording to attach it</span></div>{/if}
 
 <p class="back"><a href="/leads/{data.lead.id}">{data.lead.name}</a></p>
 <header class="top">
@@ -102,7 +131,11 @@
       <div class="player"><RecordingPlayer {f} transcripts={data.transcripts} ontranscribe={() => transcribe(f)} /></div>
     {/each}
   {:else}
-    <p class="faint">No recording on this call yet.</p>
+    <button class="drop" onclick={attach} disabled={busy}>
+      <Icon name="upload" size={16} />
+      <span><strong>{busy ? 'Uploading…' : 'Attach a recording'}</strong> or drag it anywhere on this page</span>
+      <span class="faint small">WAV, MP3, M4A, OGG, MP4, MOV and more, up to 2 GB</span>
+    </button>
   {/if}
   {#if c.note}<h3>Note</h3><p class="note">{c.note}</p>{/if}
 </section>
@@ -186,5 +219,42 @@
     margin: 0;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  .drop {
+    width: 100%;
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    padding: 22px 14px;
+    border: 2px dashed var(--line);
+    border-radius: 12px;
+    background: none;
+    color: var(--ink-2);
+    font: inherit;
+    cursor: pointer;
+    text-align: center;
+  }
+  .drop:hover {
+    border-color: var(--ink-3);
+  }
+  .dropall {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--blue) 14%, transparent);
+    border: 3px dashed var(--blue);
+    pointer-events: none;
+  }
+  .dropall span {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 20px;
+    border-radius: 14px;
+    background: var(--raised);
+    font-weight: 700;
+    box-shadow: 0 10px 30px -10px rgba(20, 30, 50, 0.4);
   }
 </style>

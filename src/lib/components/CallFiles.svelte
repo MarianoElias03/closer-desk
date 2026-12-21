@@ -164,7 +164,7 @@
       <span class="faint small">MP3, M4A, WAV, MP4, MOV and more, up to 2 GB</span>
     </button>
     {/if}
-    <input type="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.mp4,.mov,.txt,.vtt,.pdf" bind:this={picker} onchange={(e) => (add(e.currentTarget.files), (e.currentTarget.value = ''))} hidden />
+    <input type="file" bind:this={picker} onchange={(e) => (add(e.currentTarget.files), (e.currentTarget.value = ''))} hidden />
   {/if}
 </section>
 

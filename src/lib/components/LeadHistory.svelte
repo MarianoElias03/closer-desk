@@ -268,7 +268,7 @@
   {:else}
   {#if f.channel === 'call' && (label === 'Add' || !lead.dials.find((x) => x.id === editing)?.files?.length)}
     <label class="field wide">{label === 'Add' ? 'Call recording (optional)' : 'Add a call recording'}
-      <input type="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.mp4,.mov,.amr,.ogg" onchange={(e) => (newFile = e.currentTarget.files?.[0] || null)} />
+      <input type="file" onchange={(e) => (newFile = e.currentTarget.files?.[0] || null)} />
       <span class="faint hint">It plays on this entry{transcripts ? ', with a transcript' : ''}. MP3, M4A, WAV, MP4 and more, up to 2 GB.</span>
     </label>
   {/if}
