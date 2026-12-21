@@ -115,8 +115,7 @@
 
       {#if L?.lead}
         <section>
-          <LeadSummary lead={L.lead} today={L.today} tz={L.tz} title="h3" showScore={L.offer?.scoreOn !== false} />
-          <a class="btn small leadlink" href="/leads/{L.lead.id}" onclick={closePicker}><Icon name="users" size={14} />Open lead</a>
+          <LeadSummary lead={L.lead} today={L.today} tz={L.tz} title="h3" showScore={L.offer?.scoreOn !== false} openHref="/leads/{L.lead.id}" onopen={closePicker} />
         </section>
         <section>
           {#key L.lead.id}<LeadHistory lead={L.lead} tz={L.tz} today={L.today} reasons={L.reasons} mode={leadMode(L.offer)} transcripts={L.transcripts} />{/key}
@@ -203,9 +202,6 @@
   }
   .missing {
     color: var(--red);
-  }
-  .leadlink {
-    margin-top: 8px;
   }
   .small {
     margin: 0;

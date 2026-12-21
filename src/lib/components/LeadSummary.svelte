@@ -8,7 +8,8 @@
 
   /** The top of a lead: score, name, status, call button, pitch angle and research, past calls. */
   // showScore: the offer uses the prospect score (switched off per offer in Offers)
-  let { lead, today, tz, title = 'h3', chips = true, showScore = true } = $props();
+  // openHref: an "Open lead" button in the same row as Call, Text and Email (the call panel)
+  let { lead, today, tz, title = 'h3', chips = true, showScore = true, openHref = null, onopen = null } = $props();
   // the Email button opens a box to write and send it here (no mail app)
   let composing = $state(false);
   // the Text button: a text box when the account's phone system can text, else a note to set one up
@@ -53,7 +54,7 @@
     </div>
   </div>
 
-  <div class="contact">
+  <div class="contact" class:tight={!!openHref}>
     {#if lead.phone}
       {#if lead.doNotContact?.includes('call')}
         <span class="btn blocked" title="They asked not to be called"><Icon name="phone" size={17} /><span class="num">{lead.phone}</span><small>Don't call</small></span>
@@ -73,6 +74,7 @@
         <button class="btn small" onclick={() => (composing = true)} title="Write an email to {lead.email}, or send one of your automations"><Icon name="mail" size={15} />Email</button>
       {/if}
     {/if}
+    {#if openHref}<a class="btn small" href={openHref} onclick={onopen}><Icon name="users" size={15} />Open lead</a>{/if}
     {#each lead.extra.filter(([, v]) => linkFor(v)) as [k, v]}
       <a class="btn small" href={linkFor(v)} target="_blank" rel="noopener"><Icon name="external" size={14} />{k}</a>
     {/each}
@@ -199,6 +201,15 @@
     height: 46px;
     padding: 0 18px;
     font-size: 17px;
+  }
+  /* the call panel is narrow: a smaller call button keeps every button on one line */
+  .tight {
+    gap: 6px;
+  }
+  .tight .call {
+    height: 34px;
+    padding: 0 12px;
+    font-size: 15px;
   }
   .pitch {
     padding: 14px 16px;

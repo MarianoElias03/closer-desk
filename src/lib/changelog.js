@@ -36,7 +36,8 @@ export const CHANGELOG = [
       'Add a task on Today for a specific day and time, not just your next admin time.',
       'The email box on a lead has a Template dropdown with all your templates, and “New template…” to make one without leaving the email. It goes straight into the email once saved.',
       'A lead’s Tasks box now shows its callbacks too, so you can tick them off or reschedule them right there.',
-      'Recordings: drag a recording anywhere onto a call’s page to attach it (straight from your downloads), and the file picker now shows every file, so WAV recordings aren’t hidden.'
+      'Recordings: drag a recording anywhere onto a call’s page to attach it (straight from your downloads), and the file picker now shows every file, so WAV recordings aren’t hidden.',
+      'The call panel’s lead buttons (Call, Text, Email, Open lead) sit together on one line.'
     ]
   },
   {
