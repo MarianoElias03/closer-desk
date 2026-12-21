@@ -3,6 +3,7 @@ import path from 'node:path';
 import { db, asUser, getOffer } from './db.js';
 import { wipeOffer } from './offerDelete.js';
 import { leaveTeam } from './teams.js';
+import { deleteTemplatesOf } from './emailTemplates.js';
 
 /**
  * Deleting your account (Settings > Account, or the page Google Play links to). Everything that's yours
@@ -38,6 +39,9 @@ export function deleteAccount(userId, confirm) {
       if (full) (wipeOffer(full), offers++);
     });
   }
+
+  // email templates and the files on them
+  if (has('email_templates')) deleteTemplatesOf(u.id);
 
   db.transaction(() => {
     // what you wrote in teams and on other people's calls

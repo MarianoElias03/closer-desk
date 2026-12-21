@@ -11,7 +11,7 @@
   let { lead, onclose, automation = null } = $props();
 
   let info = $state(null);
-  let m = $state({ from: '', to: lead.email || '', cc: [], subject: '', message: '', signature: true, automationId: null });
+  let m = $state({ from: '', to: lead.email || '', cc: [], subject: '', message: '', signature: true, automationId: null, templateId: null, fileIds: [] });
 
   let extraCc = $state('');
   let sending = $state(false);
@@ -23,27 +23,35 @@
         info = j;
         m.from = j.accounts[0]?.email || '';
         m.to = j.to || m.to;
-        if (automation != null) useAutomation(String(automation));
+        if (automation != null) useStart(`a:${automation}`);
         queueMicrotask(() => document.querySelector('.compose input[name="subject"]')?.focus());
       })
       .catch(() => (info = { accounts: [], guests: [] }));
   });
 
-  // start from one of your automations, filled in for this lead (you can still change anything)
+  // start from one of your templates ('t:<id>') or automations ('a:<id>'), filled in for this lead
+  // (you can still change anything; a template's files come attached, and you can take any off)
   let picked = $state('');
-  const pickedA = $derived(info?.automations?.find((a) => String(a.id) === picked));
-  async function useAutomation(id) {
-    if (id && dirty && picked !== id && !(await ask('Replace what you wrote with this automation?', { yes: 'Yes, replace', danger: false }))) return (picked = picked);
-    picked = id;
-    const a = info?.automations?.find((x) => String(x.id) === id);
-    if (!a) {
-      m.automationId = null;
-      return;
-    }
-    m.subject = a.subject;
-    m.message = a.message;
-    m.automationId = a.id;
-    if (a.fromEmail && info.accounts.some((x) => x.email === a.fromEmail)) m.from = a.fromEmail;
+  const pickedA = $derived(picked.startsWith('a:') ? info?.automations?.find((a) => `a:${a.id}` === picked) : null);
+  const pickedT = $derived(picked.startsWith('t:') ? info?.templates?.find((t) => `t:${t.id}` === picked) : null);
+  const files = $derived((pickedT?.files || []).filter((f) => m.fileIds.includes(f.id)));
+  const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+  async function useStart(v) {
+    if (v && dirty && picked !== v && !(await ask(`Replace what you wrote with this ${v.startsWith('t:') ? 'template' : 'automation'}?`, { yes: 'Yes, replace', danger: false }))) return (picked = picked);
+    picked = v;
+    m.automationId = null;
+    m.templateId = null;
+    m.fileIds = [];
+    const a = v.startsWith('a:') ? info?.automations?.find((x) => `a:${x.id}` === v) : null;
+    const t = v.startsWith('t:') ? info?.templates?.find((x) => `t:${x.id}` === v) : null;
+    if (!a && !t) return;
+    m.subject = (a || t).subject;
+    m.message = (a || t).message;
+    if (t) {
+      m.templateId = t.id;
+      m.fileIds = t.files.map((f) => f.id);
+    } else m.automationId = a.id;
+    if (a?.fromEmail && info.accounts.some((x) => x.email === a.fromEmail)) m.from = a.fromEmail;
     queueMicrotask(() => document.querySelectorAll('.compose textarea').forEach((t) => t.dispatchEvent(new Event('input'))));
   }
   const acct = $derived(info?.accounts.find((a) => a.email === m.from));
@@ -102,11 +110,20 @@
   {:else if !info.accounts.length}
     <p class="warn">This offer has no email account yet. Pick one in <a href="/settings#offer-account">Settings > Account for this offer</a>.</p>
   {:else}
-    {#if info.automations?.length}
+    {#if info.automations?.length || info.templates?.length}
       <label class="field">Start from
-        <select value={picked} onchange={(e) => useAutomation(e.currentTarget.value)}>
+        <select value={picked} onchange={(e) => useStart(e.currentTarget.value)}>
           <option value="">A blank email</option>
-          {#each info.automations as a}<option value={String(a.id)}>{a.name}{a.enabled ? '' : ' (switched off)'}</option>{/each}
+          {#if info.templates?.length}
+            <optgroup label="Templates">
+              {#each info.templates as t}<option value="t:{t.id}">{t.name}{t.files.length ? ` (${t.files.length} attached)` : ''}</option>{/each}
+            </optgroup>
+          {/if}
+          {#if info.automations?.length}
+            <optgroup label="Automations">
+              {#each info.automations as a}<option value="a:{a.id}">{a.name}{a.enabled ? '' : ' (switched off)'}</option>{/each}
+            </optgroup>
+          {/if}
         </select>
       </label>
       {#if pickedA?.problem}<p class="warn small">On its own this automation wouldn't send to them: {pickedA.problem}. Check the message before sending.</p>{/if}
@@ -134,6 +151,17 @@
     {/if}
     <label class="field">Subject<input name="subject" bind:value={m.subject} placeholder="What it's about" /></label>
     <label class="field">Message<textarea bind:value={m.message} use:grow rows="7" placeholder="Hi {(lead.contact || '').split(' ')[0] || 'there'}, …"></textarea></label>
+    {#if files.length}
+      <div class="field">Attached
+        <div class="chips">
+          {#each files as f (f.id)}
+            <span class="chip on file"><Icon name="file" size={13} />{f.name} <span class="faint">{kb(f.size)}</span>
+              <button type="button" class="x" onclick={() => (m.fileIds = m.fileIds.filter((id) => id !== f.id))} aria-label="Don't attach {f.name}"><Icon name="x" size={12} /></button>
+            </span>
+          {/each}
+        </div>
+      </div>
+    {/if}
     {#if acct?.signature}
       <label class="sigon"><input type="checkbox" bind:checked={m.signature} />Add my signature</label>
       {#if m.signature}<div class="sig">{@html acct.signature}</div>{/if}
@@ -189,6 +217,21 @@
     resize: vertical;
     line-height: 1.5;
     min-height: 150px;
+  }
+  .file {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .x {
+    border: 0;
+    background: none;
+    padding: 2px;
+    display: inline-grid;
+    color: inherit;
+    cursor: pointer;
   }
   .chips {
     display: flex;

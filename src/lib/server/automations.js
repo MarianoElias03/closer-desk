@@ -282,6 +282,15 @@ function context(a, { lead, call }) {
   };
 }
 
+/** A lead's details filled into a subject and message you wrote (email templates). Signature: none. */
+export function fillForLead(leadId, subject, body, fromEmail = null) {
+  const lead = leadRow(leadId);
+  if (!lead) return { subject, message: body };
+  const { values } = context({ fromEmail, offerId: lead.offer_id }, { lead });
+  const plain = { ...values, signature: '' };
+  return { subject: fill(subject, plain).replace(/\s+/g, ' ').trim(), message: fill(body, plain).replace(/[ \t]+$/gm, '').trim() };
+}
+
 const used = (text, key) => usesField(text, key);
 export const fill = (text, values) => fillMerge(text, values);
 const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);

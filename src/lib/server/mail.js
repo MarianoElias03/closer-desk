@@ -225,6 +225,8 @@ const addr = (a) => (typeof a === 'string' ? a : a.name ? `${word(`"${a.name.rep
  * Send an email from a connected account. to/cc: emails or { name, email }. html and text bodies;
  * attachments: [{ filename, type, data: Buffer }]. Returns Gmail's message id.
  */
+// a file name in a header: plain ASCII as is, anything else as an encoded word (Gmail and Outlook read both)
+const fileWord = (name) => (/^[\x20-\x7e]*$/.test(name) ? name.replace(/"/g, '') : `=?UTF-8?B?${Buffer.from(name).toString('base64')}?=`);
 export async function sendMail({ from, to, cc = [], subject, html, text, attachments = [] }) {
   const acct = db.prepare(`SELECT email, name FROM mail_accounts WHERE email = ? AND ${ownRows()}`).get(from);
   if (!acct) throw new Error(`${from} isn't connected. Connect it in Settings > Email accounts.`);
@@ -277,20 +279,25 @@ export async function sendMail({ from, to, cc = [], subject, html, text, attachm
   for (const a of attachments) {
     parts.push(
       `--${mixed}`,
-      `Content-Type: ${a.type}; name="${a.filename}"`,
-      `Content-Disposition: attachment; filename="${a.filename}"`,
+      `Content-Type: ${a.type}; name="${fileWord(a.filename)}"`,
+      `Content-Disposition: attachment; filename="${fileWord(a.filename)}"${/[^\x20-\x7e]/.test(a.filename) ? `; filename*=UTF-8''${encodeURIComponent(a.filename)}` : ''}`,
       'Content-Transfer-Encoding: base64',
       '',
       b64lines(a.data)
     );
   }
   parts.push(`--${mixed}--`, '');
-  const raw = Buffer.from([...head, '', ...parts].join('\r\n')).toString('base64url');
-  const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${await accessToken(acct.email)}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ raw })
-  });
+  const mime = Buffer.from([...head, '', ...parts].join('\r\n'));
+  // big emails (attachments) go up as the message itself, which Gmail takes up to 35 MB; small ones as JSON
+  const big = mime.length > 3 * 1024 * 1024;
+  const r = await fetch(
+    big ? 'https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=media' : 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
+    {
+      method: 'POST',
+      headers: { authorization: `Bearer ${await accessToken(acct.email)}`, 'content-type': big ? 'message/rfc822' : 'application/json' },
+      body: big ? mime : JSON.stringify({ raw: mime.toString('base64url') })
+    }
+  );
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`Gmail didn't send it: ${j.error?.message || r.status}`);
   return j.id;

@@ -1030,6 +1030,18 @@ if (!hasColumn('lead_dials', 'channel')) db.exec("ALTER TABLE lead_dials ADD COL
 // what kind of call it was: 'sdr' (dialling, the default for calls in a lead's history) or 'closing'
 // (scored against your closer flow); calendar calls are closing calls unless you say otherwise
 if (!hasColumn('lead_dials', 'call_type')) db.exec("ALTER TABLE lead_dials ADD COLUMN call_type TEXT NOT NULL DEFAULT 'sdr'");
+
+// email templates you start an email from (files attached to one are call_files under 'tpl:<id>')
+db.exec(`CREATE TABLE IF NOT EXISTS email_templates (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  offer_id INTEGER,
+  name TEXT NOT NULL,
+  subject TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+)`);
 if (!hasColumn('calls', 'call_type')) db.exec("ALTER TABLE calls ADD COLUMN call_type TEXT NOT NULL DEFAULT 'closing'");
 // emails keep a subject line (the note is the body), and an id from the mail system so importing
 // the same message twice doesn't add it twice

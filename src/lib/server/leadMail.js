@@ -4,6 +4,7 @@ import { regularGuests } from './booking.js';
 import { toHtml, MD_LINK, SIG_MARK, draftsFor, recordManualRun } from './automations.js';
 import { wallClock } from '../leads.js';
 import { offerAccount, checkFrom } from './calendars.js';
+import { templatesForLead, attachmentsFor } from './emailTemplates.js';
 
 /**
  * Write and send an email to a lead without leaving Closer Desk: from one of your connected accounts,
@@ -21,11 +22,12 @@ export function composeInfo(offerId, leadId) {
     // only this offer's own account
     accounts: mailAccounts().filter((a) => a.email === offerAccount(offerId)).map((a) => ({ email: a.email, name: a.name, signature: a.signature })),
     guests: regularGuests(),
-    automations: draftsFor(leadId)
+    automations: draftsFor(leadId),
+    templates: templatesForLead(offerId, leadId, offerAccount(offerId))
   };
 }
 
-export async function sendLeadEmail(offerId, leadId, { from, to, cc = [], subject, message, signature = true, automationId = null }) {
+export async function sendLeadEmail(offerId, leadId, { from, to, cc = [], subject, message, signature = true, automationId = null, templateId = null, fileIds = [] }) {
   const lead = getColdLead(offerId, leadId);
   if (!lead) throw new Error('Lead not found');
   if (lead.doNotContact?.includes('email')) throw new Error('They asked not to be emailed');
@@ -40,7 +42,9 @@ export async function sendLeadEmail(offerId, leadId, { from, to, cc = [], subjec
   const sig = signature ? signatureFor(from) : '';
   const html = toHtml(sig ? `${body}\n\n${SIG_MARK}` : body, sig);
   const text = `${body.replace(MD_LINK, '$1 ($2)')}${sig ? `\n\n${signatureText(sig)}` : ''}`;
-  const id = await sendMail({ from, to: toEmail, cc: ccList, subject: subj, html, text });
+  // a template's files you kept on (read from disk; only files on that template of yours)
+  const attachments = attachmentsFor(templateId, fileIds);
+  const id = await sendMail({ from, to: toEmail, cc: ccList, subject: subj, html, text, attachments });
   const now = wallClock(new Date().toISOString(), getSettings().timezone);
   addLeadEntry(offerId, leadId, {
     date: now.date,
@@ -48,7 +52,7 @@ export async function sendLeadEmail(offerId, leadId, { from, to, cc = [], subjec
     channel: 'email',
     outcome: '',
     subject: subj,
-    note: `${body}\n\nSent from ${from} to ${toEmail}${ccList.length ? `, cc ${ccList.join(', ')}` : ''}`,
+    note: `${body}\n\nSent from ${from} to ${toEmail}${ccList.length ? `, cc ${ccList.join(', ')}` : ''}${attachments.length ? `\nAttached: ${attachments.map((a) => a.filename).join(', ')}` : ''}`,
     extId: `gmail:${id}`
   });
   if (automationId) recordManualRun(automationId, leadId, { to: toEmail, subject: subj, messageId: id });

@@ -7,6 +7,7 @@
   import AccountCard from '$lib/components/AccountCard.svelte';
   import MeetingSettings from '$lib/components/MeetingSettings.svelte';
   import FormSettings from '$lib/components/FormSettings.svelte';
+  import EmailTemplates from '$lib/components/EmailTemplates.svelte';
   import { toast } from '$lib/toast.svelte.js';
   import { relative } from '$lib/fmt.js';
   import { signOut } from '$lib/signOut.js';
@@ -127,6 +128,8 @@
       <p class="faint">{data.notify.mailOn ? 'Confirm your email under Account to get these.' : "This server can't send email yet, so these are switched off for now."}</p>
     {/if}
   </section>
+
+  <EmailTemplates />
 
   <FormSettings forms={data.forms} />
 

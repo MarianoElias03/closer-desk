@@ -18,7 +18,11 @@ const KEEP_FREE = 500 * 1024 ** 2; // never fill the disk: leave this much free 
 
 const MIME = {
   mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', webm: 'video/webm', flac: 'audio/flac', amr: 'audio/amr',
-  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', mkv: 'video/x-matroska', txt: 'text/plain', vtt: 'text/vtt', pdf: 'application/pdf'
+  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', mkv: 'video/x-matroska', txt: 'text/plain', vtt: 'text/vtt', pdf: 'application/pdf',
+  // documents attached to email templates
+  doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  csv: 'text/csv', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', zip: 'application/zip'
 };
 /** What a file really is, from its first bytes (recordings often come with no extension). */
 export function sniff(file) {
@@ -157,7 +161,7 @@ export async function saveFile(callId, name, type, body, size) {
  */
 export function fixUnknownFiles() {
   let n = 0;
-  for (const r of db.prepare("SELECT id, name, file, tr_status FROM call_files WHERE mime = 'application/octet-stream'").all()) {
+  for (const r of db.prepare("SELECT id, name, file, tr_status FROM call_files WHERE mime = 'application/octet-stream' AND call_id NOT LIKE 'tpl:%'").all()) {
     const got = sniff(path.join(DIR, r.file));
     if (!got) continue;
     const name = extOf(r.name) ? r.name : `${r.name}.${got[1]}`;
