@@ -44,7 +44,7 @@
           {#if t.lead}<span class="muted small">{t.lead}</span>{/if}
         </span>
         <span class="acts">
-          {#if t.leadId}<a class="btn small ghost" href="/leads/{t.leadId}">Open</a>{/if}
+          {#if t.leadId}<a class="btn small ghost" href="/leads/{t.leadId}?offer={t.offerId}" data-sveltekit-reload>Open</a>{/if}
           <button class="btn small primary" onclick={() => markDone(t)}>Done</button>
           <button class="btn small ghost" onclick={() => snooze(t)}>Later</button>
         </span>

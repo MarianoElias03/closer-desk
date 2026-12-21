@@ -95,6 +95,20 @@ export function timelessCallbacks(now = Date.now()) {
     const at = atFrom(l.follow_up, start);
     out.push({ id: `cb-${l.id}`, leadId: l.id, offerId: l.offer_id, lead: name, title: `Call back ${name}`, note: [d.reason, d.note].filter(Boolean).join(' · '), when: 'day', date: l.follow_up, time: null, remindAt: at, due: Date.parse(at) <= now, notified: false, done: false, callback: true });
   }
+  // closing calls marked "callback" with a day and no time (until you book or log the next call)
+  const calls = db
+    .prepare(
+      `SELECT c.id, c.offer_id, c.prospect, c.callback_date, (SELECT l.id FROM leads l WHERE l.call_id = c.id LIMIT 1) AS lead_id
+       FROM calls c JOIN offers o ON o.id = c.offer_id
+       WHERE o.user_id = ? AND c.outcome = 'callback' AND c.callback_date BETWEEN ? AND ? AND (c.callback_time IS NULL OR c.callback_time = '')`
+    )
+    .all(userId, addDays(today, -30), addDays(today, 30));
+  for (const c of calls) {
+    if (c.lead_id && out.some((t) => t.leadId === c.lead_id)) continue;
+    const name = c.prospect || 'them';
+    const at = atFrom(c.callback_date, start);
+    out.push({ id: `cc-${c.id}`, leadId: c.lead_id, offerId: c.offer_id, lead: name, title: `Call back ${name}`, note: 'After your sales call', when: 'day', date: c.callback_date, time: null, remindAt: at, due: Date.parse(at) <= now, notified: false, done: false, callback: true });
+  }
   return out;
 }
 
@@ -183,7 +197,7 @@ export async function remindTick(now = Date.now()) {
         await pushAll({
           title: `To do: ${r.title}`,
           body: [who, r.note].filter(Boolean).join(' · ').slice(0, 180) || 'From your tasks in Closer Desk',
-          url: r.lead_id ? `/leads/${r.lead_id}` : '/dashboard',
+          url: r.lead_id ? `/leads/${r.lead_id}?offer=${r.offer_id}` : '/dashboard',
           tag: `task-${r.id}`
         }).catch((e) => console.error('[tasks] push', e.message));
       }

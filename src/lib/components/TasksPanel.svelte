@@ -9,6 +9,7 @@
   let tasks = $state(null);
   let title = $state('');
   let busy = $state(false);
+  let showLater = $state(false);
   const tz = $derived(page.data.tz);
   const today = $derived(page.data.today);
 
@@ -29,6 +30,10 @@
       { key: 'later', label: 'Coming up', items: list.filter((t) => !t.due && dayKey(t.remindAt, tz) > today) }
     ].filter((g) => g.items.length);
   });
+  // today first; what's coming up on later days folds away
+  const todays = $derived(groups.filter((g) => g.key !== 'later'));
+  const later = $derived(groups.find((g) => g.key === 'later'));
+  const openToday = $derived(todays.reduce((n, g) => n + g.items.length, 0));
 
   // a quick task of your own, for your next admin time
   async function add(e) {
@@ -54,7 +59,7 @@
 <section class="panel tp" id="tasks">
   <div class="sec-head">
     <h2>Today's tasks</h2>
-    {#if tasks?.length}<span class="faint small">{tasks.length} open</span>{/if}
+    {#if tasks}<span class="faint small">{openToday} for today</span>{/if}
   </div>
   <form class="quick" onsubmit={add}>
     <input bind:value={title} placeholder="Add a task for your next admin time" aria-label="New task" />
@@ -62,29 +67,33 @@
   </form>
   {#if tasks === null}
     <p class="faint small">Loading</p>
-  {:else if !groups.length}
-    <p class="faint small">Nothing to do. Add tasks here or on a lead, and they remind you when it's time.</p>
   {:else}
-    {#each groups as g (g.key)}
+    {#if !todays.length}
+      <p class="faint small">Nothing due today. Add tasks here or on a lead, and they remind you when it's time.</p>
+    {/if}
+    {#each [...todays, ...(showLater && later ? [later] : [])] as g (g.key)}
       <h3 class:due={g.key === 'due'}>{g.label}</h3>
       <ul>
         {#each g.items as t (t.id)}
           <li class:due={t.due}>
             {#if t.callback}
-              <a class="tick cbk" href="/leads/{t.leadId}" title="Open the lead to call and log what happened" aria-label="Open {t.lead}"><Icon name="phone" size={12} /></a>
+              <a class="tick cbk" href={t.leadId ? `/leads/${t.leadId}?offer=${t.offerId}` : `/reporting/closing?offer=${t.offerId}`} data-sveltekit-reload title="Open the lead to call and log what happened" aria-label="Open {t.lead}"><Icon name="phone" size={12} /></a>
             {:else}
               <button class="tick" onclick={() => markDone(t)} aria-label="Mark {t.title} done"></button>
             {/if}
             <span class="tx">
               <b>{t.title}</b>
               <span class="small faint">
-                {#if t.callback}Callback{t.note ? `, ${t.note}` : ''}{' · '}{t.due ? (t.date < today ? `was due ${t.date.slice(8)}/${t.date.slice(5, 7)}` : 'today') : remindLabel(t, tz)}{:else}{#if t.leadId}<a href="/leads/{t.leadId}">{t.lead || 'Lead'}</a>{' · '}{/if}{t.due ? 'Due now' : remindLabel(t, tz)}{/if}
+                {#if t.callback}Callback{t.note ? `, ${t.note}` : ''}{' · '}{t.due ? (t.date < today ? `was due ${t.date.slice(8)}/${t.date.slice(5, 7)}` : 'today') : remindLabel(t, tz)}{:else}{#if t.leadId}<a href="/leads/{t.leadId}?offer={t.offerId}" data-sveltekit-reload>{t.lead || 'Lead'}</a>{' · '}{/if}{t.due ? 'Due now' : remindLabel(t, tz)}{/if}
               </span>
             </span>
           </li>
         {/each}
       </ul>
     {/each}
+    {#if later}
+      <button class="more" onclick={() => (showLater = !showLater)}>{showLater ? 'Hide' : 'Show'} {later.items.length} coming up</button>
+    {/if}
   {/if}
 </section>
 
@@ -160,6 +169,16 @@
   }
   .tick:hover {
     border-color: var(--green);
+  }
+  .more {
+    justify-self: start;
+    border: 0;
+    background: none;
+    padding: 0;
+    font: inherit;
+    font-size: 13px;
+    color: var(--ink-2);
+    text-decoration: underline;
   }
   .cbk {
     display: grid;

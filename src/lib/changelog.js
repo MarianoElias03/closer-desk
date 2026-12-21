@@ -21,7 +21,7 @@ export const CHANGELOG = [
       'Older Instagram messages that only said “[Attachment]” now load their photo or post too.',
       'A public changelog, right here.',
       'Android app: signing in is just your email or username and password. It always connects to Closer Desk securely, with no server address to fill in.',
-      'Dial session: after you tap Callback you can add who it was and when to call them back. It’s optional, and saving it adds them to your leads with the callback on your calendar.',
+      'Dial session: after you tap Callback you can add who it was and when to call them back. It’s optional, and saving it adds them to your leads with the callback (on your calendar when you give a time).',
       'Power dial: start it on your call list and each next lead rings by itself after a short countdown, through your phone system. You log the outcome in Closer Desk, and leads without a number are skipped.',
       'Zoom Phone: calls and their recordings now land on the lead too, transcribed like the other phone systems. Add a Zoom app on the Integrations page to switch it on.',
       'A Text button next to Call on every lead: text them from your business number without leaving the page. If no texting number is set up yet, it tells you where to add one.',

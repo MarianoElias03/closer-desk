@@ -7,6 +7,7 @@ import { startTaskReminders } from '$lib/server/tasks.js';
 import { startTranscripts } from '$lib/server/transcribe.js';
 import { startForms } from '$lib/server/forms.js';
 import { resolveOffer, asUser } from '$lib/server/db.js';
+import { rememberOffer } from '$lib/server/offerCookie.js';
 import { sessionUser, tokenFrom } from '$lib/server/auth.js';
 import { allowed } from '$lib/server/guard.js';
 import { logError } from '$lib/server/admin.js';
@@ -112,8 +113,11 @@ async function handleRequest({ event, resolve }) {
       error(404, 'Not found');
     }
     // the Android app says which offer a call is about with X-Offer; browsers use the offer cookie
-    const pick = Number(event.request.headers.get('x-offer')) || Number(event.cookies.get('offer')) || null;
+    // a link can open a page on another of your offers with ?offer=<id> (task reminders, Today): it becomes the open offer
+    const linked = (!path.startsWith('/api/') && Number(event.url.searchParams.get('offer'))) || null;
+    const pick = Number(event.request.headers.get('x-offer')) || linked || Number(event.cookies.get('offer')) || null;
     event.locals.offer = resolveOffer(pick);
+    if (linked && event.locals.offer?.id === linked && Number(event.cookies.get('offer')) !== linked) rememberOffer(event.cookies, linked);
     // a new account makes its first offer on the welcome page before anything else opens
     if (!event.locals.offer && setup) {
       if (path.startsWith('/api/')) return json({ message: 'Create your first offer first' }, { status: 409 });
