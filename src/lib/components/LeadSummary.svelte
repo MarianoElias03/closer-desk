@@ -1,6 +1,8 @@
 <script>
   import Icon from './Icon.svelte';
   import EmailComposer from './EmailComposer.svelte';
+  import SmsComposer from './SmsComposer.svelte';
+  import { page } from '$app/state';
   import { isDue, leadName, pickExtra, linkFor, stageOf, whenLabel, sinceLabel, entryType, entryLabel, channelOf, consentLabel, withReason } from '$lib/leads.js';
   import { ddmm } from '$lib/fmt.js';
 
@@ -9,6 +11,10 @@
   let { lead, today, tz, title = 'h3', chips = true, showScore = true } = $props();
   // the Email button opens a box to write and send it here (no mail app)
   let composing = $state(false);
+  // the Text button: a text box when the account's phone system can text, else a note to set one up
+  let texting = $state(false);
+  let needsSetup = $state(false);
+  const phoneSys = $derived(page.data.phone);
 
   const PITCH = /pitch|angle/i;
   const WHY = /why/i;
@@ -54,6 +60,11 @@
       {:else}
         <a class="btn primary call" href="tel:{tel(lead.phone)}"><Icon name="phone" size={17} /><span class="num">{lead.phone}</span></a>
       {/if}
+      {#if lead.doNotContact?.includes('sms')}
+        <span class="btn small blocked" title="They asked not to be texted"><Icon name="chat" size={15} />No texts</span>
+      {:else}
+        <button class="btn small" onclick={() => (phoneSys?.sms ? (texting = true) : (needsSetup = !needsSetup))} title="Text {lead.phone}"><Icon name="chat" size={15} />Text</button>
+      {/if}
     {/if}
     {#if lead.email}
       {#if lead.doNotContact?.includes('email')}
@@ -67,7 +78,18 @@
     {/each}
   </div>
 
+  {#if needsSetup && !phoneSys?.sms}
+    <p class="setup" role="status">
+      <Icon name="chat" size={15} />
+      <span>
+        <strong>Texting needs a number set up.</strong>
+        {phoneSys ? `${phoneSys.name} can’t send texts from Closer Desk.` : 'Add a phone system with a texting number'} <a href="/integrations">{phoneSys ? 'Switch to one that can' : 'in Integrations'}</a>{phoneSys ? '' : '.'}
+      </span>
+    </p>
+  {/if}
+
   {#if composing}<EmailComposer {lead} onclose={() => (composing = false)} />{/if}
+  {#if texting}<SmsComposer {lead} onclose={() => (texting = false)} />{/if}
 
   {#if pickExtra(lead, PITCH)}
     <div class="pitch">
@@ -158,6 +180,20 @@
     flex-wrap: wrap;
     gap: 8px;
     align-items: center;
+  }
+  .setup {
+    display: flex;
+    gap: 8px;
+    align-items: start;
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--yellow-soft);
+    font-size: 14px;
+  }
+  .setup :global(svg) {
+    flex: none;
+    margin-top: 2px;
   }
   .call {
     height: 46px;
