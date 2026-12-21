@@ -1,6 +1,6 @@
 <script>
   import { tick, untrack } from 'svelte';
-  import { toMin, hm } from '$lib/hours.js';
+  import { toMin, hm, blocksOn, kindOf } from '$lib/hours.js';
   import { page } from '$app/state';
   import { openCall } from '$lib/callPicker.svelte.js';
   import { fade, scale } from 'svelte/transition';
@@ -226,6 +226,13 @@
       {#each days as d, di}
         <div class="daycol" class:today={d === data.today} data-day={d}>
           {#each hours as h}<span class="hl" style:top="{(h * 60 - range.lo) * PX}px"></span>{/each}
+          <!-- your day plan: only here, never on Google Calendar -->
+          {#each blocksOn(page.data.blocks || [], d).filter((b) => toMin(b.end) > range.lo && toMin(b.start) < range.hi) as b (b.id)}
+            {@const s0 = Math.max(range.lo, toMin(b.start))}
+            <div class="plan t-{kindOf(b.kind).tone}" style:top="{(s0 - range.lo) * PX}px" style:height="{(Math.min(range.hi, toMin(b.end)) - s0) * PX}px" title="{b.label}, {hm(b.start)} to {hm(b.end)} (your day plan, only in Closer Desk)">
+              <span>{b.label}</span>
+            </div>
+          {/each}
           {#if d === data.today && nowMin >= range.lo && nowMin <= range.hi}
             <span class="now" style:top="{(nowMin - range.lo) * PX}px"></span>
           {/if}
@@ -516,6 +523,25 @@
     height: 8px;
     border-radius: 50%;
     background: var(--red);
+  }
+  .plan {
+    position: absolute;
+    left: 0;
+    right: 0;
+    z-index: 0;
+    background: color-mix(in srgb, var(--tone-soft) 70%, transparent);
+    border-left: 3px solid color-mix(in srgb, var(--tone) 55%, transparent);
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .plan span {
+    position: absolute;
+    right: 4px;
+    bottom: 2px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--ink-3);
+    white-space: nowrap;
   }
   .busy {
     position: absolute;

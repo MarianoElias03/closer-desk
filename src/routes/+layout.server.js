@@ -5,7 +5,7 @@ import { formForOffer, newAnswerCount } from '$lib/server/forms.js';
 import { profileOf } from '$lib/server/profile.js';
 import { unreadTeams } from '$lib/server/teamFeed.js';
 import { newFeedbackCount } from '$lib/server/feedback.js';
-import { parseHours } from '$lib/hours.js';
+import { parseHours, parseBlocks } from '$lib/hours.js';
 import { igAccountFor, unreadCount, igConfigured } from '$lib/server/instagram.js';
 import { phoneInfo, smsUnread } from '$lib/server/phone/index.js';
 import { stripeInstall } from '$lib/server/stripe.js';
@@ -36,6 +36,8 @@ export function load({ locals }) {
       return { phone, smsUnread: phone?.sms ? smsUnread() : 0 };
     })(),
     // your business hours (Calendar's business-hours view)
-    hours: parseHours(s['calendar.hours'])
+    hours: parseHours(s['calendar.hours']),
+    // your day plan (Settings > Business hours), shown on Today and the Calendar only
+    blocks: parseBlocks(s['calendar.blocks'])
   };
 }

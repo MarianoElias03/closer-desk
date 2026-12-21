@@ -13,6 +13,9 @@
   import { toast } from '$lib/toast.svelte.js';
   import { invalidateAll, goto } from '$app/navigation';
   import { calendarNote } from '$lib/leads.js';
+  import { nowAndNext, kindOf, hm } from '$lib/hours.js';
+  import { page } from '$app/state';
+  import { onMount } from 'svelte';
 
   let { data } = $props();
   const tz = $derived(data.tz);
@@ -106,6 +109,18 @@
 
   const nextCall = $derived(data.calls.find((c) => new Date(c.end) > new Date()));
 
+  // your day plan: the block you're in and what's next (ticks over each minute)
+  const minsNow = () => {
+    const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: data.tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':').map(Number);
+    return h * 60 + m;
+  };
+  let nowMin = $state(minsNow());
+  onMount(() => {
+    const t = setInterval(() => (nowMin = minsNow()), 30000);
+    return () => clearInterval(t);
+  });
+  const plan = $derived(nowAndNext(page.data.blocks || [], data.today, nowMin));
+
   const hour = Number(new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Brisbane', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
   const greeting = hour < 12 ? 'Morning' : hour < 17 ? 'Afternoon' : 'Evening';
 </script>
@@ -119,6 +134,12 @@
     <h1>{dayLabel(data.today, { weekday: 'long', day: 'numeric', month: 'long' })}</h1>
   </div>
   <p class="muted daysum">
+    {#if plan.now || plan.next}
+      <span class="planline">
+        {#if plan.now}<span class="pchip t-{kindOf(plan.now.kind).tone}"><i></i>Now: <b>{plan.now.label}</b> until {hm(plan.now.end)}</span>{/if}
+        {#if plan.next}<span class="pchip ghost t-{kindOf(plan.next.kind).tone}"><i></i>Next: {plan.next.label} at {hm(plan.next.start)}</span>{/if}
+      </span>
+    {/if}
     {data.calls.length} {data.calls.length === 1 ? 'call' : 'calls'} on the calendar today{#if data.needsOutcome.length}, <a href="/reporting/closing?f=needs#calls">{data.needsOutcome.length} {data.needsOutcome.length === 1 ? 'call' : 'calls'} from the last week still {data.needsOutcome.length === 1 ? 'needs' : 'need'} an outcome</a>{/if}
   </p>
 </header>
@@ -319,6 +340,34 @@
   .sec-head {
     align-items: center;
     margin-bottom: 14px;
+  }
+  .planline {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .pchip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--tone-soft);
+    color: var(--ink);
+    font-size: 13px;
+  }
+  .pchip.ghost {
+    background: none;
+    border: 1px solid var(--line);
+    color: var(--ink-2);
+  }
+  .pchip i {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--tone);
   }
   .pads {
     display: grid;

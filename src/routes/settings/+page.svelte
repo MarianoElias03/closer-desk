@@ -8,6 +8,7 @@
   import MeetingSettings from '$lib/components/MeetingSettings.svelte';
   import FormSettings from '$lib/components/FormSettings.svelte';
   import EmailTemplates from '$lib/components/EmailTemplates.svelte';
+  import DayPlan from '$lib/components/DayPlan.svelte';
   import { toast } from '$lib/toast.svelte.js';
   import { relative } from '$lib/fmt.js';
   import { signOut } from '$lib/signOut.js';
@@ -111,6 +112,7 @@
       <label class="field">End<input type="time" bind:value={hrs.end} required /></label>
       <button class="btn small primary">Save</button>
     </form>
+    <DayPlan />
   </section>
 
   <section class="panel">

@@ -25,7 +25,8 @@ export const CHANGELOG = [
       'Power dial: start it on your call list and each next lead rings by itself after a short countdown, through your phone system. You log the outcome in Closer Desk, and leads without a number are skipped.',
       'Zoom Phone: calls and their recordings now land on the lead too, transcribed like the other phone systems. Add a Zoom app on the Integrations page to switch it on.',
       'A Text button next to Call on every lead: text them from your business number without leaving the page. If no texting number is set up yet, it tells you where to add one.',
-      'Email templates (Settings > Email templates): save emails you send often, with files attached, like a post-call brief with the assessment documents. Pick one under Start from when you email a lead and their details fill in.'
+      'Email templates (Settings > Email templates): save emails you send often, with files attached, like a post-call brief with the assessment documents. Pick one under Start from when you email a lead and their details fill in.',
+      'Day plan (Settings > Business hours): split your day into blocks like admin, focused dialling and sales calls. They show on the Calendar and Today shows what you’re in now and what’s next. They stay in Closer Desk only, so leads can still book those times.'
     ]
   },
   {
