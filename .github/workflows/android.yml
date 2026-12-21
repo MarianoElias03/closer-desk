@@ -7,7 +7,6 @@
 # Repo Actions secrets:
 #   CD_KEYSTORE_B64       base64 of the release keystore (alias "closerdesk")
 #   CD_KEYSTORE_PASSWORD  keystore and key password
-#   CD_SERVER_URL         the Closer Desk address the sign-in screen starts on (optional)
 name: Android app
 
 on:
@@ -48,7 +47,6 @@ jobs:
         env:
           CD_KEYSTORE: release.keystore
           CD_KEYSTORE_PASSWORD: ${{ secrets.CD_KEYSTORE_PASSWORD }}
-          CD_SERVER_URL: ${{ secrets.CD_SERVER_URL }}
 
       - name: Name them
         run: |

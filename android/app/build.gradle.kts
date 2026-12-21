@@ -27,8 +27,8 @@ android {
         // CI run number keeps versionCode rising so each release installs over the last one
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionName = "${System.getenv("CD_VERSION_BASE") ?: "0.1"}." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0-dev")
-        // the server the sign-in screen starts on (you can change it there)
-        buildConfigField("String", "DEFAULT_SERVER", "\"${setting("CD_SERVER_URL", "closer.serverUrl", "https://chiaro-studios.com")}\"")
+        // Closer Desk's address: the app only ever signs in to the hosted Closer Desk
+        buildConfigField("String", "DEFAULT_SERVER", "\"https://chiaro-studios.com\"")
     }
 
     signingConfigs {
