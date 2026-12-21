@@ -325,7 +325,8 @@
     display: grid;
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
     gap: 20px;
-    align-items: start;
+    /* both columns run to the same height, so their bottom edges line up */
+    align-items: stretch;
   }
   .grid.solo {
     grid-template-columns: minmax(0, 1fr);
@@ -533,9 +534,14 @@
     grid-column: 1 / -1;
   }
   .col {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 20px;
     min-width: 0;
+  }
+  /* the last panel in each column takes up the slack */
+  .col > :global(:last-child) {
+    flex: 1 1 auto;
   }
   .month-cols {
     display: grid;

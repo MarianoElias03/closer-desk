@@ -20,7 +20,7 @@
   const quick = (outcome) => (ask = outcome === 'pending' ? null : outcome);
 </script>
 
-<div class="row t-{o.tone}" class:next class:live role="button" tabindex="0" onclick={() => onopen(call)} onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onopen(call))}>
+<div class="row t-{o.tone}" class:next class:live class:picking={past && call.outcome === 'pending'} role="button" tabindex="0" onclick={() => onopen(call)} onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onopen(call))}>
   <div class="when">
     <span class="t num">{time(call.start, tz)}</span>
     {#if live}<span class="badge live-b">On now</span>{:else if next}<span class="badge">{relative(call.start)}</span>{/if}
@@ -50,6 +50,11 @@
 <style>
   .ask {
     grid-column: 1 / -1;
+  }
+  /* the outcome buttons get their own line under the name, so the name isn't squeezed */
+  .row.picking .right {
+    grid-column: 2 / -1;
+    justify-self: start;
   }
   .sub {
     font-weight: 500;

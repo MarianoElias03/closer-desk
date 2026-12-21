@@ -31,7 +31,8 @@ export const CHANGELOG = [
       'Callbacks: the time is now optional. With a time the callback goes on your calendar; with just a day it stays off your calendar and shows as a task on Today for that day.',
       'Tasks: tap anywhere on a task to open its lead or call, tick it off, or reschedule it to another day or time. Callbacks too. The Tasks panel now sits under Dial session on Today.',
       'A Tasks page with everything you have to do, grouped by day. Switch it on with Edit sidebar.',
-      'Edit sidebar: drag the tabs into your order and hide the ones you don’t use (also in Settings > Sidebar). It’s saved to your account, so it’s the same everywhere.'
+      'Edit sidebar: drag the tabs into your order and hide the ones you don’t use (also in Settings > Sidebar). It’s saved to your account, so it’s the same everywhere.',
+      'Today lines up: both columns end level, and a call that needs an outcome shows its buttons under the name so the name isn’t cut off.'
     ]
   },
   {
