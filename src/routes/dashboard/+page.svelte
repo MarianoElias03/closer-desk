@@ -12,6 +12,7 @@
   import { dayKey } from '$lib/time.js';
   import { toast } from '$lib/toast.svelte.js';
   import { invalidateAll, goto } from '$app/navigation';
+  import { calendarNote } from '$lib/leads.js';
 
   let { data } = $props();
   const tz = $derived(data.tz);
@@ -32,6 +33,7 @@
     counts[key] += delta;
     pulse = { key, n: Date.now() };
     if (delta > 0) history = [...history.slice(-30), key];
+    if (key === 'callback') cb = delta > 0 ? { name: '', phone: '', followUp: '', followUpTime: '', saving: false } : null;
     pending++;
     try {
       const r = await fetch('/api/sdr/tap', {
@@ -55,6 +57,32 @@
     tap(key, -1);
     toast(`Removed one ${SDR_OUTCOMES.find((o) => o.key === key).label.toLowerCase()}`);
   }
+  // after a Callback tap: who it was and when to ring back, all optional. Saving makes it a lead.
+  let cb = $state(null);
+  async function saveCallback(e) {
+    e.preventDefault();
+    if (!cb.name.trim() && !cb.phone.trim()) return toast('Add a name or a number, or skip it', 'error');
+    cb.saving = true;
+    try {
+      const r = await fetch('/api/sdr/callback', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ date: data.today, name: cb.name, phone: cb.phone, followUp: cb.followUp, followUpTime: cb.followUpTime })
+      });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(b.message || 'That callback did not save');
+      // the tap now lives on the lead, so Undo here leaves it alone (remove it from the lead instead)
+      const i = history.lastIndexOf('callback');
+      if (i >= 0) history = [...history.slice(0, i), ...history.slice(i + 1)];
+      toast(`Callback saved to your leads${calendarNote(b.calendar)}`);
+      cb = null;
+      invalidateAll();
+    } catch (err) {
+      cb.saving = false;
+      toast(err.message, 'error');
+    }
+  }
+
   function onkey(e) {
     if (!has('sdr') || e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
     const i = Number(e.key) - 1;
@@ -125,6 +153,25 @@
         </button>
       {/each}
     </div>
+
+    {#if cb}
+      <form class="cb" onsubmit={saveCallback} transition:fly={{ y: -8, duration: 200 }}>
+        <div class="cb-head">
+          <strong>Who's the callback?</strong>
+          <span class="muted small">Optional. Saving adds them to your leads with the callback date.</span>
+        </div>
+        <div class="cb-fields">
+          <label class="field">Name<input bind:value={cb.name} placeholder="Name or business" autocomplete="off" /></label>
+          <label class="field">Number<input bind:value={cb.phone} type="tel" placeholder="Optional" autocomplete="off" /></label>
+          <label class="field">Call back on<input bind:value={cb.followUp} type="date" min={data.today} /></label>
+          <label class="field">Time<input bind:value={cb.followUpTime} type="time" disabled={!cb.followUp} /></label>
+        </div>
+        <div class="cb-acts">
+          <button class="btn small ghost" type="button" onclick={() => (cb = null)}>Skip</button>
+          <button class="btn small primary" disabled={cb.saving}>{cb.saving ? 'Saving…' : 'Save callback'}</button>
+        </div>
+      </form>
+    {/if}
 
     <StackBar {segments} height={16} {pulse} showLegend={false} />
 
@@ -277,6 +324,40 @@
     display: grid;
     grid-template-columns: repeat(5, 1fr);
     gap: 10px;
+  }
+  .cb {
+    display: grid;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--yellow-soft);
+    border-color: color-mix(in srgb, var(--yellow) 45%, transparent);
+  }
+  .cb-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    align-items: baseline;
+  }
+  .cb-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .cb-fields label {
+    min-width: 0;
+  }
+  .cb-fields input {
+    min-width: 0;
+  }
+  .cb-fields input:disabled {
+    opacity: 0.5;
+  }
+  .cb-acts {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
   }
   .pad {
     position: relative;

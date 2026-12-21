@@ -20,7 +20,8 @@ export const CHANGELOG = [
       'Android app: everything in Closer Desk is now one tap away from the home screen (Inbox, Leads, Reporting, Calendar, Teams, Automations, Integrations and Settings), signed in, with uploads, downloads and the mic working inside the app.',
       'Older Instagram messages that only said “[Attachment]” now load their photo or post too.',
       'A public changelog, right here.',
-      'Android app: signing in is just your email or username and password. It always connects to Closer Desk securely, with no server address to fill in.'
+      'Android app: signing in is just your email or username and password. It always connects to Closer Desk securely, with no server address to fill in.',
+      'Dial session: after you tap Callback you can add who it was and when to call them back. It’s optional, and saving it adds them to your leads with the callback on your calendar.'
     ]
   },
   {
