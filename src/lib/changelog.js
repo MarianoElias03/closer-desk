@@ -27,7 +27,7 @@ export const CHANGELOG = [
       'A Text button next to Call on every lead: text them from your business number without leaving the page. If no texting number is set up yet, it tells you where to add one.',
       'Email templates (Settings > Email templates): save emails you send often, with files attached, like a post-call brief with the assessment documents. Pick one under Start from when you email a lead and their details fill in.',
       'Day plan (Settings > Business hours): split your day into blocks like admin, focused dialling and sales calls. They show on the Calendar and Today shows what you’re in now and what’s next. They stay in Closer Desk only, so leads can still book those times.',
-      'Tasks: set yourself a task on a lead, like sending them the assessment email. It reminds you in your next admin time, at a time you pick, or that morning, on the page and as a notification on your browser and phone. Today has a Tasks panel with what’s due.',
+      'Tasks: set yourself a task on a lead, like sending them the assessment email. It reminds you in your next admin time, at a time you pick, or that morning, on the page and as a notification on your browser and phone. Today has a Tasks panel with what’s due, for the offer you have open or all of them.',
       'Callbacks: the time is now optional. With a time the callback goes on your calendar; with just a day it stays off your calendar and shows as a task on Today for that day.'
     ]
   },

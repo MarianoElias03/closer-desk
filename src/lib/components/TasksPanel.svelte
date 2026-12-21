@@ -10,6 +10,23 @@
   let title = $state('');
   let busy = $state(false);
   let showLater = $state(false);
+  // this offer's tasks, or every offer's (remembered in this browser)
+  let scope = $state(readScope());
+  function readScope() {
+    try {
+      return localStorage.getItem('cd-tasks-scope') === 'all' ? 'all' : 'offer';
+    } catch {
+      return 'offer';
+    }
+  }
+  function setScope(v) {
+    scope = v;
+    try {
+      localStorage.setItem('cd-tasks-scope', v);
+    } catch {}
+  }
+  const offerId = $derived(page.data.offer?.id);
+  const multi = $derived((page.data.offers || []).length > 1);
   const tz = $derived(page.data.tz);
   const today = $derived(page.data.today);
 
@@ -23,7 +40,7 @@
     load();
   });
   const groups = $derived.by(() => {
-    const list = tasks || [];
+    const list = (tasks || []).filter((t) => !multi || scope === 'all' || t.offerId == null || t.offerId === offerId);
     return [
       { key: 'due', label: 'Due now', items: list.filter((t) => t.due) },
       { key: 'today', label: 'Later today', items: list.filter((t) => !t.due && dayKey(t.remindAt, tz) === today) },
@@ -59,7 +76,15 @@
 <section class="panel tp" id="tasks">
   <div class="sec-head">
     <h2>Today's tasks</h2>
-    {#if tasks}<span class="faint small">{openToday} for today</span>{/if}
+    <span class="hright">
+      {#if multi}
+        <span class="seg" role="radiogroup" aria-label="Which tasks">
+          <button role="radio" aria-checked={scope === 'offer'} class:on={scope === 'offer'} onclick={() => setScope('offer')}>This offer</button>
+          <button role="radio" aria-checked={scope === 'all'} class:on={scope === 'all'} onclick={() => setScope('all')}>All offers</button>
+        </span>
+      {/if}
+      {#if tasks}<span class="faint small">{openToday} for today</span>{/if}
+    </span>
   </div>
   <form class="quick" onsubmit={add}>
     <input bind:value={title} placeholder="Add a task for your next admin time" aria-label="New task" />
@@ -169,6 +194,38 @@
   }
   .tick:hover {
     border-color: var(--green);
+  }
+  .sec-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .hright {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .seg {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: 999px;
+    background: var(--chalk);
+    border: 1px solid var(--line-2);
+  }
+  .seg button {
+    border: 0;
+    background: none;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink-3);
+  }
+  .seg button.on {
+    background: var(--raised);
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
   }
   .more {
     justify-self: start;
