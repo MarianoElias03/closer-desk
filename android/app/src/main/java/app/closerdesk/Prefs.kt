@@ -6,8 +6,9 @@ import android.content.Context
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("closer", Context.MODE_PRIVATE)
 
+    /** Closer Desk's address. Always the hosted one; only a debug build (testing) can point elsewhere. */
     var server: String
-        get() = sp.getString("server", null)?.takeIf { it.isNotBlank() } ?: BuildConfig.DEFAULT_SERVER
+        get() = (if (BuildConfig.DEBUG) sp.getString("server", null)?.takeIf { it.isNotBlank() } else null) ?: BuildConfig.DEFAULT_SERVER
         set(v) = sp.edit().putString("server", v.trim().trimEnd('/')).apply()
     var token: String?
         get() = sp.getString("token", null)

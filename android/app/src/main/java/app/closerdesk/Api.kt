@@ -29,7 +29,6 @@ class Api(private val prefs: Prefs) {
 
     private fun url(path: String): String {
         val base = prefs.server.trim().trimEnd('/')
-        if (base.isBlank()) throw ApiError("Add your Closer Desk address first")
         return base + path
     }
 
@@ -58,7 +57,6 @@ class Api(private val prefs: Prefs) {
     }
 
     suspend fun login(server: String, username: String, password: String, device: String) {
-        prefs.server = server
         val body = buildJsonObject {
             put("username", username)
             put("password", password)

@@ -110,13 +110,11 @@ fun OnResume(block: () -> Unit) {
 fun LoginScreen(onSignedIn: () -> Unit) {
     val app = CloserApp.instance
     val scope = rememberCoroutineScope()
-    var server by remember { mutableStateOf(app.prefs.server) }
+    val server = app.prefs.server
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
-    // the address only matters for your own Closer Desk server: hidden behind a link otherwise
-    var showServer by remember { mutableStateOf(BuildConfig.DEFAULT_SERVER.isBlank() || server != BuildConfig.DEFAULT_SERVER) }
     val ctx = LocalContext.current
     Column(
         Modifier
@@ -130,9 +128,6 @@ fun LoginScreen(onSignedIn: () -> Unit) {
         Panel {
             Text("Closer Desk", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
             Text("Sign in with your Closer Desk email or username and password.", color = C.ink2, modifier = Modifier.padding(bottom = 12.dp))
-            if (showServer) OutlinedTextField(server, { server = it }, label = { Text("Closer Desk address") }, singleLine = true,
-                placeholder = { Text("https://…") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
             OutlinedTextField(user, { user = it }, label = { Text("Email or username") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
             OutlinedTextField(pass, { pass = it }, label = { Text("Password") }, singleLine = true,
@@ -154,14 +149,13 @@ fun LoginScreen(onSignedIn: () -> Unit) {
                         }
                     }
                 },
-                enabled = !busy && server.isNotBlank() && user.isNotBlank() && pass.isNotBlank(),
+                enabled = !busy && user.isNotBlank() && pass.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(48.dp)
             ) { Text(if (busy) "One moment" else "Sign in") }
             // new here: sign up on the website (email codes, Google), then sign in here
             TextButton(onClick = {
                 ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(server.trim().trimEnd('/') + "/login?start=signup")))
             }, modifier = Modifier.padding(top = 4.dp)) { Text("New to Closer Desk? Create an account") }
-            if (!showServer) TextButton(onClick = { showServer = true }) { Text("Use your own Closer Desk server", color = C.ink3, fontSize = 13.sp) }
         }
     }
 }

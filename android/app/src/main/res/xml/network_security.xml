@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Closer Desk is normally reached over https on your tailnet; plain http is allowed for a server on your own network. -->
+<!-- Closer Desk is only reached over https. -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="true" />
+    <base-config cleartextTrafficPermitted="false" />
 </network-security-config>
