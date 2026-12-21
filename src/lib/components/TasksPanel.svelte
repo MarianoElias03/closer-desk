@@ -9,6 +9,10 @@
 
   let tasks = $state(null);
   let title = $state('');
+  // when it reminds you: your next admin time, that morning, or a day and time you pick
+  let when = $state('admin');
+  let date = $state('');
+  let time = $state('');
   let busy = $state(false);
   let showLater = $state(false);
   // this offer's tasks, or every offer's (remembered in this browser)
@@ -57,12 +61,14 @@
   async function add(e) {
     e.preventDefault();
     if (!title.trim()) return;
+    if (when === 'time' && !time) return toast('Pick a time for the reminder', 'error');
     busy = true;
     try {
-      const r = await fetch('/api/tasks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title, when: 'admin', date: today }) });
+      const r = await fetch('/api/tasks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title, when, date: date || today, time: when === 'time' ? time : '' }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.message || 'Could not add it');
       title = '';
+      time = '';
       toast(`Task added. Reminder: ${remindLabel(j.task, tz)}`);
       taskState.version++;
       refreshDue();
@@ -88,7 +94,14 @@
     </span>
   </div>
   <form class="quick" onsubmit={add}>
-    <input bind:value={title} placeholder="Add a task for your next admin time" aria-label="New task" />
+    <input class="qt" bind:value={title} placeholder="Add a task" aria-label="New task" />
+    <select bind:value={when} aria-label="Remind me">
+      <option value="admin">In admin time</option>
+      <option value="day">That morning</option>
+      <option value="time">At a time</option>
+    </select>
+    {#if when !== 'admin' || date}<input type="date" bind:value={date} min={today} aria-label="Day" />{/if}
+    {#if when === 'time'}<input type="time" bind:value={time} aria-label="Time" required />{/if}
     <button class="btn small" disabled={busy || !title.trim()}><Icon name="plus" size={14} />Add</button>
   </form>
   {#if tasks === null}
@@ -128,10 +141,12 @@
   }
   .quick {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 8px;
   }
-  .quick input {
-    flex: 1;
+  .quick input,
+  .quick select {
     min-width: 0;
     font: inherit;
     font-size: 14px;
@@ -140,6 +155,12 @@
     border: 1px solid var(--line);
     border-radius: var(--r-ctl, 10px);
     padding: 8px 11px;
+  }
+  .quick .qt {
+    flex: 1 1 100%;
+  }
+  .quick .btn {
+    margin-left: auto;
   }
   h3 {
     margin: 6px 0 0;
